@@ -597,9 +597,13 @@ class PersonAccessServiceTest {
 		linkStartup(program(ProgramType.STARTUP_MENTORING, UUID.randomUUID()), startup);
 		AppUser pendingMentor = user(UserRole.MENTOR, UserAccountStatus.PENDING);
 		requestTo(pendingMentor, MentorshipRequestStatus.ACCEPTED);
+		AppUser rejectedTeammate = user(UserRole.MENTEE, UserAccountStatus.REJECTED);
+		rejectedTeammate.setOrganization(startup);
 
-		for (AppUser actor : List.of(stranger, declined, pendingAdmin, otherCoordinator, pendingMentor)) {
+		for (AppUser actor : List.of(stranger, declined, pendingAdmin, otherCoordinator, pendingMentor,
+				rejectedTeammate)) {
 			assertThatThrownBy(() -> service.requireMemberList(actor.getId(), startup.getId()))
+					.as(actor.getRole() + "/" + actor.getStatus())
 					.isInstanceOf(ResourceNotFoundException.class);
 		}
 	}

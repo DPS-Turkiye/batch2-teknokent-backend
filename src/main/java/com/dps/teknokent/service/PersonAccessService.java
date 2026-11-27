@@ -89,15 +89,16 @@ public class PersonAccessService {
 	}
 
 	/**
-	 * A startup's members: the team itself (even while pending), approved admins and the coordinators of its
-	 * programs with e-mails; a mentor with a live request or a mentorship with the startup without them. Everyone
-	 * else gets "not found".
+	 * A startup's members: the team itself (even while pending, as onboarding shows it; never once rejected),
+	 * approved admins and the coordinators of its programs with e-mails; a mentor with a live request or a
+	 * mentorship with the startup without them. Everyone else gets "not found".
 	 */
 	@Transactional(readOnly = true)
 	public MemberListReach requireMemberList(UUID actorId, UUID organizationId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
 		Organization own = actor.getOrganization();
-		if (own != null && own.getId().equals(organizationId)) {
+		if (own != null && own.getId().equals(organizationId) && actor.getStatus() != UserAccountStatus.REJECTED
+				&& actor.getStatus() != UserAccountStatus.DELETED) {
 			return MemberListReach.WITH_EMAILS;
 		}
 		if (actor.getStatus() == UserAccountStatus.APPROVED) {

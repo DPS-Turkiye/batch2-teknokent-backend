@@ -131,8 +131,10 @@ public class AppUserService {
 		boolean withEmails = personAccessService.requireMemberList(actorId,
 				organizationId) == PersonAccessService.MemberListReach.WITH_EMAILS;
 		return appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId).stream()
-				.map(member -> OrganizationMemberResponse.fromEntity(member, organization))
-				.map(member -> withEmails ? member : member.withoutEmail())
+				.map(member -> {
+					OrganizationMemberResponse row = OrganizationMemberResponse.fromEntity(member, organization);
+					return withEmails ? row : row.withoutEmail();
+				})
 				.toList();
 	}
 
