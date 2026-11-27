@@ -514,6 +514,96 @@ class PersonAccessServiceTest {
 		assertThat(service.seesContactDetails(teammate.getId(), person.getId())).isFalse();
 	}
 
+	@Test
+	void theMenteesMentorReadsThePublicProfileButNotTheAccount() {
+		AppUser mentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(mentor, MentorshipRequestStatus.ACCEPTED);
+
+		assertThat(service.requireVisible(mentor.getId(), person.getId())).isSameAs(person);
+		assertThatThrownBy(() -> service.requireAccountVisible(mentor.getId(), person.getId()))
+				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Test
+	void everyoneElseRelatedStillReadsTheAccount() {
+		AppUser admin = user(UserRole.ADMIN, UserAccountStatus.APPROVED);
+		AppUser teammate = user(UserRole.MENTEE, UserAccountStatus.APPROVED);
+		teammate.setOrganization(startup);
+		AppUser coordinator = user(UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		linkStartup(program(ProgramType.STARTUP_MENTORING, coordinator.getId()), startup);
+		AppUser theirMentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(theirMentor, MentorshipRequestStatus.ACCEPTED);
+
+		assertThat(service.requireAccountVisible(person.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(admin.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(teammate.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(coordinator.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(person.getId(), theirMentor.getId())).isSameAs(theirMentor);
+	}
+
+	@Test
+	void aMentorWhoIsAlsoATeammateReadsTheAccount() {
+		AppUser mentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		mentor.setOrganization(startup);
+		requestTo(mentor, MentorshipRequestStatus.PENDING);
+
+		assertThat(service.requireAccountVisible(mentor.getId(), person.getId())).isSameAs(person);
+	}
+
+	@Test
+	void theTeamGetsItsMemberListWithEMailsEvenWhilePending() {
+		AppUser teammate = user(UserRole.MENTEE, UserAccountStatus.PENDING);
+		teammate.setOrganization(startup);
+
+		assertThat(service.requireMemberList(teammate.getId(), startup.getId()))
+				.isEqualTo(PersonAccessService.MemberListReach.WITH_EMAILS);
+	}
+
+	@Test
+	void approvedAdminsAndTheProgramsCoordinatorsGetTheMemberListWithEMails() {
+		AppUser admin = user(UserRole.ADMIN, UserAccountStatus.APPROVED);
+		AppUser coordinator = user(UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		Program program = program(ProgramType.STARTUP_MENTORING, UUID.randomUUID());
+		linkStartup(program, startup);
+		addCoordinator(program, coordinator);
+
+		assertThat(service.requireMemberList(admin.getId(), startup.getId()))
+				.isEqualTo(PersonAccessService.MemberListReach.WITH_EMAILS);
+		assertThat(service.requireMemberList(coordinator.getId(), startup.getId()))
+				.isEqualTo(PersonAccessService.MemberListReach.WITH_EMAILS);
+	}
+
+	@Test
+	void theStartupsMentorGetsTheMemberListWithoutEMails() {
+		AppUser requested = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(requested, MentorshipRequestStatus.PENDING);
+		AppUser mentoring = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		mentorshipIn(mentoring, MentorshipStatus.ACTIVE);
+
+		assertThat(service.requireMemberList(requested.getId(), startup.getId()))
+				.isEqualTo(PersonAccessService.MemberListReach.WITHOUT_EMAILS);
+		assertThat(service.requireMemberList(mentoring.getId(), startup.getId()))
+				.isEqualTo(PersonAccessService.MemberListReach.WITHOUT_EMAILS);
+	}
+
+	@Test
+	void anyoneElseGetsNoMemberList() {
+		AppUser stranger = user(UserRole.MENTEE, UserAccountStatus.APPROVED);
+		stranger.setOrganization(startup());
+		AppUser declined = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(declined, MentorshipRequestStatus.DECLINED);
+		AppUser pendingAdmin = user(UserRole.ADMIN, UserAccountStatus.PENDING);
+		AppUser otherCoordinator = user(UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		linkStartup(program(ProgramType.STARTUP_MENTORING, UUID.randomUUID()), startup);
+		AppUser pendingMentor = user(UserRole.MENTOR, UserAccountStatus.PENDING);
+		requestTo(pendingMentor, MentorshipRequestStatus.ACCEPTED);
+
+		for (AppUser actor : List.of(stranger, declined, pendingAdmin, otherCoordinator, pendingMentor)) {
+			assertThatThrownBy(() -> service.requireMemberList(actor.getId(), startup.getId()))
+					.isInstanceOf(ResourceNotFoundException.class);
+		}
+	}
+
 	private void addCoordinator(Program program, AppUser coordinator) {
 		ProgramCoordinator row = new ProgramCoordinator();
 		row.setProgramId(program.getId());

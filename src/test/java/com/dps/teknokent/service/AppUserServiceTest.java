@@ -32,6 +32,7 @@ import com.dps.teknokent.dto.requests.CreateOrganizationMemberRequest;
 import com.dps.teknokent.dto.requests.DecideAccountStatusRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationMemberRequest;
 import com.dps.teknokent.dto.requests.UpdateUserProfileRequest;
+import com.dps.teknokent.dto.responses.PersonPublicProfileResponse;
 import com.dps.teknokent.dto.responses.UserResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
@@ -131,7 +132,7 @@ class AppUserServiceTest {
 		AppUser user = user(id, "mentor", "Dr. Kemal Arslan", UserRole.MENTOR, organization,
 				"Ürün ve Araştırma Direktörü");
 
-		when(personAccessService.requireVisible(id, id)).thenReturn(user);
+		when(personAccessService.requireAccountVisible(id, id)).thenReturn(user);
 
 		var result = appUserService.findById(id, id);
 
@@ -158,7 +159,7 @@ class AppUserServiceTest {
 	void findProfile_readsOnlyWhatTheAccessCheckAllows() {
 		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000312");
 		UUID id = UUID.fromString("00000000-0000-0000-0000-000000000313");
-		when(personAccessService.requireVisible(actorId, id))
+		when(personAccessService.requireAccountVisible(actorId, id))
 				.thenThrow(new ResourceNotFoundException("User not found: " + id));
 
 		assertThatThrownBy(() -> appUserService.findProfile(actorId, id))
@@ -173,7 +174,7 @@ class AppUserServiceTest {
 		person.setPhone("+90 555 000 00 00");
 		person.setBio("Ürün odaklı");
 		person.getContactPreferences().add(ContactPreference.IN_APP_MESSAGE);
-		when(personAccessService.requireVisible(actorId, id)).thenReturn(person);
+		when(personAccessService.requireAccountVisible(actorId, id)).thenReturn(person);
 
 		when(personAccessService.seesContactDetails(actorId, id)).thenReturn(false);
 		var shared = appUserService.findProfile(actorId, id);
@@ -194,7 +195,7 @@ class AppUserServiceTest {
 		Organization team = organization(UUID.fromString("00000000-0000-0000-0000-000000000402"), "Elif Kaya");
 		AppUser student = user(id, "elif@metu.edu.tr", "Elif Kaya", UserRole.MENTEE, team, "Öğrenci");
 		when(appUserRepository.findById(id)).thenReturn(Optional.of(student));
-		when(personAccessService.requireVisible(id, id)).thenReturn(student);
+		when(personAccessService.requireAccountVisible(id, id)).thenReturn(student);
 		when(menteeProgramService.inIndividualProgram(student)).thenReturn(true);
 
 		assertThat(appUserService.findSignedIn(id).individualMentee()).isTrue();
@@ -205,7 +206,7 @@ class AppUserServiceTest {
 	void findById_throwsWhenUserDoesNotExist() {
 		UUID id = UUID.fromString("00000000-0000-0000-0000-000000000999");
 
-		when(personAccessService.requireVisible(id, id))
+		when(personAccessService.requireAccountVisible(id, id))
 				.thenThrow(new ResourceNotFoundException("User not found: " + id));
 
 		assertThatThrownBy(() -> appUserService.findById(id, id))
@@ -225,12 +226,96 @@ class AppUserServiceTest {
 		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(member));
 
-		var result = appUserService.findByOrganization(organizationId);
+		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000503");
+		when(personAccessService.requireMemberList(actorId, organizationId))
+				.thenReturn(PersonAccessService.MemberListReach.WITH_EMAILS);
+
+		var result = appUserService.findByOrganization(actorId, organizationId);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).fullName()).isEqualTo("Ekip Üyesi");
+		assertThat(result.get(0).email()).isEqualTo("ekip@greenloop.demo");
 		assertThat(result.get(0).organizationId()).isEqualTo(organizationId);
 		assertThat(result.get(0).founder()).isTrue();
+	}
+
+	@Test
+	void findByOrganization_givesAMentorTheTeamWithoutEMails() {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000504");
+		Organization organization = organization(organizationId, "GreenLoop");
+		AppUser member = user(
+				UUID.fromString("00000000-0000-0000-0000-000000000505"), "ekip@greenloop.demo", "Ekip Üyesi",
+				UserRole.MENTEE, organization, "Ürün Müdürü");
+		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000506");
+		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(member));
+		when(personAccessService.requireMemberList(mentorId, organizationId))
+				.thenReturn(PersonAccessService.MemberListReach.WITHOUT_EMAILS);
+
+		var result = appUserService.findByOrganization(mentorId, organizationId);
+
+		assertThat(result).singleElement().satisfies(row -> {
+			assertThat(row.email()).isNull();
+			assertThat(row.fullName()).isEqualTo("Ekip Üyesi");
+			assertThat(row.jobTitle()).isEqualTo("Ürün Müdürü");
+		});
+	}
+
+	@Test
+	void findByOrganization_refusesWhomTheAccessCheckRefuses() {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000507");
+		UUID strangerId = UUID.fromString("00000000-0000-0000-0000-000000000508");
+		when(domainLookupService.requireOrganization(organizationId))
+				.thenReturn(organization(organizationId, "GreenLoop"));
+		when(personAccessService.requireMemberList(strangerId, organizationId))
+				.thenThrow(new ResourceNotFoundException("Organization not found: " + organizationId));
+
+		assertThatThrownBy(() -> appUserService.findByOrganization(strangerId, organizationId))
+				.isInstanceOf(ResourceNotFoundException.class);
+		verify(appUserRepository, never()).findByOrganizationIdOrderByFullNameAsc(organizationId);
+	}
+
+	@Test
+	void findPublicProfile_carriesNoContactDetails() {
+		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000316");
+		UUID id = UUID.fromString("00000000-0000-0000-0000-000000000317");
+		Organization organization = organization(UUID.fromString("00000000-0000-0000-0000-000000000403"), "GreenLoop");
+		AppUser person = user(id, "kisi@example.test", "Örnek Kişi", UserRole.MENTEE, organization, "Kurucu");
+		person.setPhone("+90 555 000 00 00");
+		person.setBio("Ürün odaklı");
+		person.setLinkedinUrl("https://www.linkedin.com/in/ornek");
+		person.getExpertise().add("Ürün");
+		when(personAccessService.requireVisible(actorId, id)).thenReturn(person);
+
+		var profile = appUserService.findPublicProfile(actorId, id);
+
+		assertThat(profile.fullName()).isEqualTo("Örnek Kişi");
+		assertThat(profile.role()).isEqualTo(UserRole.MENTEE);
+		assertThat(profile.jobTitle()).isEqualTo("Kurucu");
+		assertThat(profile.organizationId()).isEqualTo(organization.getId());
+		assertThat(profile.organizationName()).isEqualTo("GreenLoop");
+		assertThat(profile.personalOrganization()).isFalse();
+		assertThat(profile.bio()).isEqualTo("Ürün odaklı");
+		assertThat(profile.linkedinUrl()).isEqualTo("https://www.linkedin.com/in/ornek");
+		assertThat(profile.expertise()).containsExactly("Ürün");
+		assertThat(PersonPublicProfileResponse.class.getRecordComponents())
+				.extracting(java.lang.reflect.RecordComponent::getName)
+				.doesNotContain("email", "phone", "contactPreferences");
+	}
+
+	@Test
+	void findPublicProfile_namesNoStartupForAPersonalTeam() {
+		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000318");
+		UUID id = UUID.fromString("00000000-0000-0000-0000-000000000319");
+		Organization personal = organization(UUID.fromString("00000000-0000-0000-0000-000000000404"), "Elif Kaya");
+		personal.setPersonal(true);
+		AppUser person = user(id, "elif@example.test", "Elif Kaya", UserRole.MENTEE, personal, null);
+		when(personAccessService.requireVisible(actorId, id)).thenReturn(person);
+
+		var profile = appUserService.findPublicProfile(actorId, id);
+
+		assertThat(profile.organizationName()).isNull();
+		assertThat(profile.personalOrganization()).isTrue();
 	}
 
 	@Test

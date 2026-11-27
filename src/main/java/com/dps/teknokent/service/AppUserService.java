@@ -19,6 +19,7 @@ import com.dps.teknokent.dto.requests.UpdateUserProfileRequest;
 import com.dps.teknokent.dto.responses.AccountDecisionResponse;
 import com.dps.teknokent.dto.responses.OrganizationMemberResponse;
 import com.dps.teknokent.dto.responses.OrganizationPendingMemberResponse;
+import com.dps.teknokent.dto.responses.PersonPublicProfileResponse;
 import com.dps.teknokent.dto.responses.UserProfileResponse;
 import com.dps.teknokent.dto.responses.UserResponse;
 import com.dps.teknokent.entity.AppUser;
@@ -71,7 +72,12 @@ public class AppUserService {
 
 	@Transactional(readOnly = true)
 	public UserResponse findById(UUID actorId, UUID id) {
-		return UserResponse.fromEntity(personAccessService.requireVisible(actorId, id));
+		return UserResponse.fromEntity(personAccessService.requireAccountVisible(actorId, id));
+	}
+
+	@Transactional(readOnly = true)
+	public PersonPublicProfileResponse findPublicProfile(UUID actorId, UUID id) {
+		return PersonPublicProfileResponse.fromEntity(personAccessService.requireVisible(actorId, id));
 	}
 
 	/** The signed-in user for /api/auth/me, with whether their program takes individual students. */
@@ -84,7 +90,7 @@ public class AppUserService {
 
 	@Transactional(readOnly = true)
 	public UserProfileResponse findProfile(UUID actorId, UUID id) {
-		AppUser person = personAccessService.requireVisible(actorId, id);
+		AppUser person = personAccessService.requireAccountVisible(actorId, id);
 		return personAccessService.seesContactDetails(actorId, id)
 				? UserProfileResponse.fromEntity(person)
 				: UserProfileResponse.withoutContactDetails(person);
@@ -120,10 +126,13 @@ public class AppUserService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<OrganizationMemberResponse> findByOrganization(UUID organizationId) {
+	public List<OrganizationMemberResponse> findByOrganization(UUID actorId, UUID organizationId) {
 		Organization organization = domainLookupService.requireOrganization(organizationId);
+		boolean withEmails = personAccessService.requireMemberList(actorId,
+				organizationId) == PersonAccessService.MemberListReach.WITH_EMAILS;
 		return appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId).stream()
 				.map(member -> OrganizationMemberResponse.fromEntity(member, organization))
+				.map(member -> withEmails ? member : member.withoutEmail())
 				.toList();
 	}
 

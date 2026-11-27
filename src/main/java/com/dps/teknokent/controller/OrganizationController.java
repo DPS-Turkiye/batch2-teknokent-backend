@@ -111,9 +111,11 @@ public class OrganizationController {
 		return organizationService.resubmit(id, CurrentActor.resolve(actorId));
 	}
 
+	/** The team, its admins and coordinators with e-mails; its mentors without; "not found" for anyone else. */
 	@GetMapping("/{id}/members")
-	public List<OrganizationMemberResponse> members(@PathVariable UUID id) {
-		return appUserService.findByOrganization(id);
+	public List<OrganizationMemberResponse> members(@PathVariable UUID id,
+			@RequestParam(required = false) UUID actorId) {
+		return appUserService.findByOrganization(CurrentActor.resolve(actorId), id);
 	}
 
 	@PostMapping("/{id}/members")

@@ -45,7 +45,8 @@ import lombok.RequiredArgsConstructor;
  * enough: admins and coordinators open everyone else's profile from their own dashboards. Coordinators are scoped
  * like the admin profile summary: startup-mentoring programs they run, never through their own pool invites, and
  * never other staff. Everyone else gets "not found", so the endpoints do not confirm who exists. Phone numbers
- * and contact preferences stay with the person and admins: no screen shows them to anyone else.
+ * and contact preferences stay with the person and admins: no screen shows them to anyone else. A mentor reaches a
+ * mentee only through the public profile, never their e-mail (product decision, 25 Nov 2026).
  */
 @Service
 @RequiredArgsConstructor
@@ -70,14 +71,53 @@ public class PersonAccessService {
 	static final Set<MentorshipStatus> ONGOING_MENTORSHIPS = EnumSet.of(MentorshipStatus.PLANNED,
 			MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
 
+	/** How much of a startup's member list the caller gets. */
+	public enum MemberListReach {
+		WITH_EMAILS, WITHOUT_EMAILS
+	}
+
+	/** The public profile (no e-mail, phone or contact preferences): everyone related to the person. */
 	@Transactional(readOnly = true)
 	public AppUser requireVisible(UUID actorId, UUID personId) {
+		return require(actorId, personId, true);
+	}
+
+	/** The account and the full profile, which carry the e-mail: everyone related except a mentee's mentor. */
+	@Transactional(readOnly = true)
+	public AppUser requireAccountVisible(UUID actorId, UUID personId) {
+		return require(actorId, personId, false);
+	}
+
+	/**
+	 * A startup's members: the team itself (even while pending), approved admins and the coordinators of its
+	 * programs with e-mails; a mentor with a live request or a mentorship with the startup without them. Everyone
+	 * else gets "not found".
+	 */
+	@Transactional(readOnly = true)
+	public MemberListReach requireMemberList(UUID actorId, UUID organizationId) {
+		AppUser actor = domainLookupService.requireUser(actorId);
+		Organization own = actor.getOrganization();
+		if (own != null && own.getId().equals(organizationId)) {
+			return MemberListReach.WITH_EMAILS;
+		}
+		if (actor.getStatus() == UserAccountStatus.APPROVED) {
+			if (actor.has(UserRole.ADMIN) || coordinatesStartup(actor, organizationId)) {
+				return MemberListReach.WITH_EMAILS;
+			}
+			if (mentorsStartup(actor, organizationId)) {
+				return MemberListReach.WITHOUT_EMAILS;
+			}
+		}
+		throw new ResourceNotFoundException("Organization not found: " + organizationId);
+	}
+
+	private AppUser require(UUID actorId, UUID personId, boolean throughMentoring) {
 		AppUser person = domainLookupService.requireUser(personId);
 		if (personId.equals(actorId)) {
 			return person;
 		}
 		AppUser actor = domainLookupService.requireUser(actorId);
-		if (actor.getStatus() != UserAccountStatus.APPROVED || !related(actor, person)) {
+		if (actor.getStatus() != UserAccountStatus.APPROVED || !related(actor, person, throughMentoring)) {
 			throw new ResourceNotFoundException("User not found: " + personId);
 		}
 		return person;
@@ -99,9 +139,9 @@ public class PersonAccessService {
 		AdminAccess.requireAdmin(domainLookupService.requireUser(actorId));
 	}
 
-	private boolean related(AppUser actor, AppUser person) {
+	private boolean related(AppUser actor, AppUser person, boolean throughMentoring) {
 		if (actor.has(UserRole.ADMIN) || sameStartup(actor, person)
-				|| mentorOf(actor, person) || theirMentor(actor, person)) {
+				|| (throughMentoring && mentorOf(actor, person)) || theirMentor(actor, person)) {
 			return true;
 		}
 		return coordinatesProgramOf(actor, person) || coordinatesAnyOf(person, memberPrograms(actor));
@@ -116,12 +156,22 @@ public class PersonAccessService {
 	/** A live request the person's startup (or personal team) sent the mentor, or a mentorship between them. */
 	private boolean mentorOf(AppUser mentor, AppUser person) {
 		Organization organization = person.getOrganization();
-		if (!mentor.has(UserRole.MENTOR) || organization == null) {
+		return organization != null && mentorsStartup(mentor, organization.getId());
+	}
+
+	private boolean mentorsStartup(AppUser mentor, UUID organizationId) {
+		if (!mentor.has(UserRole.MENTOR)) {
 			return false;
 		}
 		return mentorshipRequestRepository.existsByMentorIdAndOrganizationIdAndStatusIn(mentor.getId(),
-				organization.getId(), LIVE_REQUESTS)
-				|| mentorshipRepository.existsByMentorIdAndOrganizationId(mentor.getId(), organization.getId());
+				organizationId, LIVE_REQUESTS)
+				|| mentorshipRepository.existsByMentorIdAndOrganizationId(mentor.getId(), organizationId);
+	}
+
+	/** As {@link StartupAccessService#coordinates}: any program the startup is in that the caller runs. */
+	private boolean coordinatesStartup(AppUser coordinator, UUID organizationId) {
+		return coordinator.has(UserRole.COORDINATOR) && ProgramCoordination.coordinatesStartup(organizationId,
+				coordinator.getId(), programStartupRepository, programRepository, programCoordinatorRepository);
 	}
 
 	/**

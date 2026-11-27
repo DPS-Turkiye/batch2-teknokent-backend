@@ -40,6 +40,7 @@ import com.dps.teknokent.dto.requests.UpdateOrganizationStatusRequest;
 import com.dps.teknokent.dto.responses.OrganizationInviteResponse;
 import com.dps.teknokent.dto.responses.OrganizationMemberResponse;
 import com.dps.teknokent.dto.responses.OrganizationResponse;
+import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AppUserService;
 import com.dps.teknokent.service.CodeJoinService;
@@ -185,15 +186,37 @@ class OrganizationControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000444");
 		UUID memberId = UUID.fromString("00000000-0000-0000-0000-000000000555");
 
-		when(appUserService.findByOrganization(organizationId)).thenReturn(List.of(
+		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000556");
+		when(appUserService.findByOrganization(actorId, organizationId)).thenReturn(List.of(
 				memberResponse(memberId, organizationId, "Ekip Üyesi", "Ürün Müdürü", true)));
 
-		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(user("test-user")))
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId)
+				.param("actorId", actorId.toString())
+				.with(user("test-user")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(memberId.toString()))
 				.andExpect(jsonPath("$[0].fullName").value("Ekip Üyesi"))
 				.andExpect(jsonPath("$[0].founder").value(true))
 				.andExpect(jsonPath("$[0].joinedAt").value("2026-06-12T09:00:00Z"));
+	}
+
+	@Test
+	void theMemberListNamesWhoIsAsking() throws Exception {
+		mockMvc.perform(get("/api/organizations/{id}/members", UUID.randomUUID()).with(user("test-user")))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void theMemberListIsNotFoundForAnUnrelatedCaller() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000447");
+		UUID stranger = UUID.fromString("00000000-0000-0000-0000-000000000557");
+		when(appUserService.findByOrganization(stranger, organizationId))
+				.thenThrow(new ResourceNotFoundException("Organization not found: " + organizationId));
+
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId)
+				.param("actorId", stranger.toString())
+				.with(user("test-user")))
+				.andExpect(status().isNotFound());
 	}
 
 	@Test
