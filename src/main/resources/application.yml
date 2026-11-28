@@ -194,6 +194,14 @@ app:
     platform-jwks-url: ${LTI_PLATFORM_JWKS_URL:}
     tool-launch-url: ${LTI_TOOL_LAUNCH_URL:}
     tool-private-key: ${LTI_TOOL_PRIVATE_KEY:}
+  # The browser's session with the API: an HttpOnly cookie holding a JWT this server signs. Without a key of
+  # 32+ bytes sessions are off and only Firebase tokens are accepted.
+  session:
+    signing-key: ${SESSION_SIGNING_KEY:}
+    ttl: ${SESSION_TTL:12h}
+  # The frontend's own origins, exactly: CORS with credentials, and the CSRF check on the session cookie.
+  browser:
+    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,https://menton.com.tr,https://www.menton.com.tr}
   documents:
     # Same trusted frontend origins as app.realtime.allowed-origins by default.
     # Exact origins only: a pattern such as https://*.amplifyapp.com trusts every Amplify app on the internet.

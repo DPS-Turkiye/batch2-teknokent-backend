@@ -24,6 +24,7 @@ class SecurityConfigTest {
 	@BeforeEach
 	void trustedFrontend() {
 		ReflectionTestUtils.setField(config, "documentsAllowedOrigins", new String[] { FRONTEND });
+		ReflectionTestUtils.setField(config, "browserAllowedOrigins", new String[] { FRONTEND });
 	}
 
 	@Test
@@ -65,19 +66,21 @@ class SecurityConfigTest {
 		assertThat(notifications.getAllowedMethods()).contains("PATCH", "DELETE");
 	}
 
-	// The areas moved off the Next.js proxy: the browser calls them with its own token, so it needs CORS for them.
+	// The areas moved off the Next.js proxy: the browser calls them on its session cookie, so they need CORS with
+	// credentials, for the frontend's exact origin only.
 	@Test
-	void outsideDevTheBrowserApiPathsAnswerTheFrontendsOriginForEveryMethod() {
+	void outsideDevTheBrowserApiPathsAnswerTheFrontendsOriginWithCredentials() {
 		CorsConfigurationSource source = corsFor("prod");
 
-		for (String path : List.of("/api/auth/me", "/api/users/41/profile", "/api/mentors/41",
+		for (String path : List.of("/api/auth/session", "/api/auth/me", "/api/users/41/profile", "/api/mentors/41",
 				"/api/mentors/41/availability/7",
 				"/api/student/profile-completion")) {
 			CorsConfiguration cors = source.getCorsConfiguration(request(path));
 
 			assertThat(cors.checkOrigin(FRONTEND)).as(path).isEqualTo(FRONTEND);
 			assertThat(cors.checkOrigin("https://evil.example")).as(path).isNull();
-			assertThat(cors.getAllowCredentials()).isFalse();
+			assertThat(cors.checkOrigin("https://mail.menton.com.tr")).as(path).isNull();
+			assertThat(cors.getAllowCredentials()).isTrue();
 			assertThat(cors.getAllowedMethods()).contains("GET", "POST", "PUT", "DELETE");
 			assertThat(cors.getAllowedHeaders()).containsExactly("Authorization", "Content-Type");
 			assertThat(cors.getExposedHeaders()).containsExactly(RateLimitingFilter.RETRY_AFTER_HEADER);

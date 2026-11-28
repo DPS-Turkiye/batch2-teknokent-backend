@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -61,6 +62,13 @@ public class SecurityConfig {
 	private String[] documentsAllowedOrigins;
 
 	/**
+	 * The frontend's own origins, exactly: the only pages whose calls may carry the session cookie (CORS with
+	 * credentials). The bearer filter's CSRF check uses the same list.
+	 */
+	@Value("${app.browser.allowed-origins}")
+	private String[] browserAllowedOrigins;
+
+	/**
 	 * CV parsing cannot use a presigned S3 URL the way a plain document could,
 	 * because the parser consumes the bytes in-request, so it has to reach this
 	 * backend from the browser itself.
@@ -87,6 +95,7 @@ public class SecurityConfig {
 	 * filter decides which of them a given token may reach; this only lets the browser send the request.
 	 */
 	private static final String[] BROWSER_API_PATHS = {
+			"/api/auth/session",
 			"/api/auth/me",
 			"/api/users/*/profile",
 			"/api/mentors/**",
@@ -159,10 +168,11 @@ public class SecurityConfig {
 		source.registerCorsConfiguration(NOTIFICATION_PATH, notificationConfig);
 
 		CorsConfiguration browserApiConfig = new CorsConfiguration();
-		browserApiConfig.setAllowedOriginPatterns(Arrays.asList(documentsAllowedOrigins));
+		// Exact origins, and credentials: the session cookie rides on these calls.
+		browserApiConfig.setAllowedOrigins(Arrays.asList(browserAllowedOrigins));
 		browserApiConfig.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		browserApiConfig.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-		browserApiConfig.setAllowCredentials(false);
+		browserApiConfig.setAllowCredentials(true);
 		browserApiConfig.setExposedHeaders(List.of(RateLimitingFilter.RETRY_AFTER_HEADER));
 		for (String path : BROWSER_API_PATHS) {
 			source.registerCorsConfiguration(path, browserApiConfig);
@@ -182,6 +192,8 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(PUBLIC_PATHS).permitAll()
+						// Signing out works with a session that has already ended.
+						.requestMatchers(HttpMethod.DELETE, "/api/auth/session").permitAll()
 						// Office hours trust only the frontend's server: the Basic service credential carries
 						// ROLE_SERVICE, which no Firebase-signed Menton account ever gets.
 						.requestMatchers(SERVICE_ONLY_PATHS).hasRole(SERVICE_ROLE)

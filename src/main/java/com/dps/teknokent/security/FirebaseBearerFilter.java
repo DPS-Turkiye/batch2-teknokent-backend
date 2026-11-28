@@ -1,11 +1,15 @@
 package com.dps.teknokent.security;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -24,14 +28,21 @@ import com.dps.teknokent.security.institution.OtgLoginProvider;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 
-@RequiredArgsConstructor
+/**
+ * Who is calling, from one of two places: a Firebase ID token in the Authorization header, or the session cookie
+ * the backend itself issued in exchange for one ({@link SessionTokenService}). Either way the account is looked up
+ * here and the caller is that account; nothing in the request can name someone else.
+ */
 public class FirebaseBearerFilter extends OncePerRequestFilter {
 
 	private static final String BEARER_PREFIX = "Bearer ";
+	/** Trading a Firebase token for the session cookie, and ending it. */
+	private static final String SESSION_PATH = "/api/auth/session";
+	private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 	private static final String REGISTER_PATH_PREFIX = "/api/auth/register";
 	private static final String ONBOARDING_PATH_PREFIX = "/api/onboarding/";
 	private static final String STATUS_PATH = "/api/auth/me";
@@ -82,12 +93,28 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 
 	private final FirebaseTokenVerifier firebaseTokenVerifier;
 	private final AppUserRepository appUserRepository;
+	private final SessionTokenService sessions;
+	/** The frontend's origins; a state-changing call on the session cookie must come from one of them. */
+	private final Set<String> allowedOrigins;
 	/**
 	 * Where the caller is kept for the rest of the request, as BasicAuthenticationFilter keeps its own. This filter
 	 * skips the error dispatch, so without it an unhandled exception's error page would run anonymous and answer
 	 * 401, which the frontend reads as "signed out".
 	 */
 	private final SecurityContextRepository contextRepository = new RequestAttributeSecurityContextRepository();
+
+	public FirebaseBearerFilter(FirebaseTokenVerifier firebaseTokenVerifier, AppUserRepository appUserRepository,
+			SessionTokenService sessions, Collection<String> allowedOrigins) {
+		this.firebaseTokenVerifier = firebaseTokenVerifier;
+		this.appUserRepository = appUserRepository;
+		this.sessions = sessions;
+		this.allowedOrigins = Set.copyOf(allowedOrigins);
+	}
+
+	/** Firebase tokens only, no session cookie. */
+	public FirebaseBearerFilter(FirebaseTokenVerifier firebaseTokenVerifier, AppUserRepository appUserRepository) {
+		this(firebaseTokenVerifier, appUserRepository, SessionTokenService.disabled(), List.of());
+	}
 
 	@Override
 	protected void doFilterInternal(
@@ -96,7 +123,12 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 			FilterChain filterChain) throws ServletException, IOException {
 		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
 		if (header == null || !header.startsWith(BEARER_PREFIX)) {
-			filterChain.doFilter(request, response);
+			String session = sessionCookie(request);
+			if (session == null || !sessions.enabled()) {
+				filterChain.doFilter(request, response);
+				return;
+			}
+			authenticateSession(request, response, filterChain, session);
 			return;
 		}
 
@@ -148,6 +180,84 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 		}
 
 		AppUser user = account.get();
+		Instant signedInAt = identity.get().signedInAt();
+		if (signInsEndedSince(user, signedInAt)) {
+			write(response, HttpServletResponse.SC_UNAUTHORIZED, "This sign-in has been ended");
+			return;
+		}
+		if (!admitted(request, response, user)) {
+			return;
+		}
+		// A login deleted and created again in Firebase gets a new uid; the row was matched by email above.
+		if (!identity.get().uid().equals(user.getFirebaseUid())) {
+			user.setFirebaseUid(identity.get().uid());
+			appUserRepository.save(user);
+		}
+		signIn(request, response, filterChain, user, signedInAt);
+	}
+
+	/**
+	 * The session cookie: the backend's own signed token, issued at {@link #SESSION_PATH} in exchange for a
+	 * Firebase sign-in. A bad, expired or ended one is refused and cleared, except on the way out (DELETE
+	 * {@link #SESSION_PATH}), which anyone may call.
+	 */
+	private void authenticateSession(HttpServletRequest request, HttpServletResponse response,
+			FilterChain filterChain, String token) throws IOException, ServletException {
+		boolean signingOut = "DELETE".equalsIgnoreCase(request.getMethod())
+				&& SESSION_PATH.equals(request.getRequestURI());
+		Optional<SessionTokenService.SessionClaims> claims = sessions.verify(token);
+		Optional<AppUser> account = claims
+				.flatMap(session -> appUserRepository.findById(session.userId()))
+				.filter(user -> user.getStatus() != UserAccountStatus.DELETED);
+		if (claims.isEmpty() || account.isEmpty()
+				|| signInsEndedSince(account.get(), claims.get().signedInAt())) {
+			if (signingOut) {
+				filterChain.doFilter(request, response);
+				return;
+			}
+			response.addHeader(HttpHeaders.SET_COOKIE, SessionTokenService.clearedCookie().toString());
+			write(response, HttpServletResponse.SC_UNAUTHORIZED, "Your session has ended");
+			return;
+		}
+		// The cookie goes with every request to this host, whoever's page started it; SameSite=Lax keeps other
+		// sites out, and this keeps out the sibling *.menton.com.tr hosts that count as the same site.
+		if (!SAFE_METHODS.contains(request.getMethod().toUpperCase(Locale.ROOT))
+				&& !allowedOrigins.contains(String.valueOf(request.getHeader(HttpHeaders.ORIGIN)))) {
+			write(response, HttpServletResponse.SC_FORBIDDEN, "This request did not come from the app");
+			return;
+		}
+		AppUser user = account.get();
+		if (!admitted(request, response, user)) {
+			return;
+		}
+		signIn(request, response, filterChain, user, claims.get().signedInAt());
+	}
+
+	private static @Nullable String sessionCookie(HttpServletRequest request) {
+		Cookie[] cookies = request.getCookies();
+		if (cookies == null) {
+			return null;
+		}
+		for (Cookie cookie : cookies) {
+			if (SessionTokenService.COOKIE_NAME.equals(cookie.getName())) {
+				return cookie.getValue();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * "End all sign-ins" (or deleting the account) stamps the time; any sign-in from before it is over, the
+	 * Firebase token and the session cookie alike. A sign-in that does not say when it happened counts as old.
+	 */
+	private static boolean signInsEndedSince(AppUser user, @Nullable Instant signedInAt) {
+		Instant endedAt = user.getSignInsRevokedAt();
+		return endedAt != null && (signedInAt == null || !signedInAt.isAfter(endedAt));
+	}
+
+	/** An account still awaiting approval reaches only what onboarding needs; then the path rules apply. */
+	private boolean admitted(HttpServletRequest request, HttpServletResponse response, AppUser user)
+			throws IOException {
 		if (user.getStatus() != UserAccountStatus.APPROVED
 				&& !STATUS_PATH.equals(request.getRequestURI())
 				&& !LANGUAGE_PATH.equals(request.getRequestURI())
@@ -156,22 +266,21 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 				&& !isOwnMentorProfileUpdate(request, user)
 				&& !isOwnUserProfileUpdate(request, user)) {
 			write(response, HttpServletResponse.SC_FORBIDDEN, "This account is awaiting approval");
-			return;
+			return false;
 		}
 		if (!isBrowserPath(request, user)) {
 			write(response, HttpServletResponse.SC_FORBIDDEN, "This endpoint is only reachable through the app");
-			return;
+			return false;
 		}
-		// A login deleted and created again in Firebase gets a new uid; the row was matched by email above.
-		if (!identity.get().uid().equals(user.getFirebaseUid())) {
-			user.setFirebaseUid(identity.get().uid());
-			appUserRepository.save(user);
-		}
+		return true;
+	}
 
+	private void signIn(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain,
+			AppUser user, @Nullable Instant signedInAt) throws IOException, ServletException {
 		Set<UserRole> permissions = user.activePermissions();
 		AppUserPrincipal principal = new AppUserPrincipal(
 				user.getId(), user.getEmail(), user.getRole(), permissions, user.getStatus(), user.getFirebaseUid(),
-				identity.get().signedInAt());
+				signedInAt);
 		authenticate(request, response, principal, permissions.stream()
 				.<GrantedAuthority>map(permission -> new SimpleGrantedAuthority("ROLE_" + permission.name()))
 				.toList());
@@ -247,7 +356,8 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 				|| isOwnMentorProfileUpdate(request, user)
 				|| isOwnUserProfileUpdate(request, user)
 				|| isOwnMentorPath(request, user)
-				|| STUDENT_PROFILE_COMPLETION_PATH.equals(uri);
+				|| STUDENT_PROFILE_COMPLETION_PATH.equals(uri)
+				|| SESSION_PATH.equals(uri);
 	}
 
 	/**
