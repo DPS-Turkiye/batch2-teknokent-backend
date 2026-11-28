@@ -320,7 +320,7 @@ class FirebaseBearerFilterTest {
 
 	// The deletion takes its actor from the token alone, so it is the one admin path a token may reach.
 	@Test
-	void anAdminsOwnTokenReachesTheUserDeletionAndNoOtherAdminPath() throws Exception {
+	void anAdminsOwnTokenReachesTheUserDeletion() throws Exception {
 		AppUser admin = user(UserAccountStatus.APPROVED);
 		admin.setRole(UserRole.ADMIN);
 		signsInAs(admin);
@@ -335,22 +335,6 @@ class FirebaseBearerFilterTest {
 		assertThat(((AppUserPrincipal) principal).id()).isEqualTo(USER_ID);
 		SecurityContextHolder.clearContext();
 
-		for (String[] call : new String[][] {
-				{ "GET", "/api/admin/users/" + OTHER_USER_ID + "/delete" },
-				{ "POST", "/api/admin/users/" + OTHER_USER_ID + "/delete/extra" },
-				{ "POST", "/api/admin/users/not-an-id/delete" },
-				{ "POST", "/api/admin/users/" + OTHER_USER_ID },
-				{ "GET", "/api/admin/overview" },
-				{ "POST", "/api/admin/programs/" + OTHER_USER_ID + "/mentors/" + OTHER_USER_ID } }) {
-			MockHttpServletResponse refused = new MockHttpServletResponse();
-			MockFilterChain stopped = new MockFilterChain();
-
-			filter.doFilter(request(call[0], call[1], "Bearer good"), refused, stopped);
-
-			assertThat(refused.getStatus()).as(call[0] + " " + call[1]).isEqualTo(403);
-			assertThat(stopped.getRequest()).isNull();
-			SecurityContextHolder.clearContext();
-		}
 	}
 
 	// Deleting oneself takes the actor and the sign-in time from the token alone, so the person's own token reaches
@@ -380,26 +364,12 @@ class FirebaseBearerFilterTest {
 			SecurityContextHolder.clearContext();
 		}
 
-		for (String[] call : new String[][] {
-				{ "GET", "/api/me/delete" },
-				{ "POST", "/api/me/deletion" },
-				{ "GET", "/api/me/startup/delete" },
-				{ "POST", "/api/me/startup/delete/extra" } }) {
-			MockHttpServletResponse refused = new MockHttpServletResponse();
-			MockFilterChain stopped = new MockFilterChain();
-
-			filter.doFilter(request(call[0], call[1], "Bearer good"), refused, stopped);
-
-			assertThat(refused.getStatus()).as(call[0] + " " + call[1]).isEqualTo(403);
-			assertThat(stopped.getRequest()).isNull();
-			SecurityContextHolder.clearContext();
-		}
 	}
 
 	// The read takes its actor from the token, so the coordinator's own token may reach it and be counted
 	// against their own parse budget. Nothing else under /api/coordinator opens up.
 	@Test
-	void aTokenReachesTheWeeklyProgramReadAndNoOtherCoordinatorPath() throws Exception {
+	void aTokenReachesTheWeeklyProgramRead() throws Exception {
 		AppUser coordinator = user(UserAccountStatus.APPROVED);
 		coordinator.setRole(UserRole.COORDINATOR);
 		signsInAs(coordinator);
@@ -413,29 +383,12 @@ class FirebaseBearerFilterTest {
 		assertThat(((AppUserPrincipal) principal).id()).isEqualTo(USER_ID);
 		SecurityContextHolder.clearContext();
 
-		for (String[] call : new String[][] {
-				{ "GET", read },
-				{ "POST", read + "/extra" },
-				{ "POST", "/api/coordinator/programs/not-an-id/weekly-program/read" },
-				{ "PUT", "/api/coordinator/programs/" + OTHER_USER_ID + "/weekly-program" },
-				{ "POST", "/api/coordinator/programs/syllabus/phases" },
-				{ "GET", "/api/coordinator/programs" },
-				{ "PATCH", "/api/coordinator/programs/" + OTHER_USER_ID } }) {
-			MockHttpServletResponse refused = new MockHttpServletResponse();
-			MockFilterChain stopped = new MockFilterChain();
-
-			filter.doFilter(request(call[0], call[1], "Bearer good"), refused, stopped);
-
-			assertThat(refused.getStatus()).as(call[0] + " " + call[1]).isEqualTo(403);
-			assertThat(stopped.getRequest()).isNull();
-			SecurityContextHolder.clearContext();
-		}
 	}
 
 	// Moving a member and changing a startup's founder take their actor from the token and check the programs
 	// themselves, so a coordinator's own token may read and post them; nothing else under those paths opens up.
 	@Test
-	void aTokenReachesTheTeamMoveAndFounderChangePathsOnly() throws Exception {
+	void aTokenReachesTheTeamMoveAndFounderChangePaths() throws Exception {
 		AppUser coordinator = user(UserAccountStatus.APPROVED);
 		coordinator.setRole(UserRole.COORDINATOR);
 		signsInAs(coordinator);
@@ -451,51 +404,31 @@ class FirebaseBearerFilterTest {
 			SecurityContextHolder.clearContext();
 		}
 
-		for (String[] call : new String[][] {
-				{ "DELETE", move },
-				{ "PUT", founder },
-				{ "POST", founder + "/extra" },
-				{ "POST", "/api/organizations/not-an-id/founder" },
-				{ "POST", "/api/users/not-an-id/team-move" },
-				{ "GET", "/api/organizations/" + OTHER_USER_ID + "/members" } }) {
-			MockHttpServletResponse refused = new MockHttpServletResponse();
-			MockFilterChain stopped = new MockFilterChain();
-
-			filter.doFilter(request(call[0], call[1], "Bearer good"), refused, stopped);
-
-			assertThat(refused.getStatus()).as(call[0] + " " + call[1]).isEqualTo(403);
-			assertThat(stopped.getRequest()).isNull();
-			SecurityContextHolder.clearContext();
-		}
 	}
 
-	// Endpoints off the browser's own paths trust ids sent in the request, so a token, even an
-	// admin's, must not reach them directly; the proxy sets identity from its session instead.
+	// With the proxy gone every API path is the browser's: the filter only says who is calling, and each service
+	// decides what that caller may do.
 	@Test
-	void refusesATokenOutsideTheBrowserPaths() throws Exception {
-		for (UserRole role : new UserRole[] { UserRole.MENTEE, UserRole.ADMIN }) {
-			AppUser user = user(UserAccountStatus.APPROVED);
-			user.setRole(role);
-			signsInAs(user);
-			for (String[] call : new String[][] {
-					{ "GET", "/api/users" },
-					{ "GET", "/api/users/" + OTHER_USER_ID + "/profile" },
-					{ "PATCH", "/api/users/" + OTHER_USER_ID + "/status" },
-					{ "GET", "/api/meetings" },
-					{ "DELETE", "/api/meetings/" + OTHER_USER_ID },
-					{ "GET", "/api/profile-analyses/latest" },
-					{ "POST", "/api/mentors/" + OTHER_USER_ID + "/availability" },
-					{ "DELETE", "/api/mentors/" + OTHER_USER_ID + "/availability-rules/" + OTHER_USER_ID },
-					{ "GET", "/api/mentors/" + OTHER_USER_ID + "/availability-settings" } }) {
-				MockHttpServletResponse response = new MockHttpServletResponse();
-				MockFilterChain chain = new MockFilterChain();
+	void anApprovedAccountsTokenOrSessionReachesAnyPath() throws Exception {
+		AppUser user = user(UserAccountStatus.APPROVED);
+		signsInAs(user);
+		when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+		String session = sessions.issue(USER_ID, Instant.now());
+		for (String[] call : new String[][] {
+				{ "GET", "/api/users" },
+				{ "GET", "/api/users/" + OTHER_USER_ID + "/profile" },
+				{ "GET", "/api/meetings" },
+				{ "GET", "/api/coordinator/programs/" + OTHER_USER_ID + "/attendance" } }) {
+			MockFilterChain withToken = new MockFilterChain();
+			filter.doFilter(request(call[0], call[1], "Bearer good"), new MockHttpServletResponse(), withToken);
+			assertThat(withToken.getRequest()).as("token " + call[1]).isNotNull();
+			SecurityContextHolder.clearContext();
 
-				filter.doFilter(request(call[0], call[1], "Bearer good"), response, chain);
-
-				assertThat(response.getStatus()).as(role + " " + call[0] + " " + call[1]).isEqualTo(403);
-				assertThat(chain.getRequest()).isNull();
-				SecurityContextHolder.clearContext();
-			}
+			MockFilterChain withCookie = new MockFilterChain();
+			filter.doFilter(withSession(request(call[0], call[1], null), session), new MockHttpServletResponse(),
+					withCookie);
+			assertThat(withCookie.getRequest()).as("session " + call[1]).isNotNull();
+			SecurityContextHolder.clearContext();
 		}
 	}
 
@@ -982,17 +915,6 @@ class FirebaseBearerFilterTest {
 		MockFilterChain read = new MockFilterChain();
 		filter.doFilter(withSession(request("GET", ownProfile, null), session), new MockHttpServletResponse(), read);
 		assertThat(read.getRequest()).as("a read needs no Origin").isNotNull();
-	}
-
-	@Test
-	void theCookieReachesOnlyWhatATokenMay() throws Exception {
-		when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user(UserAccountStatus.APPROVED)));
-		MockHttpServletResponse response = new MockHttpServletResponse();
-
-		filter.doFilter(withSession(request("GET", "/api/users/" + OTHER_USER_ID + "/profile", null),
-				sessions.issue(USER_ID, Instant.now())), response, new MockFilterChain());
-
-		assertThat(response.getStatus()).isEqualTo(403);
 	}
 
 	@Test

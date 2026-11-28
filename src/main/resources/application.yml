@@ -35,13 +35,6 @@ spring:
         jdbc:
           time_zone: UTC
 
-  security:
-    user:
-      name: ${SECURITY_USERNAME}
-      password: ${SECURITY_PASSWORD}
-      # The frontend's service credential. Paths only the frontend may call check for this role
-      # (SecurityConfig.SERVICE_ONLY_PATHS); no Menton account ever gets it.
-      roles: SERVICE
 
   # One thread per @Scheduled job (transcript bots, reminders, user-deletion cleanup), so a slow tick of one does
   # not hold back the others. Each job is fixedDelay, so it still never overlaps itself.
@@ -202,10 +195,6 @@ app:
   # The frontend's own origins, exactly: CORS with credentials, and the CSRF check on the session cookie.
   browser:
     allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,https://menton.com.tr,https://www.menton.com.tr}
-  documents:
-    # Same trusted frontend origins as app.realtime.allowed-origins by default.
-    # Exact origins only: a pattern such as https://*.amplifyapp.com trusts every Amplify app on the internet.
-    allowed-origins: ${DOCUMENTS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,https://menton.com.tr,https://www.menton.com.tr}
 
 profile-parsing:
   ocr:

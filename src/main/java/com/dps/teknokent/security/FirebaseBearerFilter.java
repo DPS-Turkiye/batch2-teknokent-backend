@@ -8,7 +8,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
@@ -54,46 +53,7 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 	private static final String MENTOR_PROFILE_PATH_PREFIX = "/api/mentors/";
 	private static final String AVAILABILITY_SETTINGS_SUFFIX = "/availability-settings";
 	private static final String USER_PROFILE_PATH_PREFIX = "/api/users/";
-	private static final String PROFILE_PARSE_PATH = "/api/profile-analyses";
 	private static final String PROFILE_PARSE_PREVIEW_PATH = "/api/profile-analyses/preview";
-	private static final String NOTIFICATIONS_PATH = "/api/notifications";
-	/** Acts only for the token's own user on meetings they take part in (see AssistantMeetingAccessService). */
-	private static final String ASSISTANT_PATH_PREFIX = "/api/assistant/";
-	/**
-	 * The one admin action that must come with the admin's own token: it takes its actor from the token and from
-	 * nowhere else, so it trusts no id in the request. The other /api/admin paths do, and stay off this list.
-	 */
-	private static final Pattern USER_DELETION_PATH = Pattern.compile(
-			"/api/admin/users/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/delete");
-	/**
-	 * Deleting one's own account or startup, and reading what one may delete. Each takes its actor from the token
-	 * alone and needs a recent sign-in from it, so it is reachable with the person's own token only.
-	 */
-	private static final String SELF_DELETION_STATUS_PATH = "/api/me/deletion";
-	private static final Set<String> SELF_DELETION_PATHS = Set.of("/api/me/delete", "/api/me/startup/delete");
-	/**
-	 * Reading a weekly program PDF takes its actor from the token, so the coordinator's own token may reach it
-	 * and the read counts against that person's parse budget. The save and every other coordinator path stay
-	 * on the proxy.
-	 */
-	private static final Pattern WEEKLY_PROGRAM_READ_PATH = Pattern.compile(
-			"/api/coordinator/programs/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/weekly-program/read");
-
-	/**
-	 * Moving a member to another team takes its actor from the token alone and checks both teams' programs
-	 * itself, so the admin's or coordinator's own token may reach it (GET for the options, POST for the move).
-	 */
-	private static final Pattern TEAM_MOVE_PATH = Pattern.compile(
-			"/api/users/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/team-move");
-	/**
-	 * Changing a startup's founder takes its actor from the token alone and checks the startup's programs itself,
-	 * so the admin's or coordinator's own token may reach it (GET for the members, POST for the change).
-	 */
-	private static final Pattern FOUNDER_CHANGE_PATH = Pattern.compile(
-			"/api/organizations/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/founder");
-
-	/** A student's own interests and goal; the controller takes the actor from the token and nothing else. */
-	private static final String STUDENT_PROFILE_COMPLETION_PATH = "/api/student/profile-completion";
 
 	private final FirebaseTokenVerifier firebaseTokenVerifier;
 	private final AppUserRepository appUserRepository;
@@ -101,7 +61,7 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 	/** The frontend's origins; a state-changing call on the session cookie must come from one of them. */
 	private final Set<String> allowedOrigins;
 	/**
-	 * Where the caller is kept for the rest of the request, as BasicAuthenticationFilter keeps its own. This filter
+	 * Where the caller is kept for the rest of the request, as Spring's own authentication filters do. This filter
 	 * skips the error dispatch, so without it an unhandled exception's error page would run anonymous and answer
 	 * 401, which the frontend reads as "signed out".
 	 */
@@ -316,10 +276,6 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 			write(response, HttpServletResponse.SC_FORBIDDEN, "This account is awaiting approval");
 			return false;
 		}
-		if (!isBrowserPath(request, user)) {
-			write(response, HttpServletResponse.SC_FORBIDDEN, "This endpoint is only reachable through the app");
-			return false;
-		}
 		return true;
 	}
 
@@ -377,49 +333,6 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 		String method = request.getMethod();
 		return ("PUT".equalsIgnoreCase(method) || "GET".equalsIgnoreCase(method))
 				&& (USER_PROFILE_PATH_PREFIX + user.getId() + "/profile").equals(request.getRequestURI());
-	}
-
-	/**
-	 * The paths the browser calls with its own token, directly or through a proxy route that forwards it.
-	 * Everything else is reached through the Next.js proxy on the service credentials, with the caller's
-	 * identity taken from its session; many of those endpoints trust ids sent in the request, so a token
-	 * that reached them directly could act as anyone.
-	 */
-	private static boolean isBrowserPath(HttpServletRequest request, AppUser user) {
-		String uri = request.getRequestURI();
-		return STATUS_PATH.equals(uri)
-				|| LANGUAGE_PATH.equals(uri)
-				|| isDocumentAccess(request)
-				|| isProfileParsePreview(request)
-				|| ("POST".equalsIgnoreCase(request.getMethod()) && PROFILE_PARSE_PATH.equals(uri))
-				|| NOTIFICATIONS_PATH.equals(uri)
-				|| uri.startsWith(NOTIFICATIONS_PATH + "/")
-				|| uri.startsWith(ASSISTANT_PATH_PREFIX)
-				|| ("POST".equalsIgnoreCase(request.getMethod()) && USER_DELETION_PATH.matcher(uri).matches())
-				|| ("GET".equalsIgnoreCase(request.getMethod()) && SELF_DELETION_STATUS_PATH.equals(uri))
-				|| ("POST".equalsIgnoreCase(request.getMethod()) && SELF_DELETION_PATHS.contains(uri))
-				|| ("POST".equalsIgnoreCase(request.getMethod()) && WEEKLY_PROGRAM_READ_PATH.matcher(uri).matches())
-				|| (isGetOrPost(request) && TEAM_MOVE_PATH.matcher(uri).matches())
-				|| (isGetOrPost(request) && FOUNDER_CHANGE_PATH.matcher(uri).matches())
-				|| isOwnMentorProfileUpdate(request, user)
-				|| isOwnUserProfileUpdate(request, user)
-				|| isOwnMentorPath(request, user)
-				|| STUDENT_PROFILE_COMPLETION_PATH.equals(uri)
-				|| SESSION_PATH.equals(uri);
-	}
-
-	/**
-	 * The signed-in mentor's own profile and availability (/api/mentors/{own id} and below). Each of those
-	 * endpoints refuses an id other than the token's own, so the path is only opened for that id.
-	 */
-	private static boolean isOwnMentorPath(HttpServletRequest request, AppUser user) {
-		String own = MENTOR_PROFILE_PATH_PREFIX + user.getId();
-		String uri = request.getRequestURI();
-		return own.equals(uri) || uri.startsWith(own + "/");
-	}
-
-	private static boolean isGetOrPost(HttpServletRequest request) {
-		return "GET".equalsIgnoreCase(request.getMethod()) || "POST".equalsIgnoreCase(request.getMethod());
 	}
 
 	/**
