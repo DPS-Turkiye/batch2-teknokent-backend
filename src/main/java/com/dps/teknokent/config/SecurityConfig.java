@@ -96,6 +96,13 @@ public class SecurityConfig {
 			"/api/lti/launch",
 	};
 
+	/** Signing in through an institution happens before anyone is signed in (see InstitutionLoginController). */
+	private static final String[] INSTITUTION_LOGIN_PATHS = {
+			"/api/auth/institution/*/start",
+			"/api/auth/institution/*/complete",
+			"/api/auth/institution/*/dev-personas",
+	};
+
 	/** Office hours for people who came from Moodle, on the LTI launch's own session (ROLE_OFFICE_HOURS). */
 	private static final String[] OFFICE_HOURS_PATHS = {
 			"/api/office-hours/users/**",
@@ -115,6 +122,7 @@ public class SecurityConfig {
 			"/api/mentors/**",
 			"/api/student/profile-completion",
 			"/api/office-hours/**",
+			"/api/auth/institution/**",
 	};
 
 	/**
@@ -212,6 +220,7 @@ public class SecurityConfig {
 						// Office hours run on the LTI launch's session (ROLE_OFFICE_HOURS), which no Menton account
 						// ever gets; /api/office-hours/me is a Menton account's own and needs only a sign-in.
 						.requestMatchers(LTI_BROWSER_PATHS).permitAll()
+						.requestMatchers(INSTITUTION_LOGIN_PATHS).permitAll()
 						.requestMatchers(OFFICE_HOURS_PATHS).hasRole("OFFICE_HOURS")
 						.requestMatchers(SERVICE_ONLY_PATHS).hasRole(SERVICE_ROLE)
 						.requestMatchers(PRE_ACCOUNT_PATHS).hasRole("REGISTERING")
