@@ -108,7 +108,7 @@ class OrganizationControllerTest {
 	void returnsOrganizations() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000111");
 
-		when(organizationService.findAll()).thenReturn(List.of(organizationResponse(
+		when(organizationService.findAll(null)).thenReturn(List.of(organizationResponse(
 				organizationId,
 				"Teknokent",
 				"Teknoloji girişimciliği için destek merkezi",
@@ -126,7 +126,7 @@ class OrganizationControllerTest {
 	void returnsOrganizationById() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
 
-		when(organizationService.findById(organizationId)).thenReturn(organizationResponse(
+		when(organizationService.findById(null, organizationId)).thenReturn(organizationResponse(
 				organizationId,
 				"İnovasyon A.Ş.",
 				"Yazılım ve teknoloji girişimlerine destek veren kuruluş",
@@ -144,15 +144,17 @@ class OrganizationControllerTest {
 	void createsOrganization() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000333");
 
-		when(organizationService.create(any(CreateOrganizationRequest.class))).thenReturn(organizationResponse(
-				organizationId,
-				"Girişim Merkezi",
-				"İş fikirlerini hayata geçiren startup topluluğu",
-				Instant.parse("2026-08-20T10:00:00Z"),
-				Instant.parse("2026-08-20T10:02:00Z")));
+		UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		when(organizationService.create(eq(adminId), any(CreateOrganizationRequest.class)))
+				.thenReturn(organizationResponse(
+						organizationId,
+						"Girişim Merkezi",
+						"İş fikirlerini hayata geçiren startup topluluğu",
+						Instant.parse("2026-08-20T10:00:00Z"),
+						Instant.parse("2026-08-20T10:02:00Z")));
 
 		mockMvc.perform(post("/api/organizations")
-				.with(user("test-user"))
+				.with(authentication(signedInAs(adminId)))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -185,7 +187,7 @@ class OrganizationControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000444");
 		UUID memberId = UUID.fromString("00000000-0000-0000-0000-000000000555");
 
-		when(appUserService.findByOrganization(organizationId)).thenReturn(List.of(
+		when(appUserService.findByOrganization(null, organizationId)).thenReturn(List.of(
 				memberResponse(memberId, organizationId, "Ekip Üyesi", "Ürün Müdürü", true)));
 
 		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(user("test-user")))
@@ -429,5 +431,38 @@ class OrganizationControllerTest {
 				.andExpect(status().isNoContent());
 
 		verify(teamChangeService).removeOutsideProgram(signedIn, organizationId, memberId);
+	}
+
+	@Test
+	void readsAStartupAndItsTeamAsTheSignedInCallerWhateverActorIdIsSent() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		UUID someoneElse = UUID.fromString("00000000-0000-0000-0000-000000000004");
+
+		mockMvc.perform(get("/api/organizations/{id}", organizationId)
+				.param("actorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId)
+				.param("actorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/organizations").with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+
+		verify(organizationService).findById(signedIn, organizationId);
+		verify(appUserService).findByOrganization(signedIn, organizationId);
+		verify(organizationService).findAll(signedIn);
+	}
+
+	@Test
+	void refusesToCreateABareStartupOnTheServiceCredentials() throws Exception {
+		mockMvc.perform(post("/api/organizations")
+				.with(user("test-user"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Girişim Merkezi\"}"))
+				.andExpect(status().isForbidden());
+
+		verifyNoInteractions(organizationService);
 	}
 }

@@ -3,6 +3,7 @@ package com.dps.teknokent.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.OrganizationRepository;
+import com.dps.teknokent.security.AdminAccess;
 import com.dps.teknokent.util.InviteCodeGenerator;
 import com.dps.teknokent.util.TextUtils;
 import com.dps.teknokent.util.Texts;
@@ -38,27 +40,49 @@ public class OrganizationService {
 	private final OrganizationRepository organizationRepository;
 	private final DomainLookupService domainLookupService;
 	private final InviteCodeGenerator inviteCodeGenerator;
+	private final StartupAccessService startupAccessService;
 
+	/**
+	 * Every startup's profile, for mentors and staff. A null actor is the proxy's service credentials, which checked
+	 * the caller itself.
+	 */
 	@Transactional(readOnly = true)
-	public List<OrganizationResponse> findAll() {
+	public List<OrganizationResponse> findAll(@Nullable UUID actorId) {
+		if (actorId != null) {
+			AppUser actor = domainLookupService.requireUser(actorId);
+			boolean allowed = actor.has(UserRole.MENTOR) || actor.has(UserRole.COORDINATOR)
+					|| actor.has(UserRole.ADMIN);
+			if (!allowed || actor.getStatus() != UserAccountStatus.APPROVED) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+						Texts.forRequest("error.startupDirectoryForbidden"));
+			}
+		}
 		return organizationRepository.findAll(Sort.by(Sort.Direction.ASC, "name")).stream()
 				.filter(organization -> !organization.isPersonal() && !organization.isArchived())
 				.map(OrganizationResponse::fromEntity)
 				.toList();
 	}
 
-	/** A student's personal team is no startup page anyone can open, its owner included. */
+	/**
+	 * A student's personal team is no startup page anyone can open, its owner included. Otherwise the startup's
+	 * team, its staff and the mentors working with it; a null actor is the proxy's service credentials.
+	 */
 	@Transactional(readOnly = true)
-	public OrganizationResponse findById(UUID id) {
+	public OrganizationResponse findById(@Nullable UUID actorId, UUID id) {
 		Organization organization = domainLookupService.requireOrganization(id);
 		if (organization.isPersonal()) {
 			throw new ResourceNotFoundException("Organization not found: " + id);
 		}
+		if (actorId != null) {
+			startupAccessService.requireTeamStaffOrMentor(actorId, id);
+		}
 		return OrganizationResponse.fromEntity(organization);
 	}
 
+	/** A bare startup with no founder: an admin's tool, since a startup is otherwise made by signing up. */
 	@Transactional
-	public OrganizationResponse create(CreateOrganizationRequest request) {
+	public OrganizationResponse create(UUID actorId, CreateOrganizationRequest request) {
+		AdminAccess.requireAdmin(domainLookupService.requireUser(actorId));
 		return OrganizationResponse.fromEntity(organizationRepository.saveAndFlush(Organization.fromRequest(request)));
 	}
 

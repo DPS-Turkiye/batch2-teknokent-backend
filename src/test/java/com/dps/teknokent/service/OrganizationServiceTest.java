@@ -23,6 +23,7 @@ import com.dps.teknokent.domain.StartupFundingStage;
 import com.dps.teknokent.domain.StartupProgramLevel;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CreateOrganizationRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationStatusRequest;
 import com.dps.teknokent.dto.responses.OrganizationResponse;
@@ -50,6 +51,9 @@ class OrganizationServiceTest {
 	@Mock
 	private InviteCodeGenerator inviteCodeGenerator;
 
+	@Mock
+	private StartupAccessService startupAccessService;
+
 	@InjectMocks
 	private OrganizationService organizationService;
 
@@ -63,7 +67,7 @@ class OrganizationServiceTest {
 		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
 				.thenReturn(List.of(personal, startup));
 
-		assertThat(organizationService.findAll()).extracting(OrganizationResponse::name)
+		assertThat(organizationService.findAll(null)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 
@@ -77,7 +81,7 @@ class OrganizationServiceTest {
 		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
 				.thenReturn(List.of(startup, archived));
 
-		assertThat(organizationService.findAll()).extracting(OrganizationResponse::name)
+		assertThat(organizationService.findAll(null)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 
@@ -89,8 +93,60 @@ class OrganizationServiceTest {
 		personal.setPersonal(true);
 		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(personal);
 
-		assertThatThrownBy(() -> organizationService.findById(ORGANIZATION_ID))
+		assertThatThrownBy(() -> organizationService.findById(OTHER_ID, ORGANIZATION_ID))
 				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Test
+	void findAll_isForMentorsAndStaffOnly() {
+		when(domainLookupService.requireUser(OTHER_ID))
+				.thenReturn(user(OTHER_ID, UserRole.MENTEE, UserAccountStatus.APPROVED));
+
+		assertThatThrownBy(() -> organizationService.findAll(OTHER_ID))
+				.isInstanceOf(ResponseStatusException.class)
+				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
+						.isEqualTo(HttpStatus.FORBIDDEN));
+		verify(organizationRepository, never()).findAll(any(org.springframework.data.domain.Sort.class));
+	}
+
+	@Test
+	void findAll_letsAnApprovedMentorBrowseStartups() {
+		when(domainLookupService.requireUser(OTHER_ID))
+				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
+		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class))).thenReturn(List.of());
+
+		assertThat(organizationService.findAll(OTHER_ID)).isEmpty();
+	}
+
+	@Test
+	void findById_refusesSomeoneTheStartupAccessRulesKeepOut() {
+		Organization startup = organizationWithFounder("OLDCODE12");
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(startup);
+		when(startupAccessService.requireTeamStaffOrMentor(OTHER_ID, ORGANIZATION_ID))
+				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+
+		assertThatThrownBy(() -> organizationService.findById(OTHER_ID, ORGANIZATION_ID))
+				.isInstanceOf(ResponseStatusException.class);
+	}
+
+	@Test
+	void findById_answersTheTeam() {
+		Organization startup = organizationWithFounder("OLDCODE12");
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(startup);
+
+		assertThat(organizationService.findById(FOUNDER_ID, ORGANIZATION_ID).name()).isEqualTo("GreenLoop");
+		verify(startupAccessService).requireTeamStaffOrMentor(FOUNDER_ID, ORGANIZATION_ID);
+	}
+
+	@Test
+	void create_isForAdminsOnly() {
+		when(domainLookupService.requireUser(FOUNDER_ID))
+				.thenReturn(user(FOUNDER_ID, UserRole.MENTEE, UserAccountStatus.APPROVED));
+
+		assertThatThrownBy(() -> organizationService.create(FOUNDER_ID,
+				new CreateOrganizationRequest("Kopya", null)))
+				.isInstanceOf(ResponseStatusException.class);
+		verify(organizationRepository, never()).saveAndFlush(any());
 	}
 
 	@Test

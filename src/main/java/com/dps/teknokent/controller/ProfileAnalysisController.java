@@ -46,12 +46,18 @@ public class ProfileAnalysisController {
 	public ProfileAnalysisResponse latest(
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID appUserId) {
-		return profileAnalysisService.findLatest(organizationId, appUserId);
+		UUID callerUserId = resolveCallerUserId();
+		return callerUserId == null
+				? profileAnalysisService.findLatest(organizationId, appUserId)
+				: profileAnalysisService.findLatestForCaller(callerUserId, appUserId);
 	}
 
 	@GetMapping("/latest/confirmed")
 	public ProfileAnalysisResponse latestConfirmedStartup(@RequestParam(required = false) UUID organizationId) {
-		return profileAnalysisService.findLatestConfirmedStartup(organizationId);
+		UUID callerUserId = resolveCallerUserId();
+		return callerUserId == null
+				? profileAnalysisService.findLatestConfirmedStartup(organizationId)
+				: profileAnalysisService.findLatestConfirmedStartupFor(callerUserId, organizationId);
 	}
 
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -121,7 +127,10 @@ public class ProfileAnalysisController {
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID appUserId,
 			@Valid @RequestBody CreateManualProfileRequest request) {
-		return profileAnalysisService.createManual(organizationId, appUserId, request);
+		UUID callerUserId = resolveCallerUserId();
+		return callerUserId == null
+				? profileAnalysisService.createManual(organizationId, appUserId, request)
+				: profileAnalysisService.createManualForCaller(callerUserId, appUserId, request);
 	}
 
 	@PostMapping("/{id}/recommendations")

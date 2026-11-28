@@ -88,6 +88,8 @@ class ProfileAnalysisServiceTest {
 	private DocumentService documentService;
 	@Mock
 	private DataProcessingConsentService consents;
+	@Mock
+	private StartupAccessService startupAccessService;
 
 	private static final ConsentAnswer CONSENT = new ConsentAnswer(true, "cv-parsing-2026-11-13");
 	private static final ConsentAnswer REFUSED = new ConsentAnswer(false, null);
@@ -453,6 +455,50 @@ class ProfileAnalysisServiceTest {
 				.hasMessageContaining("not a member");
 		verify(profileAnalysisRepository, org.mockito.Mockito.never())
 				.findFirstByAppUserIdOrderByCreatedAtDesc(any());
+	}
+
+	// A signed-in caller reads their own startup's analysis: there is no organization to name, so no other one.
+	@Test
+	void aBrowserReadsTheLatestAnalysisOfItsOwnStartupOnly() {
+		UUID caller = UUID.randomUUID();
+		UUID ownStartup = UUID.randomUUID();
+		memberOf(caller, ownStartup);
+		ProfileAnalysis analysis = new ProfileAnalysis();
+		analysis.setId(UUID.randomUUID());
+		analysis.setOrganizationId(ownStartup);
+		analysis.setSourceFilename("pitch.pdf");
+		analysis.setProfileType(ProfileType.MENTEE);
+		analysis.setParsedProfile("{}");
+		analysis.setCreatedAt(Instant.now());
+		when(profileAnalysisRepository.findFirstByOrganizationIdAndAppUserIdIsNullOrderByCreatedAtDesc(ownStartup))
+				.thenReturn(Optional.of(analysis));
+
+		assertThat(profileAnalysisService.findLatestForCaller(caller, null).organizationId()).isEqualTo(ownStartup);
+	}
+
+	@Test
+	void aBrowserWithoutAStartupHasNoAnalysisToReadOrWrite() {
+		UUID caller = UUID.randomUUID();
+		memberOf(caller, null);
+
+		assertThatThrownBy(() -> profileAnalysisService.findLatestForCaller(caller, null))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> profileAnalysisService.createManualForCaller(caller, null,
+				new CreateManualProfileRequest(ProfileType.MENTEE, objectMapper.createObjectNode())))
+				.isInstanceOf(InvalidRequestException.class);
+		verifyNoInteractions(profileAnalysisRepository);
+	}
+
+	@Test
+	void aBrowserReadsAnotherStartupsConfirmedProfileOnlyWhenTheStartupAccessRulesLetIt() {
+		UUID caller = UUID.randomUUID();
+		UUID otherStartup = UUID.randomUUID();
+		when(startupAccessService.requireTeamStaffOrMentor(caller, otherStartup))
+				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+
+		assertThatThrownBy(() -> profileAnalysisService.findLatestConfirmedStartupFor(caller, otherStartup))
+				.isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(profileAnalysisRepository);
 	}
 
 	@Test
