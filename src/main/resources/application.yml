@@ -220,7 +220,7 @@ meeting:
 
 ---
 # Local development: the frontend on localhost. Only localhost: a page opened on 127.0.0.1 is another site than
-# the API on localhost, so its session cookie would never be sent; refused by CORS here, it fails loudly instead.
+# the API on localhost, so its session cookie is never sent, and the session's origin check refuses its writes.
 spring:
   config:
     activate:
