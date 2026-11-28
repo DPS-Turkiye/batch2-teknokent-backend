@@ -97,9 +97,18 @@ public class MentorshipRequestService {
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorshipRequestResponse> findAll(@Nullable UUID actorId, @Nullable UUID requesterId,
-			@Nullable UUID mentorId, @Nullable UUID organizationId) {
+			@Nullable UUID mentorId, @Nullable UUID requestedOrganizationId) {
+		UUID organizationId = requestedOrganizationId;
 		if (actorId != null) {
-			requireMayList(domainLookupService.requireUser(actorId), requesterId, mentorId, organizationId);
+			AppUser actor = domainLookupService.requireUser(actorId);
+			if (requesterId == null && mentorId == null && organizationId == null) {
+				// No scope named: the caller's own team's, and none for a caller without a team.
+				if (actor.getOrganization() == null) {
+					return List.of();
+				}
+				organizationId = actor.getOrganization().getId();
+			}
+			requireMayList(actor, requesterId, mentorId, organizationId);
 		}
 		List<MentorshipRequest> requests;
 		if (mentorId != null) {
@@ -138,11 +147,19 @@ public class MentorshipRequestService {
 	public PageResponse<MentorshipRequestResponse> findWorkspacePage(
 			@Nullable UUID actorId,
 			UUID mentorId,
-			UUID organizationId,
+			UUID requestedOrganizationId,
 			MentorshipWorkspaceTab tab,
 			Pageable pageable) {
+		UUID organizationId = requestedOrganizationId;
 		if (actorId != null) {
-			requireMayList(domainLookupService.requireUser(actorId), null, mentorId, organizationId);
+			AppUser actor = domainLookupService.requireUser(actorId);
+			if (mentorId == null && organizationId == null) {
+				if (actor.getOrganization() == null) {
+					return PageResponse.of(List.of(), Math.max(pageable.getPageNumber(), 0), pageable.getPageSize(), 0);
+				}
+				organizationId = actor.getOrganization().getId();
+			}
+			requireMayList(actor, null, mentorId, organizationId);
 		}
 		Pageable safePageable = PageRequest.of(
 				Math.max(pageable.getPageNumber(), 0),

@@ -97,14 +97,23 @@ public class MeetingService {
 	@Transactional(readOnly = true)
 	public List<MeetingResponse> findAll(@Nullable UUID actorId, @Nullable UUID organizationId,
 			@Nullable UUID mentorId) {
+		UUID scope = organizationId;
 		if (actorId != null) {
-			requireMayList(domainLookupService.requireUser(actorId), organizationId, mentorId);
+			AppUser actor = domainLookupService.requireUser(actorId);
+			if (mentorId == null && scope == null) {
+				// No scope named: the caller's own team's meetings, and none for a caller without a team.
+				if (actor.getOrganization() == null) {
+					return List.of();
+				}
+				scope = actor.getOrganization().getId();
+			}
+			requireMayList(actor, scope, mentorId);
 		}
 		List<Meeting> meetings;
 		if (mentorId != null) {
 			meetings = meetingRepository.findByMentorIdOrderByScheduledAtDesc(mentorId);
-		} else if (organizationId != null) {
-			meetings = meetingRepository.findByOrganizationIdOrderByScheduledAtDesc(organizationId);
+		} else if (scope != null) {
+			meetings = meetingRepository.findByOrganizationIdOrderByScheduledAtDesc(scope);
 		} else {
 			// A session without a startup sends a blank organization, which arrives as null: not "every meeting".
 			throw new InvalidRequestException("mentorId or organizationId is required");

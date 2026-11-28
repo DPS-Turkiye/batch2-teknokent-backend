@@ -92,7 +92,16 @@ public class MentorshipService {
 	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorshipResponse> findActive(@Nullable UUID actorId, UUID mentorId, UUID organizationId) {
+	public List<MentorshipResponse> findActive(@Nullable UUID actorId, UUID mentorId, UUID requestedOrganizationId) {
+		UUID organizationId = requestedOrganizationId;
+		if (mentorId == null && organizationId == null && actorId != null) {
+			// No scope named: the caller's own team's, and none for a caller without a team.
+			AppUser actor = domainLookupService.requireUser(actorId);
+			if (actor.getOrganization() == null) {
+				return List.of();
+			}
+			organizationId = actor.getOrganization().getId();
+		}
 		if (mentorId == null && organizationId == null) {
 			throw new InvalidRequestException("mentorId or organizationId is required");
 		}

@@ -1876,4 +1876,23 @@ class MentorshipRequestServiceTest {
 
 		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
 	}
+
+	@Test
+	void anUnscopedListIsTheSignedInCallersOwnTeams() {
+		Organization team = new Organization();
+		team.setId(UUID.randomUUID());
+		AppUser member = new AppUser();
+		member.setId(UUID.randomUUID());
+		member.setOrganization(team);
+		AppUser teamless = new AppUser();
+		teamless.setId(UUID.randomUUID());
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		when(domainLookupService.requireUser(teamless.getId())).thenReturn(teamless);
+		when(startupAccessService.isTeamOrStaff(member, team.getId())).thenReturn(true);
+
+		assertThat(mentorshipRequestService.findAll(member.getId(), null, null, null)).isEmpty();
+		assertThat(mentorshipRequestService.findAll(teamless.getId(), null, null, null)).isEmpty();
+
+		verify(mentorshipRequestRepository).findByOrganizationIdOrderByCreatedAtDesc(team.getId());
+	}
 }

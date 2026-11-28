@@ -1815,4 +1815,20 @@ class MeetingServiceTest {
 
 		assertThat(meetingService.findTimelineForRequest(requestId, mentorId)).isEmpty();
 	}
+
+	// The browser names no startup for the team's own list; a caller without a team has none.
+	@Test
+	void findAllWithoutAScopeListsTheSignedInCallersOwnTeam() {
+		AppUser member = namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE);
+		member.setOrganization(organization());
+		AppUser teamless = namedUser(UUID.randomUUID(), "Can", UserRole.MENTEE);
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		when(domainLookupService.requireUser(teamless.getId())).thenReturn(teamless);
+		when(startupAccessService.isTeamOrStaff(member, organizationId)).thenReturn(true);
+
+		assertThat(meetingService.findAll(member.getId(), null, null)).isEmpty();
+		assertThat(meetingService.findAll(teamless.getId(), null, null)).isEmpty();
+
+		verify(meetingRepository).findByOrganizationIdOrderByScheduledAtDesc(organizationId);
+	}
 }

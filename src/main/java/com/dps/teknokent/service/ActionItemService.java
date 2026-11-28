@@ -56,14 +56,18 @@ public class ActionItemService {
 	 */
 	@Transactional(readOnly = true)
 	public List<ActionItemResponse> findByOrganization(@Nullable UUID organizationId, @Nullable UUID actorId) {
-		if (organizationId == null) {
+		UUID scope = organizationId == null && actorId != null ? ownOrganizationId(actorId) : organizationId;
+		if (scope == null) {
+			if (actorId != null) {
+				return List.of();
+			}
 			throw new InvalidRequestException(
 					"Provide organizationId, or mentorshipRequestIds with the caller's organizationId or mentorId");
 		}
 		if (actorId != null) {
-			startupAccessService.requireTeamOrStaff(actorId, organizationId);
+			startupAccessService.requireTeamOrStaff(actorId, scope);
 		}
-		return actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId).stream()
+		return actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(scope).stream()
 				.map(ActionItemResponse::fromEntity)
 				.toList();
 	}
@@ -74,8 +78,16 @@ public class ActionItemService {
 	 * still loads.
 	 */
 	@Transactional(readOnly = true)
-	public List<ActionItemResponse> findByRequests(List<UUID> mentorshipRequestIds, @Nullable UUID organizationId,
+	public List<ActionItemResponse> findByRequests(List<UUID> mentorshipRequestIds,
+			@Nullable UUID requestedOrganizationId,
 			@Nullable UUID mentorId, @Nullable UUID actorId) {
+		UUID organizationId = requestedOrganizationId;
+		if (organizationId == null && mentorId == null && actorId != null) {
+			organizationId = ownOrganizationId(actorId);
+			if (organizationId == null) {
+				return List.of();
+			}
+		}
 		if ((organizationId == null) == (mentorId == null)) {
 			throw new InvalidRequestException("Provide exactly one of organizationId or mentorId");
 		}
@@ -101,6 +113,12 @@ public class ActionItemService {
 		return items.stream()
 				.map(ActionItemResponse::fromEntity)
 				.toList();
+	}
+
+	/** The caller's own startup, which a signed-in caller's list means when it names no scope; null without one. */
+	private @Nullable UUID ownOrganizationId(UUID actorId) {
+		AppUser actor = domainLookupService.requireUser(actorId);
+		return actor.getOrganization() == null ? null : actor.getOrganization().getId();
 	}
 
 	/**
