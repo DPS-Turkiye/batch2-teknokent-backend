@@ -62,6 +62,7 @@ public class ProfileAnalysisService {
 	private final JsonUtils jsonUtils;
 	private final AiFeatures aiFeatures;
 	private final DataProcessingConsentService consents;
+	private final StartupAccessService startupAccessService;
 
 	/**
 	 * Same as {@link #parse} but with the organization taken from the signed-in
@@ -80,12 +81,43 @@ public class ProfileAnalysisService {
 	public ProfileAnalysisResponse parseForCaller(
 			UUID callerUserId, UUID appUserId, ProfileType profileType, ConsentAnswer consent, String ocrMode,
 			MultipartFile file) {
+		return parse(organizationOf(callerUserId), appUserId, profileType, consent, ocrMode, file);
+	}
+
+	/** {@link #createManual} under the signed-in caller's own startup, for the same reason as parseForCaller. */
+	public ProfileAnalysisResponse createManualForCaller(UUID callerUserId, @Nullable UUID appUserId,
+			CreateManualProfileRequest request) {
+		return createManual(organizationOf(callerUserId), appUserId, request);
+	}
+
+	/**
+	 * {@link #findLatest} of the signed-in caller's own startup: the organization is never an input, so nobody reads
+	 * another startup's analysis (or a CV read into one) by naming it. {@code appUserId} must be on that team.
+	 */
+	public ProfileAnalysisResponse findLatestForCaller(UUID callerUserId, @Nullable UUID appUserId) {
+		return findLatest(organizationOf(callerUserId), appUserId);
+	}
+
+	/**
+	 * {@link #findLatestConfirmedStartup} for a signed-in caller: their own startup when none is named, otherwise a
+	 * startup they may see (its team, its staff, or a mentor working with it).
+	 */
+	public ProfileAnalysisResponse findLatestConfirmedStartupFor(UUID callerUserId, @Nullable UUID organizationId) {
+		if (organizationId == null) {
+			return findLatestConfirmedStartup(organizationOf(callerUserId));
+		}
+		startupAccessService.requireTeamStaffOrMentor(callerUserId, organizationId);
+		return findLatestConfirmedStartup(organizationId);
+	}
+
+	/** The signed-in caller's startup; a caller without one has no profile analysis to read or write. */
+	private UUID organizationOf(UUID callerUserId) {
 		AppUser caller = appUserRepository.findById(callerUserId)
 				.orElseThrow(() -> new ResourceNotFoundException("User not found: " + callerUserId));
 		if (caller.getOrganization() == null) {
 			throw new InvalidRequestException("This account has no organization to file a profile under.");
 		}
-		return parse(caller.getOrganization().getId(), appUserId, profileType, consent, ocrMode, file);
+		return caller.getOrganization().getId();
 	}
 
 	public ProfileAnalysisResponse parse(
@@ -228,7 +260,7 @@ public class ProfileAnalysisService {
 		return ProfileAnalysisResponse.fromEntity(profileAnalysisRepository.save(analysis));
 	}
 
-	public ProfileAnalysisResponse findLatest(UUID organizationId, UUID appUserId) {
+	public ProfileAnalysisResponse findLatest(@Nullable UUID organizationId, @Nullable UUID appUserId) {
 		UUID resolvedOrganizationId = organizationId == null ? DEFAULT_ORGANIZATION_ID : organizationId;
 		if (appUserId != null) {
 			requireMemberOfOrganization(appUserId, resolvedOrganizationId);
@@ -253,7 +285,7 @@ public class ProfileAnalysisService {
 		}
 	}
 
-	public ProfileAnalysisResponse findLatestConfirmedStartup(UUID organizationId) {
+	public ProfileAnalysisResponse findLatestConfirmedStartup(@Nullable UUID organizationId) {
 		UUID resolvedOrganizationId = organizationId == null ? DEFAULT_ORGANIZATION_ID : organizationId;
 		return profileAnalysisRepository
 				.findFirstByOrganizationIdAndAppUserIdIsNullAndProfileTypeAndStatusOrderByCreatedAtDesc(

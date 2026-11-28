@@ -25,7 +25,6 @@ public class PlaceholderSecretCheck {
 
 	/** Property, and the environment variable that sets it, for the message. */
 	static final Map<String, String> SECRETS = Map.of(
-			"spring.security.user.password", "SECURITY_PASSWORD",
 			"spring.datasource.password", "DATABASE_PASSWORD",
 			"app.realtime.token-secret", "REALTIME_TOKEN_SECRET",
 			"app.session.signing-key", "SESSION_SIGNING_KEY");

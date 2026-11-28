@@ -3,7 +3,6 @@ package com.dps.teknokent.controller;
 import java.util.List;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,7 +11,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -42,6 +40,7 @@ import com.dps.teknokent.service.TeamChangeService;
 import com.dps.teknokent.util.ClientAddressKey;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -57,14 +56,16 @@ public class OrganizationController {
 	private final CodeJoinService codeJoinService;
 	private final TeamChangeService teamChangeService;
 
+	/** Mentors and staff; on the proxy's credentials without an actorId, as the proxy checked. */
 	@GetMapping
-	public List<OrganizationResponse> findAll() {
-		return organizationService.findAll();
+	public List<OrganizationResponse> findAll(@RequestParam(required = false) UUID actorId) {
+		return organizationService.findAll(CurrentActor.resolveOptional(actorId));
 	}
 
+	/** The startup's team, its staff and the mentors working with it. */
 	@GetMapping("/{id}")
-	public OrganizationResponse findById(@PathVariable UUID id) {
-		return organizationService.findById(id);
+	public OrganizationResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
+		return organizationService.findById(CurrentActor.resolveOptional(actorId), id);
 	}
 
 	@PutMapping("/{id}")
@@ -88,15 +89,16 @@ public class OrganizationController {
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public OrganizationResponse create(@Valid @RequestBody CreateOrganizationRequest request) {
-		return organizationService.create(request);
+		return organizationService.create(CurrentActor.requireSignedIn(), request);
 	}
 
 	/** "Kodum var" on /startup: an approved mentee without a startup joins one of their program's startups. */
 	@PostMapping("/join")
-	public UserResponse join(@Valid @RequestBody JoinStartupRequest request,
-			@RequestHeader(name = ClientAddressKey.HEADER, required = false) @Nullable String clientAddress) {
+	public UserResponse join(@Valid @RequestBody JoinStartupRequest request, HttpServletRequest servletRequest) {
+		// The address the ALB saw, never a header the caller writes: a browser could rotate that to escape its
+		// budget of wrong codes, or name someone else's address to lock them out.
 		return codeJoinService.joinStartup(CurrentActor.resolve(request.actorId()), request.inviteCode(),
-				clientAddress);
+				ClientAddressKey.callerAddress(servletRequest));
 	}
 
 	/** "Startup'ımı oluştur" on /startup; the startup waits for its program's coordinator. */
@@ -111,9 +113,12 @@ public class OrganizationController {
 		return organizationService.resubmit(id, CurrentActor.resolve(actorId));
 	}
 
+	/** Same audience as {@link #findById}. */
 	@GetMapping("/{id}/members")
-	public List<OrganizationMemberResponse> members(@PathVariable UUID id) {
-		return appUserService.findByOrganization(id);
+	public List<OrganizationMemberResponse> members(
+			@PathVariable UUID id,
+			@RequestParam(required = false) UUID actorId) {
+		return appUserService.findByOrganization(CurrentActor.resolveOptional(actorId), id);
 	}
 
 	@PostMapping("/{id}/members")

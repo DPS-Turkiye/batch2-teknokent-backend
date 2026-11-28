@@ -40,6 +40,7 @@ import com.dps.teknokent.dto.requests.UpdateOrganizationStatusRequest;
 import com.dps.teknokent.dto.responses.OrganizationInviteResponse;
 import com.dps.teknokent.dto.responses.OrganizationMemberResponse;
 import com.dps.teknokent.dto.responses.OrganizationResponse;
+import com.dps.teknokent.exception.InvalidTeamCodeException;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AppUserService;
 import com.dps.teknokent.service.CodeJoinService;
@@ -47,6 +48,7 @@ import com.dps.teknokent.service.JoinCodeAttemptLimiter;
 import com.dps.teknokent.service.OrganizationService;
 import com.dps.teknokent.service.RegistrationService;
 import com.dps.teknokent.service.TeamChangeService;
+import com.dps.teknokent.util.ClientAddressKey;
 
 @WebMvcTest(OrganizationController.class)
 @Import({ SecurityConfig.class, CodeJoinService.class, JoinCodeAttemptLimiter.class, RateLimitingConfig.class })
@@ -108,7 +110,7 @@ class OrganizationControllerTest {
 	void returnsOrganizations() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000111");
 
-		when(organizationService.findAll()).thenReturn(List.of(organizationResponse(
+		when(organizationService.findAll(null)).thenReturn(List.of(organizationResponse(
 				organizationId,
 				"Teknokent",
 				"Teknoloji girişimciliği için destek merkezi",
@@ -126,7 +128,7 @@ class OrganizationControllerTest {
 	void returnsOrganizationById() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
 
-		when(organizationService.findById(organizationId)).thenReturn(organizationResponse(
+		when(organizationService.findById(null, organizationId)).thenReturn(organizationResponse(
 				organizationId,
 				"İnovasyon A.Ş.",
 				"Yazılım ve teknoloji girişimlerine destek veren kuruluş",
@@ -144,15 +146,17 @@ class OrganizationControllerTest {
 	void createsOrganization() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000333");
 
-		when(organizationService.create(any(CreateOrganizationRequest.class))).thenReturn(organizationResponse(
-				organizationId,
-				"Girişim Merkezi",
-				"İş fikirlerini hayata geçiren startup topluluğu",
-				Instant.parse("2026-08-20T10:00:00Z"),
-				Instant.parse("2026-08-20T10:02:00Z")));
+		UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		when(organizationService.create(eq(adminId), any(CreateOrganizationRequest.class)))
+				.thenReturn(organizationResponse(
+						organizationId,
+						"Girişim Merkezi",
+						"İş fikirlerini hayata geçiren startup topluluğu",
+						Instant.parse("2026-08-20T10:00:00Z"),
+						Instant.parse("2026-08-20T10:02:00Z")));
 
 		mockMvc.perform(post("/api/organizations")
-				.with(user("test-user"))
+				.with(authentication(signedInAs(adminId)))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -185,7 +189,7 @@ class OrganizationControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000444");
 		UUID memberId = UUID.fromString("00000000-0000-0000-0000-000000000555");
 
-		when(appUserService.findByOrganization(organizationId)).thenReturn(List.of(
+		when(appUserService.findByOrganization(null, organizationId)).thenReturn(List.of(
 				memberResponse(memberId, organizationId, "Ekip Üyesi", "Ürün Müdürü", true)));
 
 		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(user("test-user")))
@@ -429,5 +433,87 @@ class OrganizationControllerTest {
 				.andExpect(status().isNoContent());
 
 		verify(teamChangeService).removeOutsideProgram(signedIn, organizationId, memberId);
+	}
+
+	@Test
+	void readsAStartupAndItsTeamAsTheSignedInCallerWhateverActorIdIsSent() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		UUID someoneElse = UUID.fromString("00000000-0000-0000-0000-000000000004");
+
+		mockMvc.perform(get("/api/organizations/{id}", organizationId)
+				.param("actorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId)
+				.param("actorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/organizations").with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+
+		verify(organizationService).findById(signedIn, organizationId);
+		verify(appUserService).findByOrganization(signedIn, organizationId);
+		verify(organizationService).findAll(signedIn);
+	}
+
+	@Test
+	void refusesToCreateABareStartupOnTheServiceCredentials() throws Exception {
+		mockMvc.perform(post("/api/organizations")
+				.with(user("test-user"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Girişim Merkezi\"}"))
+				.andExpect(status().isForbidden());
+
+		verifyNoInteractions(organizationService);
+	}
+
+	// The browser names nobody: a body without actorId is the signed-in caller's.
+	@Test
+	void takesTheCallerFromTheSessionWhenTheBodyNamesNobody() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000003");
+
+		mockMvc.perform(post("/api/organizations/{id}/invite-code", organizationId)
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/organizations/{id}/members", organizationId)
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fullName\":\"Ada Yılmaz\",\"email\":\"ada@dongu.co\"}"))
+				.andExpect(status().isCreated());
+
+		verify(organizationService).regenerateInviteCode(organizationId, signedIn);
+		verify(appUserService).addOrganizationMember(eq(organizationId),
+				argThat(request -> signedIn.equals(request.actorId())));
+	}
+
+	// The browser calls join directly: the visitor is the address the ALB appended (the last X-Forwarded-For
+	// entry), and an address the visitor writes in a header names nobody.
+	@Test
+	void aVisitorCannotEscapeItsWrongCodeBudgetByNamingAnotherAddress() throws Exception {
+		when(registrationService.joinStartup(any(), eq("YANLIS1")))
+				.thenThrow(new InvalidTeamCodeException("Wrong code"));
+
+		// 20 wrong codes per visitor address (JoinCodeAttemptLimiter.PER_ADDRESS), each from another account.
+		for (int i = 0; i < 20; i++) {
+			joinFrom(UUID.randomUUID(), "203.0.113.1, 198.51.100.40", "10.3.0." + i)
+					.andExpect(status().isBadRequest());
+		}
+
+		joinFrom(UUID.randomUUID(), "203.0.113.2, 198.51.100.40", "10.3.1.1")
+				.andExpect(status().isTooManyRequests());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions joinFrom(UUID actorId, String forwardedFor,
+			String claimedAddress) throws Exception {
+		return mockMvc.perform(post("/api/organizations/join")
+				.with(authentication(signedInAs(actorId)))
+				.header("X-Forwarded-For", forwardedFor)
+				.header(ClientAddressKey.HEADER, claimedAddress)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"inviteCode\":\"YANLIS1\"}"));
 	}
 }

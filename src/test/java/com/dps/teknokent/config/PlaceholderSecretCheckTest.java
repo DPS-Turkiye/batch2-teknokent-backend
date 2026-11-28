@@ -13,12 +13,12 @@ class PlaceholderSecretCheckTest {
 	void aReleaseWithThePlaceholderBasicPasswordRefusesToStart() {
 		MockEnvironment environment = realSecrets()
 				.withProperty("APP_VERSION", "v1.42.0")
-				.withProperty("spring.security.user.password", "change-me");
+				.withProperty("app.session.signing-key", "change-me");
 
 		assertThatThrownBy(() -> new PlaceholderSecretCheck(environment))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("v1.42.0")
-				.hasMessageContaining("SECURITY_PASSWORD")
+				.hasMessageContaining("SESSION_SIGNING_KEY")
 				.hasMessageNotContaining("change-me");
 	}
 
@@ -26,14 +26,14 @@ class PlaceholderSecretCheckTest {
 	void everyPlaceholderSecretIsNamedWhateverItsCaseOrSpacing() {
 		MockEnvironment environment = new MockEnvironment()
 				.withProperty("APP_VERSION", "v1.42.0")
-				.withProperty("spring.security.user.password", " Change-Me ")
+				.withProperty("app.session.signing-key", " Change-Me ")
 				.withProperty("spring.datasource.password", "CHANGEME")
 				.withProperty("app.realtime.token-secret", "change_me");
 
 		assertThat(PlaceholderSecretCheck.placeholderSecrets(environment))
-				.containsExactly("DATABASE_PASSWORD", "REALTIME_TOKEN_SECRET", "SECURITY_PASSWORD");
+				.containsExactly("DATABASE_PASSWORD", "REALTIME_TOKEN_SECRET", "SESSION_SIGNING_KEY");
 		assertThatThrownBy(() -> new PlaceholderSecretCheck(environment))
-				.hasMessageContaining("DATABASE_PASSWORD, REALTIME_TOKEN_SECRET, SECURITY_PASSWORD");
+				.hasMessageContaining("DATABASE_PASSWORD, REALTIME_TOKEN_SECRET, SESSION_SIGNING_KEY");
 	}
 
 	@Test
@@ -47,7 +47,7 @@ class PlaceholderSecretCheckTest {
 	@Test
 	void aLocalBuildStartsWithThePlaceholdersFromTheTemplate() {
 		MockEnvironment placeholders = new MockEnvironment()
-				.withProperty("spring.security.user.password", "change-me")
+				.withProperty("app.session.signing-key", "change-me")
 				.withProperty("spring.datasource.password", "change-me")
 				.withProperty("app.realtime.token-secret", "change-me");
 
@@ -60,7 +60,7 @@ class PlaceholderSecretCheckTest {
 
 	private static MockEnvironment realSecrets() {
 		return new MockEnvironment()
-				.withProperty("spring.security.user.password", "q8V2-long-random-value")
+				.withProperty("app.session.signing-key", "q8V2-long-random-value")
 				.withProperty("spring.datasource.password", "another-real-one")
 				.withProperty("app.realtime.token-secret", "and-a-third");
 	}

@@ -3,6 +3,7 @@ package com.dps.teknokent.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -124,6 +125,34 @@ class ProfileAnalysisControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(analysisId.toString()))
 				.andExpect(jsonPath("$.status").value("CONFIRMED"));
+	}
+
+	// A browser names no organization: reading or writing an analysis is always its own startup's.
+	@Test
+	void aSignedInCallerReadsAndWritesOnlyItsOwnStartupsAnalysisWhateverOrganizationIdIsSent() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		UUID otherStartup = UUID.fromString("00000000-0000-0000-0000-000000000999");
+
+		mockMvc.perform(get("/api/profile-analyses/latest")
+				.param("organizationId", otherStartup.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/profile-analyses/latest/confirmed")
+				.param("organizationId", otherStartup.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/profile-analyses/manual")
+				.param("organizationId", otherStartup.toString())
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"profileType\":\"mentee\",\"profile\":{\"startup_name\":\"Döngü\"}}"))
+				.andExpect(status().isCreated());
+
+		verify(profileAnalysisService).findLatestForCaller(signedIn, null);
+		verify(profileAnalysisService).findLatestConfirmedStartupFor(signedIn, otherStartup);
+		verify(profileAnalysisService).createManualForCaller(eq(signedIn), eq(null), any());
+		verify(profileAnalysisService, never()).findLatest(any(), any());
+		verify(profileAnalysisService, never()).createManual(any(), any(), any());
 	}
 
 	@Test
