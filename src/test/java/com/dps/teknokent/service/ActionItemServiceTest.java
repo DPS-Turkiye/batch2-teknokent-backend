@@ -76,7 +76,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId))
 				.thenReturn(List.of(actionItem));
 
-		var result = actionItemService.findByOrganization(organizationId, null);
+		var result = actionItemService.findByOrganization(organizationId, UUID.randomUUID());
 
 		assertThat(result).hasSize(1);
 		assertThat(result.getFirst().id()).isEqualTo(actionItem.getId());
@@ -116,7 +116,7 @@ class ActionItemServiceTest {
 			return saved;
 		});
 
-		var result = actionItemService.create(request);
+		var result = actionItemService.create(teamMemberOf(organization), request);
 
 		assertThat(result.id()).isEqualTo(UUID.fromString("00000000-0000-0000-0000-000000000301"));
 		assertThat(result.organizationName()).isEqualTo("Teknokent");
@@ -150,7 +150,8 @@ class ActionItemServiceTest {
 		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 
-		assertThatThrownBy(() -> actionItemService.create(request))
+		UUID caller = teamMemberOf(organization);
+		assertThatThrownBy(() -> actionItemService.create(caller, request))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("same organization");
 	}
@@ -190,7 +191,7 @@ class ActionItemServiceTest {
 		when(domainLookupService.requireUser(ownerId)).thenReturn(newOwner);
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		var result = actionItemService.update(actionItemId, organizationId, null, null, request);
+		var result = actionItemService.update(actionItemId, organizationId, null, onTeam(organization), request);
 
 		assertThat(result.title()).isEqualTo("Finalize onboarding");
 		assertThat(result.status()).isEqualTo(ActionItemStatus.COMPLETED);
@@ -205,7 +206,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId))
 				.thenReturn(List.of());
 
-		assertThat(actionItemService.findByOrganization(organizationId, null)).isEmpty();
+		assertThat(actionItemService.findByOrganization(organizationId, UUID.randomUUID())).isEmpty();
 	}
 
 	@Test
@@ -219,7 +220,8 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByIdAndOrganizationId(actionItemId, otherOrganizationId))
 				.thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> actionItemService.update(actionItemId, otherOrganizationId, null, null, request))
+		UUID caller = onTeam(organization(otherOrganizationId, "Another Org"));
+		assertThatThrownBy(() -> actionItemService.update(actionItemId, otherOrganizationId, null, caller, request))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining("Action item not found");
 	}
@@ -240,7 +242,7 @@ class ActionItemServiceTest {
 				.thenReturn(Optional.of(actionItem));
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		actionItemService.update(actionItemId, organization.getId(), null, null, completion());
+		actionItemService.update(actionItemId, organization.getId(), null, onTeam(organization), completion());
 
 		verify(notificationService).createAndMail(
 				eq(mentor),
@@ -260,7 +262,7 @@ class ActionItemServiceTest {
 				.thenReturn(Optional.of(actionItem));
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		actionItemService.update(actionItemId, organization.getId(), null, null, completion());
+		actionItemService.update(actionItemId, organization.getId(), null, onTeam(organization), completion());
 
 		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
 		verify(notificationService, never()).create(any(), any(), any(), any(), any());
@@ -302,6 +304,7 @@ class ActionItemServiceTest {
 		MentorshipRequest mentorshipRequest = new MentorshipRequest();
 		mentorshipRequest.setId(mentorshipRequestId);
 		mentorshipRequest.setOrganization(organization);
+		mentorshipRequest.setMentor(user(UUID.randomUUID(), "Mentor"));
 
 		when(domainLookupService.requireMentorshipRequest(mentorshipRequestId)).thenReturn(mentorshipRequest);
 		when(domainLookupService.requireOrganization(organization.getId())).thenReturn(organization);
@@ -309,7 +312,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.saveAndFlush(any(ActionItem.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		actionItemService.create(new CreateActionItemRequest(
+		actionItemService.create(teamMemberOf(organization), new CreateActionItemRequest(
 				null, mentorshipRequestId, null, ownerId, "Rakip analizi", null, null));
 
 		ArgumentCaptor<ActionItem> saved = ArgumentCaptor.forClass(ActionItem.class);
@@ -349,7 +352,7 @@ class ActionItemServiceTest {
 				ids, organization.getId()))
 				.thenReturn(List.of(firstTask, secondTask));
 
-		assertThat(actionItemService.findByRequests(ids, organization.getId(), null, null))
+		assertThat(actionItemService.findByRequests(ids, organization.getId(), null, UUID.randomUUID()))
 				.extracting(ActionItemResponse::mentorshipRequestId)
 				.containsExactly(first.getId(), second.getId());
 	}
@@ -362,26 +365,25 @@ class ActionItemServiceTest {
 				ids, mentorId))
 				.thenReturn(List.of());
 
-		assertThat(actionItemService.findByRequests(ids, null, mentorId, null)).isEmpty();
+		assertThat(actionItemService.findByRequests(ids, null, mentorId, mentorId)).isEmpty();
 	}
 
 	@Test
-	void findByRequests_needsExactlyOneCaller() {
+	void findByRequests_takesOnlyOneScope() {
 		List<UUID> ids = List.of(UUID.fromString("00000000-0000-0000-0000-000000000401"));
 
-		assertThatThrownBy(() -> actionItemService.findByRequests(ids, null, null, null))
-				.isInstanceOf(InvalidRequestException.class);
-		assertThatThrownBy(() -> actionItemService.findByRequests(ids, UUID.randomUUID(), UUID.randomUUID(), null))
+		assertThatThrownBy(() -> actionItemService.findByRequests(ids, UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID()))
 				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	@Test
 	void findByRequests_skipsTheQueryForNoRequestsAndRejectsTooMany() {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000101");
-		assertThat(actionItemService.findByRequests(List.of(), organizationId, null, null)).isEmpty();
+		assertThat(actionItemService.findByRequests(List.of(), organizationId, null, UUID.randomUUID())).isEmpty();
 		List<UUID> tooMany = java.util.stream.Stream.generate(UUID::randomUUID).limit(101).toList();
 
-		assertThatThrownBy(() -> actionItemService.findByRequests(tooMany, organizationId, null, null))
+		assertThatThrownBy(() -> actionItemService.findByRequests(tooMany, organizationId, null, UUID.randomUUID()))
 				.isInstanceOf(InvalidRequestException.class);
 		verify(actionItemRepository, never())
 				.findByMentorshipRequestIdInAndMentorshipRequestOrganizationIdOrderByCreatedAtDesc(any(), any());
@@ -392,6 +394,23 @@ class ActionItemServiceTest {
 		organization.setId(id);
 		organization.setName(name);
 		return organization;
+	}
+
+	/** A member of the startup's team, as the account lookup sees them. */
+	private UUID onTeam(Organization organization) {
+		AppUser member = user(UUID.randomUUID(), "Ekip Üyesi");
+		member.setOrganization(organization);
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		return member.getId();
+	}
+
+	/** A member of the startup's team, as the startup access rules see them. */
+	private UUID teamMemberOf(Organization organization) {
+		AppUser member = user(UUID.randomUUID(), "Ekip Üyesi");
+		member.setOrganization(organization);
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		when(startupAccessService.isTeamOrStaff(member, organization.getId())).thenReturn(true);
+		return member.getId();
 	}
 
 	private static AppUser user(UUID id, String fullName) {

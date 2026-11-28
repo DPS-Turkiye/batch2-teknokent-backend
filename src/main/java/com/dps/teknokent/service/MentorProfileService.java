@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -82,7 +81,7 @@ public class MentorProfileService {
 
 	/** The directory as {@code actorId} sees it: a mentee in a program gets only that program's accepted mentors. */
 	@Transactional(readOnly = true)
-	public List<MentorProfileResponse> findReachable(@Nullable UUID actorId) {
+	public List<MentorProfileResponse> findReachable(UUID actorId) {
 		return menteeProgramService.reachableMentorIds(actorId)
 				.map(ids -> withActivity(approvedMentors().stream()
 						.filter(profile -> ids.contains(profile.getId()))
@@ -337,20 +336,20 @@ public class MentorProfileService {
 	 * after a rejection) only the mentor reads their own: onboarding fills the profile in while they are PENDING.
 	 */
 	@Transactional(readOnly = true)
-	public MentorProfileResponse findReadable(UUID id, @Nullable UUID actorId) {
+	public MentorProfileResponse findReadable(UUID id, UUID actorId) {
 		requireReadable(id, actorId);
 		return findById(id);
 	}
 
 	/** The mentor's open slots, under the same rule as {@link #findReadable}. */
 	@Transactional(readOnly = true)
-	public List<MentorAvailabilitySlotResponse> findReadableAvailability(UUID mentorId, @Nullable UUID actorId) {
+	public List<MentorAvailabilitySlotResponse> findReadableAvailability(UUID mentorId, UUID actorId) {
 		requireReadable(mentorId, actorId);
 		return findAvailability(mentorId);
 	}
 
 	// Missing and not-yet-approved answer alike, so the endpoint does not tell which ids are waiting accounts.
-	private void requireReadable(UUID mentorId, @Nullable UUID actorId) {
+	private void requireReadable(UUID mentorId, UUID actorId) {
 		if (mentorId.equals(actorId)) {
 			return;
 		}

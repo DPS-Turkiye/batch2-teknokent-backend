@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 import com.dps.teknokent.dto.requests.MeetingNoteDocumentMessage;
 import com.dps.teknokent.dto.responses.MeetingNoteDocumentResponse;
 import com.dps.teknokent.dto.responses.MeetingRoomEvent;
-import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 
 import lombok.RequiredArgsConstructor;
@@ -25,15 +24,9 @@ public class MeetingNoteDocumentService {
 
 	/**
 	 * The collaborative note's stored state, and whether this reader should seed it from the last snapshot.
-	 *
-	 * @param callerId who reads; null only for a caller without an account session
 	 */
-	public MeetingNoteDocumentResponse findDocument(UUID meetingId, @Nullable UUID organizationId,
-			@Nullable UUID callerId) {
-		// A signed-in caller may leave the startup out; they must still be in the meeting.
-		if (organizationId == null && callerId == null) {
-			throw new InvalidRequestException("organizationId is required");
-		}
+	public MeetingNoteDocumentResponse findDocument(UUID meetingId, @Nullable UUID organizationId, UUID callerId) {
+		// The caller may leave the startup out; they must still be in the meeting.
 		UUID scope = organizationId != null
 				? organizationId
 				: domainLookupService.requireMeeting(meetingId).getOrganization().getId();

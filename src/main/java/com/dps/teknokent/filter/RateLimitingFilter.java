@@ -139,8 +139,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
 	/**
 	 * Keyed per account rather than per address, so founders sharing one office network do not use up each
-	 * other's budget. This filter runs after Spring Security, so the caller is already resolved; the service
-	 * Basic login is one shared identity and falls back to the address.
+	 * other's budget. This filter runs after Spring Security, so the caller is already resolved: an account (session
+	 * cookie or Firebase token) or a Firebase login without one yet. Anyone else (signed out, or an office-hours
+	 * session, which is no Menton account) is budgeted by address.
 	 */
 	private String getCallerIdentifier(HttpServletRequest request) {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

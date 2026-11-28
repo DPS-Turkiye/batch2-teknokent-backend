@@ -45,13 +45,13 @@ public class MentorProfileController {
 	/** A mentee in a program sees only that program's accepted mentors; everyone else sees them all. */
 	@GetMapping
 	public List<MentorProfileResponse> findAll(@RequestParam(required = false) UUID actorId) {
-		return mentorProfileService.findReachable(CurrentActor.resolveOptional(actorId));
+		return mentorProfileService.findReachable(CurrentActor.resolve(actorId));
 	}
 
 	/** An approved mentor for anyone; a mentor who is not approved yet only for themselves. */
 	@GetMapping("/{id}")
 	public MentorProfileResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return mentorProfileService.findReadable(id, CurrentActor.resolveOptional(actorId));
+		return mentorProfileService.findReadable(id, CurrentActor.resolve(actorId));
 	}
 
 	@GetMapping("/{id}/rating")
@@ -106,7 +106,7 @@ public class MentorProfileController {
 	@GetMapping("/{id}/availability")
 	public List<MentorAvailabilitySlotResponse> findAvailability(
 			@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return mentorProfileService.findReadableAvailability(id, CurrentActor.resolveOptional(actorId));
+		return mentorProfileService.findReadableAvailability(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping("/{id}/availability")

@@ -510,7 +510,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdAndOrganizationIdOrderByScheduledAtDesc(mentorId, organizationId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> timeline = meetingService.findTimelineForRequest(requestId, null);
+		List<MeetingResponse> timeline = meetingService.findTimelineForRequest(requestId, mentorId);
 
 		assertThat(timeline).hasSize(1);
 	}
@@ -526,7 +526,7 @@ class MeetingServiceTest {
 		when(meetingRepository.saveAll(any())).thenReturn(List.of(meeting));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		MeetingResponse response = meetingService.update(meetingId, null,
+		MeetingResponse response = meetingService.update(meetingId, admin(),
 				new UpdateMeetingRequest("Yeni not", null, MeetingStatus.COMPLETED, null, null, null));
 
 		assertThat(response.notes()).isEqualTo("Yeni not");
@@ -544,7 +544,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(meetingId)).thenReturn(Optional.of(meeting));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		MeetingResponse response = meetingService.update(meetingId, null,
+		MeetingResponse response = meetingService.update(meetingId, admin(),
 				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", true));
 
 		assertThat(response.meetLink()).isEqualTo("https://meet.google.com/abc-defg-hij");
@@ -557,18 +557,9 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(meetingId)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(
-				() -> meetingService.update(meetingId, null,
+				() -> meetingService.update(meetingId, UUID.randomUUID(),
 						new UpdateMeetingRequest("Not", null, null, null, null, null)))
 				.isInstanceOf(ResourceNotFoundException.class);
-	}
-
-	// A session without a startup sends a blank organization, which arrives here as null.
-	@Test
-	void findAllWithoutAScopeRefusesInsteadOfListingEveryMeeting() {
-		assertThatThrownBy(() -> meetingService.findAll(null, null, null))
-				.isInstanceOf(InvalidRequestException.class);
-
-		verifyNoInteractions(meetingRepository);
 	}
 
 	@Test
@@ -582,7 +573,10 @@ class MeetingServiceTest {
 		when(meetingRepository.findByOrganizationIdOrderByScheduledAtDesc(demoOrganizationId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(null, demoOrganizationId, null);
+		UUID admin = admin();
+		when(startupAccessService.isTeamOrStaff(any(), eq(demoOrganizationId))).thenReturn(true);
+
+		List<MeetingResponse> result = meetingService.findAll(admin, demoOrganizationId, null);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).organizationId()).isEqualTo(demoOrganizationId);
@@ -600,7 +594,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdOrderByScheduledAtDesc(demoMentorId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(null, null, demoMentorId);
+		List<MeetingResponse> result = meetingService.findAll(admin(), null, demoMentorId);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).mentorId()).isEqualTo(demoMentorId);
@@ -618,7 +612,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdOrderByScheduledAtDesc(demoMentorId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(null, demoOrganizationId, demoMentorId);
+		List<MeetingResponse> result = meetingService.findAll(admin(), demoOrganizationId, demoMentorId);
 
 		assertThat(result).hasSize(1);
 		verify(meetingRepository, never()).findByOrganizationIdOrderByScheduledAtDesc(any());
@@ -674,7 +668,7 @@ class MeetingServiceTest {
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(demoOrganizationId))
 				.thenReturn(List.of(mentee));
 
-		MeetingResponse result = meetingService.create(request);
+		MeetingResponse result = meetingService.createSettled(request);
 
 		assertThat(result.id()).isEqualTo(meetingId);
 		assertThat(result.organizationId()).isEqualTo(demoOrganizationId);
@@ -727,7 +721,7 @@ class MeetingServiceTest {
 			return saved;
 		});
 
-		MeetingResponse result = meetingService.create(request);
+		MeetingResponse result = meetingService.createSettled(request);
 
 		assertThat(result.transcribeRequested()).isTrue();
 		assertThat(result.mentorshipRequestId()).isEqualTo(accepted.getId());
@@ -754,7 +748,7 @@ class MeetingServiceTest {
 
 		when(domainLookupService.requireUser(userId)).thenReturn(nonMentor);
 
-		assertThatThrownBy(() -> meetingService.create(request))
+		assertThatThrownBy(() -> meetingService.createSettled(request))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("MENTOR role");
 	}
@@ -779,7 +773,7 @@ class MeetingServiceTest {
 			return saved;
 		});
 
-		MeetingResponse result = meetingService.inviteGuest(sourceId, null,
+		MeetingResponse result = meetingService.inviteGuest(sourceId, admin(),
 				new InviteMeetingGuestRequest(guestOrgId, null));
 
 		assertThat(result.organizationId()).isEqualTo(guestOrgId);
@@ -800,7 +794,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdAndOrganizationIdAndScheduledAt(
 				otherMentorId, organizationId, source.getScheduledAt())).thenReturn(Optional.of(existing));
 
-		MeetingResponse result = meetingService.inviteGuest(sourceId, null,
+		MeetingResponse result = meetingService.inviteGuest(sourceId, admin(),
 				new InviteMeetingGuestRequest(null, otherMentorId));
 
 		assertThat(result.id()).isEqualTo(existing.getId());
@@ -821,7 +815,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMeetLinkAndScheduledAt(first.getMeetLink(), first.getScheduledAt()))
 				.thenReturn(List.of(first, second));
 
-		meetingService.deleteRoom(first.getId(), null);
+		meetingService.deleteRoom(first.getId(), admin());
 
 		verify(meetingRepository).deleteAll(List.of(first, second));
 	}
@@ -972,7 +966,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of(thisSession, guestCopy, nextWeek));
 		when(meetingRepository.saveAndFlush(thisSession)).thenReturn(thisSession);
 
-		meetingService.update(thisSession.getId(), null,
+		meetingService.update(thisSession.getId(), admin(),
 				new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, true, null, null));
 
 		assertThat(guestCopy.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
@@ -1197,7 +1191,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of(mentee, teammateWhoMentors));
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.create(createRequest(null, null, null, List.of("Sunum")));
+		MeetingResponse result = meetingService.createSettled(createRequest(null, null, null, List.of("Sunum")));
 
 		assertThat(result.mentorId()).isNull();
 		assertThat(result.mentorshipRequestId()).isNull();
@@ -1229,7 +1223,7 @@ class MeetingServiceTest {
 		when(mentorshipRequestRepository.saveAndFlush(waiting)).thenReturn(waiting);
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.create(
+		MeetingResponse result = meetingService.createSettled(
 				createRequest(mentorId, null, null, List.of("Finansal tablo")));
 
 		assertThat(result.mentorshipRequestId()).isEqualTo(waiting.getId());
@@ -1258,7 +1252,7 @@ class MeetingServiceTest {
 				.thenAnswer(invocation -> invocation.getArgument(0));
 		savingMeetingsAsTheyAre();
 
-		meetingService.create(createRequest(mentorId, null, null, null));
+		meetingService.createSettled(createRequest(mentorId, null, null, null));
 
 		assertThat(waiting.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
 		verify(mentorshipRequestRepository, never()).saveAndFlush(waiting);
@@ -1281,7 +1275,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of(new Meeting(), inTheRoom));
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.create(createRequest(null, link, true, null));
+		MeetingResponse result = meetingService.createSettled(createRequest(null, link, true, null));
 
 		assertThat(result.botDispatchedAt()).isEqualTo(dispatched);
 		verify(meetingRepository, never()).findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(any(), any(),
@@ -1299,7 +1293,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of());
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.create(createRequest(null, link, true, null));
+		MeetingResponse result = meetingService.createSettled(createRequest(null, link, true, null));
 
 		assertThat(result.botDispatchedAt()).isNull();
 	}
@@ -1336,7 +1330,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMeetLinkContainingIgnoreCase("abc-defg-hij"))
 				.thenReturn(List.of(first, second, otherSite));
 
-		assertThat(meetingService.findRoom(first.getId(), null)).extracting(MeetingResponse::id)
+		assertThat(meetingService.findRoom(first.getId(), admin())).extracting(MeetingResponse::id)
 				.containsExactly(first.getId(), second.getId());
 	}
 
@@ -1345,12 +1339,13 @@ class MeetingServiceTest {
 		UUID unknown = UUID.randomUUID();
 		when(meetingRepository.findById(unknown)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> meetingService.findRoom(unknown, null)).isInstanceOf(ResourceNotFoundException.class);
+		assertThatThrownBy(() -> meetingService.findRoom(unknown, UUID.randomUUID()))
+				.isInstanceOf(ResourceNotFoundException.class);
 	}
 
 	@Test
 	void inviteGuestNeedsAStartupOrAMentorToInvite() {
-		assertThatThrownBy(() -> meetingService.inviteGuest(UUID.randomUUID(), null,
+		assertThatThrownBy(() -> meetingService.inviteGuest(UUID.randomUUID(), UUID.randomUUID(),
 				new InviteMeetingGuestRequest(null, null))).isInstanceOf(InvalidRequestException.class);
 
 		verifyNoInteractions(meetingRepository);
@@ -1365,7 +1360,7 @@ class MeetingServiceTest {
 		when(domainLookupService.requireUser(menteeId)).thenReturn(namedUser(menteeId, "Elif Demir", UserRole.MENTEE));
 
 		assertThatThrownBy(
-				() -> meetingService.inviteGuest(sourceId, null, new InviteMeetingGuestRequest(null, menteeId)))
+				() -> meetingService.inviteGuest(sourceId, admin(), new InviteMeetingGuestRequest(null, menteeId)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("MENTOR role");
 		verify(meetingRepository, never()).save(any(Meeting.class));
@@ -1381,7 +1376,7 @@ class MeetingServiceTest {
 		when(domainLookupService.requireOrganization(guestOrgId)).thenReturn(namedOrganization(guestOrgId, "NovaMed"));
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.inviteGuest(sourceId, null,
+		MeetingResponse result = meetingService.inviteGuest(sourceId, admin(),
 				new InviteMeetingGuestRequest(guestOrgId, null));
 
 		assertThat(result.organizationId()).isEqualTo(guestOrgId);
@@ -1403,7 +1398,7 @@ class MeetingServiceTest {
 		when(domainLookupService.requireOrganization(guestOrgId)).thenReturn(namedOrganization(guestOrgId, "NovaMed"));
 		savingMeetingsAsTheyAre();
 
-		MeetingResponse result = meetingService.inviteGuest(sourceId, null,
+		MeetingResponse result = meetingService.inviteGuest(sourceId, admin(),
 				new InviteMeetingGuestRequest(guestOrgId, null));
 
 		assertThat(result.botDispatchedAt()).isEqualTo(dispatched);
@@ -1446,7 +1441,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		MeetingResponse response = meetingService.update(meeting.getId(), null,
+		MeetingResponse response = meetingService.update(meeting.getId(), admin(),
 				new UpdateMeetingRequest(null, "Yeni sonuç", null, null, null, null));
 
 		assertThat(response.outcomes()).isEqualTo("Yeni sonuç");
@@ -1461,7 +1456,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
 		recordingBotsBusyAt(at);
 
-		assertThatThrownBy(() -> meetingService.update(meeting.getId(), null,
+		assertThatThrownBy(() -> meetingService.update(meeting.getId(), admin(),
 				new UpdateMeetingRequest(null, null, null, null, null, true))).isInstanceOf(ConflictException.class);
 		verify(meetingRepository, never()).saveAndFlush(any());
 	}
@@ -1474,7 +1469,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		MeetingResponse response = meetingService.update(meeting.getId(), null,
+		MeetingResponse response = meetingService.update(meeting.getId(), admin(),
 				new UpdateMeetingRequest("Not", null, null, null, null, true));
 
 		assertThat(response.transcribeRequested()).isTrue();
@@ -1496,7 +1491,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of(meeting, guest, alreadyMarked));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		MeetingResponse response = meetingService.update(meeting.getId(), null,
+		MeetingResponse response = meetingService.update(meeting.getId(), admin(),
 				new UpdateMeetingRequest(null, null, null, true, null, null));
 
 		assertThat(response.botDispatchedAt()).isNotNull();
@@ -1519,7 +1514,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMeetLinkAndScheduledAt(link, at)).thenReturn(List.of(meeting, guest));
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
-		meetingService.update(meeting.getId(), null,
+		meetingService.update(meeting.getId(), admin(),
 				new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, null, null, null));
 
 		assertThat(guest.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
@@ -1839,5 +1834,12 @@ class MeetingServiceTest {
 		assertThat(meetingService.findAll(mentorId, null, null)).isEmpty();
 
 		verify(meetingRepository).findByMentorIdOrderByScheduledAtDesc(mentorId);
+	}
+
+	/** An admin, who may change and look into any meeting. */
+	private UUID admin() {
+		UUID id = UUID.randomUUID();
+		when(domainLookupService.requireUser(id)).thenReturn(namedUser(id, "Yönetici", UserRole.ADMIN));
+		return id;
 	}
 }

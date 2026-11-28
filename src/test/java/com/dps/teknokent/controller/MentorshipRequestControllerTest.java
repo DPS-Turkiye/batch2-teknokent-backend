@@ -4,6 +4,7 @@ import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,7 +66,7 @@ class MentorshipRequestControllerTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 		UUID requestId = UUID.fromString("00000000-0000-0000-0000-000000000301");
 
-		when(mentorshipRequestService.findAll(null, requesterId, null, null))
+		when(mentorshipRequestService.findAll(requesterId, requesterId, null, null))
 				.thenReturn(List.of(new MentorshipRequestResponse(
 						requestId,
 						requesterId,
@@ -94,7 +95,7 @@ class MentorshipRequestControllerTest {
 
 		mockMvc.perform(get("/api/mentorship-requests")
 				.param("requesterId", requesterId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(requesterId)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(requestId.toString()))
 				.andExpect(jsonPath("$[0].requestedForName").value("Arda Demir"))
@@ -403,5 +404,17 @@ class MentorshipRequestControllerTest {
 						.formatted(UUID.randomUUID(), UUID.randomUUID())));
 
 		verify(mentorshipRequestService).submit(eq(signedIn), any(CreateMentorshipRequestSubmission.class));
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void readingRequestsNeedsAnAccountSession() throws Exception {
+		UUID requestId = UUID.fromString("00000000-0000-0000-0000-000000000301");
+		for (String path : List.of("", "/" + requestId, "/" + requestId + "/availability",
+				"/" + requestId + "/alternatives", "/" + requestId + "/meetings")) {
+			mockMvc.perform(get("/api/mentorship-requests" + path).with(user("test-user")))
+					.andExpect(status().isUnauthorized());
+		}
+		verifyNoInteractions(mentorshipRequestService, meetingService);
 	}
 }

@@ -67,7 +67,10 @@ class OrganizationServiceTest {
 		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
 				.thenReturn(List.of(personal, startup));
 
-		assertThat(organizationService.findAll(null)).extracting(OrganizationResponse::name)
+		when(domainLookupService.requireUser(OTHER_ID))
+				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
+
+		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 
@@ -81,7 +84,10 @@ class OrganizationServiceTest {
 		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
 				.thenReturn(List.of(startup, archived));
 
-		assertThat(organizationService.findAll(null)).extracting(OrganizationResponse::name)
+		when(domainLookupService.requireUser(OTHER_ID))
+				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
+
+		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 

@@ -40,7 +40,7 @@ public class DocumentRequestController {
 			@RequestParam(required = false) UUID meetingId,
 			@RequestParam(required = false) UUID mentorshipId,
 			@RequestParam(required = false) UUID actorId) {
-		return documentRequestService.list(CurrentActor.resolveOptional(actorId), mentorshipRequestId, meetingId,
+		return documentRequestService.list(CurrentActor.resolve(actorId), mentorshipRequestId, meetingId,
 				mentorshipId);
 	}
 

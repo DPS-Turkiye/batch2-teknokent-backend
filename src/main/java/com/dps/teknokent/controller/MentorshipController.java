@@ -52,7 +52,7 @@ public class MentorshipController {
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false, defaultValue = "false") boolean activeOnly,
 			@RequestParam(required = false) UUID actorId) {
-		UUID caller = CurrentActor.resolveOptional(actorId);
+		UUID caller = CurrentActor.resolve(actorId);
 		if (activeOnly || mentorId != null || organizationId != null) {
 			return mentorshipService.findActive(caller, mentorId, organizationId);
 		}
@@ -69,7 +69,7 @@ public class MentorshipController {
 
 	@GetMapping("/{id}")
 	public MentorshipResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return mentorshipService.findById(id, CurrentActor.resolveOptional(actorId));
+		return mentorshipService.findById(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping

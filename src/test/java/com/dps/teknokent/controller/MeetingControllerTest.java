@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -44,6 +45,8 @@ import com.dps.teknokent.service.MeetingService;
 @Import(SecurityConfig.class)
 class MeetingControllerTest {
 
+	private static final UUID CALLER = UUID.fromString("00000000-0000-0000-0000-000000000999");
+
 	@Autowired
 	private MockMvc mockMvc;
 
@@ -61,7 +64,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
-		when(meetingService.findAll(null, organizationId, null)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(CALLER, organizationId, null)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000011"),
 				null,
 				organizationId,
@@ -80,7 +83,8 @@ class MeetingControllerTest {
 				null,
 				null)));
 
-		mockMvc.perform(get("/api/meetings").param("organizationId", organizationId.toString()).with(user("test-user")))
+		mockMvc.perform(
+				get("/api/meetings").param("organizationId", organizationId.toString()).with(signedInAs(CALLER)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].organizationId").value(organizationId.toString()))
 				.andExpect(jsonPath("$[0].mentorName").value("Dr. Kemal Arslan"))
@@ -93,7 +97,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-		when(meetingService.findAll(null, organizationId, null)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(CALLER, organizationId, null)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000022"),
 				null,
 				organizationId,
@@ -114,7 +118,7 @@ class MeetingControllerTest {
 
 		mockMvc.perform(get("/api/meetings")
 				.param("organizationId", organizationId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(CALLER)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value("00000000-0000-0000-0000-000000000022"))
 				.andExpect(jsonPath("$[0].status").value("SCHEDULED"));
@@ -125,7 +129,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000004");
 
-		when(meetingService.findAll(null, null, mentorId)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(mentorId, null, mentorId)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000044"),
 				null,
 				organizationId,
@@ -146,7 +150,7 @@ class MeetingControllerTest {
 
 		mockMvc.perform(get("/api/meetings")
 				.param("mentorId", mentorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(mentorId, UserRole.MENTOR)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value("00000000-0000-0000-0000-000000000044"))
 				.andExpect(jsonPath("$[0].mentorName").value("Leyla Aksoy"));
@@ -158,7 +162,7 @@ class MeetingControllerTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000033");
 
-		when(meetingService.create(any(), any(CreateMeetingRequest.class))).thenReturn(new MeetingResponse(
+		when(meetingService.create(eq(CALLER), any(CreateMeetingRequest.class))).thenReturn(new MeetingResponse(
 				meetingId,
 				null,
 				organizationId,
@@ -178,7 +182,7 @@ class MeetingControllerTest {
 				null));
 
 		mockMvc.perform(post("/api/meetings")
-				.with(user("test-user"))
+				.with(signedInAs(CALLER))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -221,10 +225,10 @@ class MeetingControllerTest {
 	void deletesTheMeetingRoom() throws Exception {
 		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000011");
 
-		mockMvc.perform(delete("/api/meetings/" + meetingId).with(user("test-user")))
+		mockMvc.perform(delete("/api/meetings/" + meetingId).with(signedInAs(CALLER)))
 				.andExpect(status().isNoContent());
 
-		verify(meetingService).deleteRoom(meetingId, null);
+		verify(meetingService).deleteRoom(meetingId, CALLER);
 	}
 
 	@Test
@@ -415,5 +419,23 @@ class MeetingControllerTest {
 
 		verify(meetingService).findAll(signedIn, organizationId, null);
 		verify(meetingService).create(eq(signedIn), any(CreateMeetingRequest.class));
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void refusesACallerWithoutAnAccountSession() throws Exception {
+		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000011");
+		mockMvc.perform(get("/api/meetings").param("organizationId", UUID.randomUUID().toString())
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/meetings/{id}/room", meetingId).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(patch("/api/meetings/" + meetingId).with(user("test-user"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"notes\":\"Not\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(delete("/api/meetings/" + meetingId).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(meetingService);
 	}
 }

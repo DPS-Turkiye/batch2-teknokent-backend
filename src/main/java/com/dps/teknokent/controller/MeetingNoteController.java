@@ -53,7 +53,7 @@ public class MeetingNoteController {
 			@PathVariable UUID meetingId,
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
-		return meetingNoteService.findNote(meetingId, organizationId, CurrentActor.resolveOptional(actorId));
+		return meetingNoteService.findNote(meetingId, organizationId, CurrentActor.resolve(actorId));
 	}
 
 	@GetMapping("/note/document")
@@ -62,7 +62,7 @@ public class MeetingNoteController {
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
 		return meetingNoteDocumentService.findDocument(meetingId, organizationId,
-				CurrentActor.resolveOptional(actorId));
+				CurrentActor.resolve(actorId));
 	}
 
 	@PutMapping("/note")
@@ -77,7 +77,7 @@ public class MeetingNoteController {
 			@PathVariable UUID meetingId,
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
-		return meetingNoteService.findTodos(meetingId, organizationId, CurrentActor.resolveOptional(actorId));
+		return meetingNoteService.findTodos(meetingId, organizationId, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping("/todos")
@@ -93,7 +93,7 @@ public class MeetingNoteController {
 			@PathVariable UUID todoId,
 			@RequestParam(required = false) UUID actorId,
 			@Valid @RequestBody UpdateMeetingTodoRequest request) {
-		return meetingNoteService.updateTodo(meetingId, todoId, CurrentActor.resolveOptional(actorId), request);
+		return meetingNoteService.updateTodo(meetingId, todoId, CurrentActor.resolve(actorId), request);
 	}
 
 	@DeleteMapping("/todos/{todoId}")
@@ -102,7 +102,7 @@ public class MeetingNoteController {
 			@PathVariable UUID todoId,
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
-		return meetingNoteService.deleteTodo(meetingId, todoId, organizationId, CurrentActor.resolveOptional(actorId));
+		return meetingNoteService.deleteTodo(meetingId, todoId, organizationId, CurrentActor.resolve(actorId));
 	}
 
 	@GetMapping("/assistant-share")
@@ -110,7 +110,7 @@ public class MeetingNoteController {
 			@PathVariable UUID meetingId,
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID viewerId) {
-		return meetingAssistantShareService.find(meetingId, organizationId, CurrentActor.resolveOptional(viewerId));
+		return meetingAssistantShareService.find(meetingId, organizationId, CurrentActor.resolve(viewerId));
 	}
 
 	@PostMapping("/assistant-share")

@@ -477,7 +477,11 @@ class DocumentRequestServiceTest {
 		when(uploadRepository.findByItemIdInOrderByCreatedAtAsc(List.of(deck.getId(), financials.getId())))
 				.thenReturn(List.of(upload));
 
-		List<DocumentRequestItemResponse> items = documentRequestService.list(null, null, meeting.getId(), null);
+		when(domainLookupService.requireMeeting(meeting.getId())).thenReturn(meeting);
+		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+
+		List<DocumentRequestItemResponse> items = documentRequestService.list(mentor.getId(), null, meeting.getId(),
+				null);
 
 		assertThat(items).extracting(DocumentRequestItemResponse::title)
 				.containsExactly("Pitch deck", "Finansal tablolar");
@@ -502,7 +506,10 @@ class DocumentRequestServiceTest {
 		when(itemRepository.findByMentorshipRequestIdOrderBySortOrderAscCreatedAtAsc(requestId))
 				.thenReturn(List.of(item));
 
-		List<DocumentRequestItemResponse> items = documentRequestService.list(null, requestId, null, null);
+		when(domainLookupService.requireMentorshipRequest(requestId)).thenReturn(item.getMentorshipRequest());
+		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+
+		List<DocumentRequestItemResponse> items = documentRequestService.list(mentor.getId(), requestId, null, null);
 
 		assertThat(items).singleElement().satisfies(response -> {
 			assertThat(response.id()).isEqualTo(item.getId());
@@ -524,6 +531,25 @@ class DocumentRequestServiceTest {
 		when(startupAccessService.isTeamOrStaff(otherMentor, request.getOrganization().getId())).thenReturn(false);
 
 		assertThatThrownBy(() -> documentRequestService.list(otherMentor.getId(), request.getId(), null, null))
+				.isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(itemRepository);
+	}
+
+	@Test
+	void listRefusesAnOutsiderTheChecklistOfAMeetingOrAMentorship() {
+		Organization organization = organization();
+		AppUser mentor = user(UserRole.MENTOR, "Mentor Ali");
+		AppUser outsider = user(UserRole.MENTOR, "Mentor Veli");
+		Meeting meeting = meeting(mentor, organization);
+		Mentorship mentorship = mentorship(mentor, organization);
+		when(domainLookupService.requireMeeting(meeting.getId())).thenReturn(meeting);
+		when(mentorshipRepository.findById(mentorship.getId())).thenReturn(Optional.of(mentorship));
+		when(domainLookupService.requireUser(outsider.getId())).thenReturn(outsider);
+		when(startupAccessService.isTeamOrStaff(outsider, organization.getId())).thenReturn(false);
+
+		assertThatThrownBy(() -> documentRequestService.list(outsider.getId(), null, meeting.getId(), null))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> documentRequestService.list(outsider.getId(), null, null, mentorship.getId()))
 				.isInstanceOf(ResponseStatusException.class);
 		verifyNoInteractions(itemRepository);
 	}
@@ -566,7 +592,11 @@ class DocumentRequestServiceTest {
 		when(itemRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(mentorship.getId()))
 				.thenReturn(List.of(item));
 
-		List<DocumentRequestItemResponse> items = documentRequestService.list(null, null, null, mentorship.getId());
+		when(mentorshipRepository.findById(mentorship.getId())).thenReturn(Optional.of(mentorship));
+		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+
+		List<DocumentRequestItemResponse> items = documentRequestService.list(mentor.getId(), null, null,
+				mentorship.getId());
 
 		assertThat(items).singleElement().satisfies(response -> {
 			assertThat(response.title()).isEqualTo("Aylık rapor");
@@ -582,10 +612,10 @@ class DocumentRequestServiceTest {
 		UUID meetingId = UUID.randomUUID();
 		UUID mentorshipId = UUID.randomUUID();
 
-		assertThatThrownBy(() -> documentRequestService.list(null, null, null, null))
+		assertThatThrownBy(() -> documentRequestService.list(UUID.randomUUID(), null, null, null))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("exactly one");
-		assertThatThrownBy(() -> documentRequestService.list(null, requestId, meetingId, null))
+		assertThatThrownBy(() -> documentRequestService.list(UUID.randomUUID(), requestId, meetingId, null))
 				.isInstanceOf(InvalidRequestException.class);
 		assertThatThrownBy(() -> documentRequestService.list(null, requestId, null, mentorshipId))
 				.isInstanceOf(InvalidRequestException.class);

@@ -77,7 +77,7 @@ class MentorProfileControllerTest {
 				List.of("Kullanıcı testi süreçlerinde deneyimli"),
 				List.of())));
 
-		mockMvc.perform(get("/api/mentors").with(user("test-user")))
+		mockMvc.perform(get("/api/mentors").with(signedInAs(UUID.randomUUID())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(mentorId.toString()))
 				.andExpect(jsonPath("$[0].fullName").value("Dr. Kemal Arslan"))
@@ -220,17 +220,17 @@ class MentorProfileControllerTest {
 	}
 
 	@Test
-	void readsAMentorAsTheCallerTheServiceCredentialsName() throws Exception {
+	void readsAMentorAndTheirOpenTimesAsTheSignedInCaller() throws Exception {
 		UUID mentor = UUID.fromString("00000000-0000-0000-0000-000000000811");
 		UUID mentee = UUID.fromString("00000000-0000-0000-0000-000000000812");
 
 		mockMvc.perform(get("/api/mentors/{id}", mentor).with(signedInAs(mentee, UserRole.MENTOR)))
 				.andExpect(status().isOk());
-		mockMvc.perform(get("/api/mentors/{id}/availability", mentor).with(user("test-user")))
+		mockMvc.perform(get("/api/mentors/{id}/availability", mentor).with(signedInAs(mentee, UserRole.MENTOR)))
 				.andExpect(status().isOk());
 
 		verify(mentorProfileService).findReadable(mentor, mentee);
-		verify(mentorProfileService).findReadableAvailability(mentor, null);
+		verify(mentorProfileService).findReadableAvailability(mentor, mentee);
 	}
 
 	@Test
@@ -294,5 +294,16 @@ class MentorProfileControllerTest {
 				.andExpect(status().isOk());
 
 		verify(mentorProfileService).findReachable(menteeId);
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void readingMentorsNeedsAnAccountSession() throws Exception {
+		UUID mentor = UUID.fromString("00000000-0000-0000-0000-000000000811");
+		mockMvc.perform(get("/api/mentors").with(user("test-user"))).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/mentors/{id}", mentor).with(user("test-user"))).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/mentors/{id}/availability", mentor).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(mentorProfileService);
 	}
 }

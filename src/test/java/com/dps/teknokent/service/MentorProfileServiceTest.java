@@ -265,8 +265,7 @@ class MentorProfileServiceTest {
 		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor());
 
 		assertThat(mentorProfileService.findReadable(mentorId, UUID.randomUUID()).id()).isEqualTo(mentorId);
-		assertThat(mentorProfileService.findReadable(mentorId, null).id()).isEqualTo(mentorId);
-		assertThat(mentorProfileService.findReadableAvailability(mentorId, null)).isEmpty();
+		assertThat(mentorProfileService.findReadableAvailability(mentorId, UUID.randomUUID())).isEmpty();
 	}
 
 	@Test
@@ -276,8 +275,6 @@ class MentorProfileServiceTest {
 			when(mentorProfileRepository.findOneById(mentorId)).thenReturn(Optional.of(profileOf(status)));
 
 			assertThatThrownBy(() -> mentorProfileService.findReadable(mentorId, UUID.randomUUID()))
-					.isInstanceOf(ResourceNotFoundException.class);
-			assertThatThrownBy(() -> mentorProfileService.findReadable(mentorId, null))
 					.isInstanceOf(ResourceNotFoundException.class);
 			assertThatThrownBy(() -> mentorProfileService.findReadableAvailability(mentorId, UUID.randomUUID()))
 					.isInstanceOf(ResourceNotFoundException.class);

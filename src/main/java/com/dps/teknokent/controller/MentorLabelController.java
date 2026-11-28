@@ -70,7 +70,7 @@ public class MentorLabelController {
 	/** The labels on the mentee's own program's mentors; empty for anyone else. */
 	@GetMapping("/mentor-labels/directory")
 	public MentorLabelResponse.Directory directory(@RequestParam(required = false) UUID actorId) {
-		return mentorLabelService.directory(CurrentActor.resolveOptional(actorId));
+		return mentorLabelService.directory(CurrentActor.resolve(actorId));
 	}
 
 	/** One mentor's labels in the programs the caller may see. */
@@ -78,6 +78,6 @@ public class MentorLabelController {
 	public List<MentorLabelResponse.ProgramLabels> ofMentor(
 			@PathVariable UUID mentorId,
 			@RequestParam(required = false) UUID actorId) {
-		return mentorLabelService.ofMentor(mentorId, CurrentActor.resolveOptional(actorId));
+		return mentorLabelService.ofMentor(mentorId, CurrentActor.resolve(actorId));
 	}
 }

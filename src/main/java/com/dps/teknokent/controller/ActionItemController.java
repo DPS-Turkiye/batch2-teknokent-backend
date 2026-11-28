@@ -44,7 +44,7 @@ public class ActionItemController {
 			@RequestParam(required = false) UUID mentorshipRequestId,
 			@RequestParam(required = false) List<UUID> mentorshipRequestIds,
 			@RequestParam(required = false) UUID actorId) {
-		UUID caller = CurrentActor.resolveOptional(actorId);
+		UUID caller = CurrentActor.resolve(actorId);
 		if (mentorshipRequestIds != null) {
 			return actionItemService.findByRequests(mentorshipRequestIds, organizationId, mentorId, caller);
 		}
@@ -69,7 +69,7 @@ public class ActionItemController {
 			@RequestParam(required = false) UUID mentorshipRequestId,
 			@RequestParam(required = false) UUID actorId,
 			@Valid @RequestBody UpdateActionItemRequest request) {
-		return actionItemService.update(id, organizationId, mentorshipRequestId, CurrentActor.resolveOptional(actorId),
+		return actionItemService.update(id, organizationId, mentorshipRequestId, CurrentActor.resolve(actorId),
 				request);
 	}
 }

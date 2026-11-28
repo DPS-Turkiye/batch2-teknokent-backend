@@ -21,7 +21,6 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MeetingNote;
 import com.dps.teknokent.entity.MeetingTodo;
-import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MeetingTodoRepository;
@@ -30,9 +29,8 @@ import com.dps.teknokent.util.TextUtils;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A meeting's shared note and to-do list. The organizationId every call names is the team's startup; the caller
- * (null only without an account session) must also take part in the meeting, so nobody reaches another team's notes by
- * naming its startup.
+ * A meeting's shared note and to-do list. The organizationId a call may name is the team's startup; the caller must
+ * also take part in the meeting, so nobody reaches another team's notes by naming its startup.
  */
 @Service
 @RequiredArgsConstructor
@@ -45,13 +43,9 @@ public class MeetingNoteService {
 	private final MeetingTodoRepository meetingTodoRepository;
 	private final MeetingRealtimePublisher realtimePublisher;
 
-	/**
-	 * The note's last saved snapshot.
-	 *
-	 * @param callerId who reads; null only for a caller without an account session
-	 */
+	/** The note's last saved snapshot. */
 	@Transactional(readOnly = true)
-	public MeetingNoteResponse findNote(UUID meetingId, @Nullable UUID organizationId, @Nullable UUID callerId) {
+	public MeetingNoteResponse findNote(UUID meetingId, @Nullable UUID organizationId, UUID callerId) {
 		Meeting meeting = requireMeetingInOrganization(meetingId, organizationId, callerId);
 		return MeetingNoteResponse.fromEntity(meetingNoteRepository.findByMeetingId(meeting.getId())
 				.orElseGet(() -> MeetingNote.emptyFor(meeting)));
@@ -74,14 +68,10 @@ public class MeetingNoteService {
 		return MeetingNoteResponse.fromEntity(meetingNoteRepository.saveAndFlush(note));
 	}
 
-	/**
-	 * The meeting's to-do list in order.
-	 *
-	 * @param callerId who reads; null only for a caller without an account session
-	 */
+	/** The meeting's to-do list in order. */
 	@Transactional(readOnly = true)
 	public List<MeetingTodoResponse> findTodos(UUID meetingId, @Nullable UUID organizationId,
-			@Nullable UUID callerId) {
+			UUID callerId) {
 		requireMeetingInOrganization(meetingId, organizationId, callerId);
 		return todoResponses(meetingId);
 	}
@@ -99,14 +89,10 @@ public class MeetingNoteService {
 		return publishTodos(meetingId);
 	}
 
-	/**
-	 * Renames a to-do or ticks it off.
-	 *
-	 * @param callerId who changes it; null only for a caller without an account session
-	 */
+	/** Renames a to-do or ticks it off. */
 	@Transactional
 	public List<MeetingTodoResponse> updateTodo(
-			UUID meetingId, UUID todoId, @Nullable UUID callerId, UpdateMeetingTodoRequest request) {
+			UUID meetingId, UUID todoId, UUID callerId, UpdateMeetingTodoRequest request) {
 		requireMeetingInOrganization(meetingId, request.organizationId(), callerId);
 		MeetingTodo todo = requireTodo(meetingId, todoId);
 
@@ -122,14 +108,10 @@ public class MeetingNoteService {
 		return publishTodos(meetingId);
 	}
 
-	/**
-	 * Removes a to-do.
-	 *
-	 * @param callerId who deletes it; null only for a caller without an account session
-	 */
+	/** Removes a to-do. */
 	@Transactional
 	public List<MeetingTodoResponse> deleteTodo(UUID meetingId, UUID todoId, @Nullable UUID organizationId,
-			@Nullable UUID callerId) {
+			UUID callerId) {
 		requireMeetingInOrganization(meetingId, organizationId, callerId);
 		meetingTodoRepository.delete(requireTodo(meetingId, todoId));
 		meetingTodoRepository.flush();
@@ -210,20 +192,14 @@ public class MeetingNoteService {
 				.orElseThrow(() -> new ResourceNotFoundException("Meeting todo not found: " + todoId));
 	}
 
-	// A signed-in caller may leave the startup out: being in the meeting is what lets them in.
+	// The caller may leave the startup out: being in the meeting is what lets them in.
 	private Meeting requireMeetingInOrganization(UUID meetingId, @Nullable UUID organizationId,
-			@Nullable UUID callerId) {
+			UUID callerId) {
 		Meeting meeting = domainLookupService.requireMeeting(meetingId);
-		if (organizationId == null) {
-			if (callerId == null) {
-				throw new InvalidRequestException("organizationId is required");
-			}
-		} else if (!meeting.getOrganization().getId().equals(organizationId)) {
+		if (organizationId != null && !meeting.getOrganization().getId().equals(organizationId)) {
 			throw new ResourceNotFoundException("Meeting not found: " + meetingId);
 		}
-		if (callerId != null) {
-			requireParticipant(meeting, callerId);
-		}
+		requireParticipant(meeting, callerId);
 		return meeting;
 	}
 

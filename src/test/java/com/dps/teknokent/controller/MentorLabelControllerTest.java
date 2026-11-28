@@ -167,4 +167,14 @@ class MentorLabelControllerTest {
 						"uid"),
 				null, List.of());
 	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void readingLabelsNeedsAnAccountSession() throws Exception {
+		mockMvc.perform(get("/api/mentor-labels/directory").with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/mentor-labels/mentors/{mentorId}", MENTOR_ID).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(mentorLabelService);
+	}
 }

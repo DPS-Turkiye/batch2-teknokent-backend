@@ -47,7 +47,7 @@ public class MeetingController {
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID mentorId,
 			@RequestParam(required = false) UUID actorId) {
-		return meetingService.findAll(CurrentActor.resolveOptional(actorId), organizationId, mentorId);
+		return meetingService.findAll(CurrentActor.resolve(actorId), organizationId, mentorId);
 	}
 
 	@PostMapping
@@ -55,7 +55,7 @@ public class MeetingController {
 	public MeetingResponse create(
 			@RequestParam(required = false) UUID actorId,
 			@Valid @RequestBody CreateMeetingRequest request) {
-		return meetingService.create(CurrentActor.resolveOptional(actorId), request);
+		return meetingService.create(CurrentActor.resolve(actorId), request);
 	}
 
 	/** The author is the signed-in caller; {@code authorId} is ignored. */
@@ -121,12 +121,12 @@ public class MeetingController {
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId,
 			@Valid @RequestBody UpdateMeetingRequest request) {
-		return meetingService.update(id, CurrentActor.resolveOptional(actorId), request);
+		return meetingService.update(id, CurrentActor.resolve(actorId), request);
 	}
 
 	@GetMapping("/{id}/room")
 	public List<MeetingResponse> findRoom(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return meetingService.findRoom(id, CurrentActor.resolveOptional(actorId));
+		return meetingService.findRoom(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping("/{id}/guests")
@@ -135,12 +135,12 @@ public class MeetingController {
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId,
 			@RequestBody InviteMeetingGuestRequest request) {
-		return meetingService.inviteGuest(id, CurrentActor.resolveOptional(actorId), request);
+		return meetingService.inviteGuest(id, CurrentActor.resolve(actorId), request);
 	}
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		meetingService.deleteRoom(id, CurrentActor.resolveOptional(actorId));
+		meetingService.deleteRoom(id, CurrentActor.resolve(actorId));
 	}
 }

@@ -158,7 +158,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findByRequesterIdOrderByCreatedAtDesc(requesterId))
 				.thenReturn(List.of(first, second));
 
-		var result = mentorshipRequestService.findAll(null, requesterId, null, null);
+		var result = mentorshipRequestService.findAll(signedIn(requester), requesterId, null, null);
 
 		assertThat(result).hasSize(2);
 		assertThat(result.getFirst().requesterId()).isEqualTo(requesterId);
@@ -184,20 +184,13 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId))
 				.thenReturn(List.of(first, second));
 
-		var result = mentorshipRequestService.findAll(null, null, null, organizationId);
+		when(startupAccessService.isTeamOrStaff(requester, organizationId)).thenReturn(true);
+
+		var result = mentorshipRequestService.findAll(signedIn(requester), null, null, organizationId);
 
 		assertThat(result).hasSize(2);
 		assertThat(result.getFirst().organizationId()).isEqualTo(organizationId);
 		assertThat(result.get(1).requesterId()).isEqualTo(teammate.getId());
-	}
-
-	// A session without a startup sends a blank organization, which arrives here as null.
-	@Test
-	void findAll_withoutAScope_refusesInsteadOfListingEveryRequest() {
-		assertThatThrownBy(() -> mentorshipRequestService.findAll(null, null, null, null))
-				.isInstanceOf(InvalidRequestException.class);
-
-		verifyNoInteractions(mentorshipRequestRepository);
 	}
 
 	@Test
@@ -220,7 +213,9 @@ class MentorshipRequestServiceTest {
 				any()))
 				.thenReturn(new PageImpl<>(List.of(pending), PageRequest.of(0, 1), 2));
 
-		var result = mentorshipRequestService.findWorkspacePage(null, null, organizationId,
+		when(startupAccessService.isTeamOrStaff(requester, organizationId)).thenReturn(true);
+
+		var result = mentorshipRequestService.findWorkspacePage(signedIn(requester), null, organizationId,
 				MentorshipWorkspaceTab.REQUESTS, PageRequest.of(0, 1));
 
 		assertThat(result.content()).hasSize(1);
@@ -839,6 +834,12 @@ class MentorshipRequestServiceTest {
 	private static final UUID REQUESTER_ID = UUID.fromString("00000000-0000-0000-0000-000000000902");
 	private static final UUID MENTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000903");
 
+	/** The caller, as the account lookup finds them. */
+	private UUID signedIn(AppUser caller) {
+		when(domainLookupService.requireUser(caller.getId())).thenReturn(caller);
+		return caller.getId();
+	}
+
 	private static MentorshipRequest requestIn(MentorshipRequestStatus status) {
 		return mentorshipRequest(REQUEST_ID,
 				user(REQUESTER_ID, "ayse@startup.com", "Ayşe Demir", UserRole.MENTEE),
@@ -909,10 +910,11 @@ class MentorshipRequestServiceTest {
 
 	@Test
 	void findAvailability_isClosedUntilTheMentorAccepts() {
-		when(mentorshipRequestRepository.findById(REQUEST_ID))
-				.thenReturn(Optional.of(requestIn(MentorshipRequestStatus.PENDING)));
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.PENDING);
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		UUID mentor = signedIn(request.getMentor());
 
-		assertThatThrownBy(() -> mentorshipRequestService.findAvailability(REQUEST_ID, null))
+		assertThatThrownBy(() -> mentorshipRequestService.findAvailability(REQUEST_ID, mentor))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("after the request is accepted");
 	}
@@ -932,7 +934,7 @@ class MentorshipRequestServiceTest {
 		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(MENTOR_ID, taken, MeetingStatus.SCHEDULED))
 				.thenReturn(true);
 
-		var slots = mentorshipRequestService.findAvailability(REQUEST_ID, null);
+		var slots = mentorshipRequestService.findAvailability(REQUEST_ID, signedIn(request.getMentor()));
 
 		assertThat(slots).extracting(item -> item.startsAt()).containsExactly(free);
 	}
@@ -1153,7 +1155,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findByMentorIdOrderByCreatedAtDesc(MENTOR_ID))
 				.thenReturn(List.of(request));
 
-		var result = mentorshipRequestService.findAll(null, null, MENTOR_ID, null);
+		var result = mentorshipRequestService.findAll(signedIn(request.getMentor()), null, MENTOR_ID, null);
 
 		assertThat(result).extracting(item -> item.id()).containsExactly(REQUEST_ID);
 		assertThat(result.getFirst().mentorId()).isEqualTo(MENTOR_ID);
@@ -1163,7 +1165,8 @@ class MentorshipRequestServiceTest {
 	void findAll_anEmptyListAsksForNoMessagesOrSnapshots() {
 		when(mentorshipRequestRepository.findByMentorIdOrderByCreatedAtDesc(MENTOR_ID)).thenReturn(List.of());
 
-		assertThat(mentorshipRequestService.findAll(null, null, MENTOR_ID, null)).isEmpty();
+		UUID mentor = signedIn(requestIn(MentorshipRequestStatus.PENDING).getMentor());
+		assertThat(mentorshipRequestService.findAll(mentor, null, MENTOR_ID, null)).isEmpty();
 
 		verifyNoInteractions(mentorshipRequestMessageRepository, recommendationRunRepository);
 	}
@@ -1172,10 +1175,11 @@ class MentorshipRequestServiceTest {
 	void findWorkspacePage_asksForNewestFirstUnlessTheCallerSendsASort() {
 		when(mentorshipRequestWorkspaceQuery.findPage(any(), any(), any(), any(), any()))
 				.thenAnswer(call -> Page.empty(call.getArgument(3)));
+		UUID mentor = signedIn(requestIn(MentorshipRequestStatus.PENDING).getMentor());
 
-		mentorshipRequestService.findWorkspacePage(null, MENTOR_ID, null, MentorshipWorkspaceTab.ACTIVE,
+		mentorshipRequestService.findWorkspacePage(mentor, MENTOR_ID, null, MentorshipWorkspaceTab.ACTIVE,
 				PageRequest.of(2, 5));
-		mentorshipRequestService.findWorkspacePage(null, MENTOR_ID, null, MentorshipWorkspaceTab.ACTIVE,
+		mentorshipRequestService.findWorkspacePage(mentor, MENTOR_ID, null, MentorshipWorkspaceTab.ACTIVE,
 				PageRequest.of(0, 5, Sort.by("updatedAt")));
 
 		ArgumentCaptor<Pageable> asked = ArgumentCaptor.forClass(Pageable.class);
@@ -1195,7 +1199,9 @@ class MentorshipRequestServiceTest {
 						MentorshipRequestMessageType.MENTOR_QUESTION, "Gelir modeliniz nedir?")));
 		when(recommendationRunRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.empty());
 
-		var result = mentorshipRequestService.findById(REQUEST_ID);
+		when(domainLookupService.requireUser(request.getMentor().getId())).thenReturn(request.getMentor());
+
+		var result = mentorshipRequestService.findById(REQUEST_ID, request.getMentor().getId());
 
 		assertThat(result.id()).isEqualTo(REQUEST_ID);
 		assertThat(result.messages()).extracting(message -> message.body())
@@ -1207,7 +1213,7 @@ class MentorshipRequestServiceTest {
 	void findById_reportsARequestThatDoesNotExist() {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> mentorshipRequestService.findById(REQUEST_ID))
+		assertThatThrownBy(() -> mentorshipRequestService.findById(REQUEST_ID, UUID.randomUUID()))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining(REQUEST_ID.toString());
 	}
@@ -1220,7 +1226,8 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 		when(mentorProfileService.findAllExcept(MENTOR_ID)).thenReturn(List.of(other));
 
-		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, null)).containsExactly(other);
+		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, signedIn(request.getMentor())))
+				.containsExactly(other);
 		verifyNoInteractions(menteeProgramService);
 	}
 
@@ -1237,7 +1244,8 @@ class MentorshipRequestServiceTest {
 		when(mentorProfileService.findAmongExcept(Set.of(MENTOR_ID, poolMentorId), MENTOR_ID))
 				.thenReturn(List.of(inPool));
 
-		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, null)).containsExactly(inPool);
+		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, signedIn(request.getMentor())))
+				.containsExactly(inPool);
 		verify(mentorProfileService, never()).findAllExcept(any());
 	}
 

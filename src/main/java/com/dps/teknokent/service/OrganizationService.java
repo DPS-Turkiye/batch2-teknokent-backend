@@ -3,7 +3,6 @@ package com.dps.teknokent.service;
 import java.util.List;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,20 +41,15 @@ public class OrganizationService {
 	private final InviteCodeGenerator inviteCodeGenerator;
 	private final StartupAccessService startupAccessService;
 
-	/**
-	 * Every startup's profile, for mentors and staff. A null actor (a caller without an account
-	 * session) is not checked.
-	 */
+	/** Every startup's profile, for approved mentors and staff. */
 	@Transactional(readOnly = true)
-	public List<OrganizationResponse> findAll(@Nullable UUID actorId) {
-		if (actorId != null) {
-			AppUser actor = domainLookupService.requireUser(actorId);
-			boolean allowed = actor.has(UserRole.MENTOR) || actor.has(UserRole.COORDINATOR)
-					|| actor.has(UserRole.ADMIN);
-			if (!allowed || actor.getStatus() != UserAccountStatus.APPROVED) {
-				throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-						Texts.forRequest("error.startupDirectoryForbidden"));
-			}
+	public List<OrganizationResponse> findAll(UUID actorId) {
+		AppUser actor = domainLookupService.requireUser(actorId);
+		boolean allowed = actor.has(UserRole.MENTOR) || actor.has(UserRole.COORDINATOR)
+				|| actor.has(UserRole.ADMIN);
+		if (!allowed || actor.getStatus() != UserAccountStatus.APPROVED) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					Texts.forRequest("error.startupDirectoryForbidden"));
 		}
 		return organizationRepository.findAll(Sort.by(Sort.Direction.ASC, "name")).stream()
 				.filter(organization -> !organization.isPersonal() && !organization.isArchived())
@@ -65,17 +59,15 @@ public class OrganizationService {
 
 	/**
 	 * A student's personal team is no startup page anyone can open, its owner included. Otherwise the startup's
-	 * team, its staff and the mentors working with it; a null actor is a caller without an account session.
+	 * team, its staff and the mentors working with it.
 	 */
 	@Transactional(readOnly = true)
-	public OrganizationResponse findById(@Nullable UUID actorId, UUID id) {
+	public OrganizationResponse findById(UUID actorId, UUID id) {
 		Organization organization = domainLookupService.requireOrganization(id);
 		if (organization.isPersonal()) {
 			throw new ResourceNotFoundException("Organization not found: " + id);
 		}
-		if (actorId != null) {
-			startupAccessService.requireTeamStaffOrMentor(actorId, id);
-		}
+		startupAccessService.requireTeamStaffOrMentor(actorId, id);
 		return OrganizationResponse.fromEntity(organization);
 	}
 

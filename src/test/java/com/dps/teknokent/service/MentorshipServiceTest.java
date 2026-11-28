@@ -207,7 +207,7 @@ class MentorshipServiceTest {
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(mentorshipId))
 				.thenReturn(List.of());
 
-		assertThat(mentorshipService.findActive(null, mentorId, null)).hasSize(1);
+		assertThat(mentorshipService.findActive(signedIn(mentorship.getMentor()), mentorId, null)).hasSize(1);
 	}
 
 	@Test
@@ -394,11 +394,8 @@ class MentorshipServiceTest {
 	}
 
 	@Test
-	void findActive_needsExactlyOneOfMentorOrOrganization() {
-		assertThatThrownBy(() -> mentorshipService.findActive(null, null, null))
-				.isInstanceOf(InvalidRequestException.class)
-				.hasMessageContaining("mentorId or organizationId is required");
-		assertThatThrownBy(() -> mentorshipService.findActive(null, MENTOR_ID, ORGANIZATION_ID))
+	void findActive_takesOnlyOneOfMentorOrOrganization() {
+		assertThatThrownBy(() -> mentorshipService.findActive(MENTOR_ID, MENTOR_ID, ORGANIZATION_ID))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("Provide only one");
 		verifyNoInteractions(mentorshipRepository);
@@ -411,7 +408,10 @@ class MentorshipServiceTest {
 				any(LocalDate.class))).thenReturn(List.of(mentorship));
 		LocalDate before = LocalDate.now(MeetingSlotTimes.APP_ZONE);
 
-		var result = mentorshipService.findActive(null, null, ORGANIZATION_ID);
+		AppUser member = user(UUID.randomUUID(), "ekip@tekno.com", "Ekip Üyesi", UserRole.MENTEE);
+		when(startupAccessService.isTeamOrStaff(member, ORGANIZATION_ID)).thenReturn(true);
+
+		var result = mentorshipService.findActive(signedIn(member), null, ORGANIZATION_ID);
 
 		assertThat(result).extracting(item -> item.id()).containsExactly(MENTORSHIP_ID);
 		ArgumentCaptor<LocalDate> today = ArgumentCaptor.forClass(LocalDate.class);
@@ -431,7 +431,7 @@ class MentorshipServiceTest {
 				.thenReturn(List.of(done, MentorshipGoal.create(mentorship, "İlk satış", 1),
 						MentorshipGoal.create(mentorship, "Yatırım sunumu", 2)));
 
-		var result = mentorshipService.findById(MENTORSHIP_ID, null);
+		var result = mentorshipService.findById(MENTORSHIP_ID, signedIn(mentorship.getMentor()));
 
 		assertThat(result.goalItems()).extracting(goal -> goal.title())
 				.containsExactly("PMF", "İlk satış", "Yatırım sunumu");
@@ -443,7 +443,7 @@ class MentorshipServiceTest {
 	void aMentorshipThatDoesNotExistIsReportedAsNotFound() {
 		when(mentorshipRepository.findById(MENTORSHIP_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> mentorshipService.findById(MENTORSHIP_ID, null))
+		assertThatThrownBy(() -> mentorshipService.findById(MENTORSHIP_ID, MENTOR_ID))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining(MENTORSHIP_ID.toString());
 		assertThatThrownBy(() -> mentorshipService.delete(MENTORSHIP_ID, MENTOR_ID))
@@ -815,6 +815,12 @@ class MentorshipServiceTest {
 		mentorship.setDaysPerWeek(daysPerWeek);
 		mentorship.setGoals(goals);
 		return mentorship;
+	}
+
+	/** The caller, as the account lookup finds them. */
+	private UUID signedIn(AppUser caller) {
+		when(domainLookupService.requireUser(caller.getId())).thenReturn(caller);
+		return caller.getId();
 	}
 
 	private static AppUser user(UUID id, String email, String fullName, UserRole role) {

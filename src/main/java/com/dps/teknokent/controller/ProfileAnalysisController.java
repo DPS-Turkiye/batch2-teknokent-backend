@@ -86,8 +86,8 @@ public class ProfileAnalysisController {
 			@RequestParam(required = false) String consentTextVersion,
 			@RequestParam(defaultValue = "auto") String ocrMode) {
 		return profileAnalysisService.parseStoredCvPreview(
-				// Null for a Firebase login that has no account yet: it has no stored CV to read.
-				CurrentActor.resolveOptional(null), documentId, profileType,
+				// A Firebase login that has no account yet has no stored CV to read: refused.
+				CurrentActor.requireSignedIn(), documentId, profileType,
 				new ConsentAnswer(consentAccepted, consentTextVersion),
 				ocrMode);
 	}

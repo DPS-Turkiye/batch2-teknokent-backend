@@ -52,6 +52,8 @@ import com.dps.teknokent.util.ClientAddressKey;
 @Import({ SecurityConfig.class, CodeJoinService.class, JoinCodeAttemptLimiter.class, RateLimitingConfig.class })
 class OrganizationControllerTest {
 
+	private static final UUID CALLER = UUID.fromString("00000000-0000-0000-0000-000000000999");
+
 	private static OrganizationResponse organizationResponse(UUID id, String name, String description,
 			Instant createdAt, Instant updatedAt) {
 		return new OrganizationResponse(id, name, description, null, null, null, null, null, null, null, null,
@@ -108,14 +110,14 @@ class OrganizationControllerTest {
 	void returnsOrganizations() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000111");
 
-		when(organizationService.findAll(null)).thenReturn(List.of(organizationResponse(
+		when(organizationService.findAll(CALLER)).thenReturn(List.of(organizationResponse(
 				organizationId,
 				"Teknokent",
 				"Teknoloji girişimciliği için destek merkezi",
 				Instant.parse("2026-08-20T08:00:00Z"),
 				Instant.parse("2026-08-20T08:05:00Z"))));
 
-		mockMvc.perform(get("/api/organizations").with(user("test-user")))
+		mockMvc.perform(get("/api/organizations").with(signedInAs(CALLER)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(organizationId.toString()))
 				.andExpect(jsonPath("$[0].name").value("Teknokent"))
@@ -126,14 +128,14 @@ class OrganizationControllerTest {
 	void returnsOrganizationById() throws Exception {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
 
-		when(organizationService.findById(null, organizationId)).thenReturn(organizationResponse(
+		when(organizationService.findById(CALLER, organizationId)).thenReturn(organizationResponse(
 				organizationId,
 				"İnovasyon A.Ş.",
 				"Yazılım ve teknoloji girişimlerine destek veren kuruluş",
 				Instant.parse("2026-08-20T09:00:00Z"),
 				Instant.parse("2026-08-20T09:10:00Z")));
 
-		mockMvc.perform(get("/api/organizations/{id}", organizationId).with(user("test-user")))
+		mockMvc.perform(get("/api/organizations/{id}", organizationId).with(signedInAs(CALLER)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(organizationId.toString()))
 				.andExpect(jsonPath("$.name").value("İnovasyon A.Ş."))
@@ -187,10 +189,10 @@ class OrganizationControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000444");
 		UUID memberId = UUID.fromString("00000000-0000-0000-0000-000000000555");
 
-		when(appUserService.findByOrganization(null, organizationId)).thenReturn(List.of(
+		when(appUserService.findByOrganization(CALLER, organizationId)).thenReturn(List.of(
 				memberResponse(memberId, organizationId, "Ekip Üyesi", "Ürün Müdürü", true)));
 
-		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(user("test-user")))
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(signedInAs(CALLER)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(memberId.toString()))
 				.andExpect(jsonPath("$[0].fullName").value("Ekip Üyesi"))
@@ -505,5 +507,17 @@ class OrganizationControllerTest {
 				.header(ClientAddressKey.HEADER, claimedAddress)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"inviteCode\":\"YANLIS1\"}"));
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void readingStartupsNeedsAnAccountSession() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
+		mockMvc.perform(get("/api/organizations").with(user("test-user"))).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/organizations/{id}", organizationId).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/organizations/{id}/members", organizationId).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(organizationService, appUserService);
 	}
 }

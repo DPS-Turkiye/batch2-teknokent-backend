@@ -106,14 +106,14 @@ class DocumentRequestControllerTest {
 
 	@Test
 	void listsTheChecklistOfAMeetingWithItsUploads() throws Exception {
-		when(documentRequestService.list(null, null, MEETING_ID, null)).thenReturn(List.of(
+		when(documentRequestService.list(ACTOR_ID, null, MEETING_ID, null)).thenReturn(List.of(
 				new DocumentRequestItemResponse(ITEM_ID, "Kullanıcı akışı", 0, null, ORG_ID, null, MEETING_ID, null,
 						null, ACTOR_ID, "Nihan Öztürk", Instant.parse("2026-09-14T08:00:00Z"),
 						List.of(upload()))));
 
 		mockMvc.perform(get("/api/document-requests")
 				.param("meetingId", MEETING_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(ITEM_ID.toString()))
 				.andExpect(jsonPath("$[0].meetingId").value(MEETING_ID.toString()))
@@ -125,15 +125,15 @@ class DocumentRequestControllerTest {
 	void listsTheChecklistOfAMentorshipRequestOrAMentorship() throws Exception {
 		mockMvc.perform(get("/api/document-requests")
 				.param("mentorshipRequestId", REQUEST_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk());
 		mockMvc.perform(get("/api/document-requests")
 				.param("mentorshipId", MENTORSHIP_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk());
 
-		verify(documentRequestService).list(null, REQUEST_ID, null, null);
-		verify(documentRequestService).list(null, null, null, MENTORSHIP_ID);
+		verify(documentRequestService).list(ACTOR_ID, REQUEST_ID, null, null);
+		verify(documentRequestService).list(ACTOR_ID, null, null, MENTORSHIP_ID);
 	}
 
 	@Test
@@ -315,5 +315,14 @@ class DocumentRequestControllerTest {
 	private static DocumentRequestUploadResponse upload() {
 		return new DocumentRequestUploadResponse(UPLOAD_ID, DOCUMENT_ID, "kullanici-akisi.pdf", "application/pdf",
 				2048, ACTOR_ID, "Gülse Buran", Instant.parse("2026-09-15T09:30:00Z"));
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void refusesToListForACallerWithoutAnAccountSession() throws Exception {
+		mockMvc.perform(get("/api/document-requests").param("meetingId", MEETING_ID.toString())
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(documentRequestService);
 	}
 }

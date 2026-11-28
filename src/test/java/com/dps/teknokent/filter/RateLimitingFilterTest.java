@@ -18,6 +18,7 @@ import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.security.FirebaseIdentity;
+import com.dps.teknokent.security.OfficeHoursPrincipal;
 
 class RateLimitingFilterTest {
 
@@ -180,11 +181,11 @@ class RateLimitingFilterTest {
 		assertThat(call(from("POST", CV_PARSE + "/preview", "198.51.100.20")).getStatus()).isEqualTo(200);
 	}
 
-	// The proxy's shared Basic login is one identity for everybody, so it cannot be the key.
+	// Only an account or a Firebase login names a caller; any other principal is no identity to key on.
 	@Test
-	void theSharedServiceLoginAndAnonymousCallersAreBudgetedByAddress() throws Exception {
+	void callersWithoutAnAccountOrFirebaseLoginAreBudgetedByAddress() throws Exception {
 		SecurityContextHolder.getContext().setAuthentication(
-				new UsernamePasswordAuthenticationToken("service", null, List.of()));
+				new UsernamePasswordAuthenticationToken(new OfficeHoursPrincipal(UUID.randomUUID()), null, List.of()));
 		for (int i = 0; i < 10; i++) {
 			assertThat(call(from("POST", CV_PARSE, "198.51.100.20")).getStatus()).isEqualTo(200);
 		}

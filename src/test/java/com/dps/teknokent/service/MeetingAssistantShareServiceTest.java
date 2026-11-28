@@ -77,7 +77,7 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting());
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.empty());
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.meetingId()).isEqualTo(meetingId);
 		assertThat(response.transcript()).isNull();
@@ -89,7 +89,7 @@ class MeetingAssistantShareServiceTest {
 	void hidesSharesForMeetingsInAnotherOrganization() {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting());
 
-		assertThatThrownBy(() -> service().find(meetingId, UUID.randomUUID(), null))
+		assertThatThrownBy(() -> service().find(meetingId, UUID.randomUUID(), UUID.randomUUID()))
 				.isInstanceOf(ResourceNotFoundException.class);
 	}
 
@@ -204,7 +204,7 @@ class MeetingAssistantShareServiceTest {
 		when(objectStorage.presignGet("meetings/" + meetingId + "/transcript.json"))
 				.thenReturn("https://s3.example/transcript");
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcript()).isNull();
 		assertThat(response.transcriptUrl()).isEqualTo("https://s3.example/transcript");
@@ -236,7 +236,7 @@ class MeetingAssistantShareServiceTest {
 		when(shareRepository.findByMeetingId(guestId)).thenReturn(Optional.empty());
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(published));
 
-		var response = service().find(guestId, guestOrgId, null);
+		var response = service().find(guestId, guestOrgId, viewerOn(guestOrgId));
 
 		assertThat(response.meetingId()).isEqualTo(guestId);
 		assertThat(response.transcript().get(0).path("text").asString()).isEqualTo("Merhaba");
@@ -297,7 +297,7 @@ class MeetingAssistantShareServiceTest {
 		when(shareRepository.findByMeetingId(guestId)).thenReturn(Optional.empty());
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(published));
 
-		var response = service().find(guestId, guestOrgId, null);
+		var response = service().find(guestId, guestOrgId, viewerOn(guestOrgId));
 
 		assertThat(response.meetingId()).isEqualTo(guestId);
 		assertThat(response.transcript().get(0).path("text").asString()).isEqualTo("Merhaba");
@@ -357,7 +357,7 @@ class MeetingAssistantShareServiceTest {
 		when(shareRepository.findByMeetingId(guestId)).thenReturn(Optional.empty());
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(published));
 
-		var response = service().find(guestId, guestOrgId, null);
+		var response = service().find(guestId, guestOrgId, viewerOn(guestOrgId));
 
 		assertThat(response.meetingId()).isEqualTo(guestId);
 		assertThat(response.transcript().get(0).path("text").asString()).isEqualTo("Merhaba");
@@ -389,7 +389,7 @@ class MeetingAssistantShareServiceTest {
 				.thenReturn(List.of(lastWeek, thisWeek));
 		when(shareRepository.findByMeetingId(otherId)).thenReturn(Optional.empty());
 
-		var response = service().find(otherId, otherOrgId, null);
+		var response = service().find(otherId, otherOrgId, viewerOn(otherOrgId));
 
 		assertThat(response.transcript()).isNull();
 		assertThat(response.report()).isNull();
@@ -454,7 +454,7 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(share));
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcript()).isNull();
 		assertThat(response.transcriptPublishedAt()).isNull();
@@ -519,7 +519,8 @@ class MeetingAssistantShareServiceTest {
 		verify(shareRepository).saveAndFlush(saved.capture());
 		assertThat(saved.getValue().getTranscriptPublishedAt()).isNotNull();
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(saved.getValue()));
-		assertThat(service().find(meetingId, organizationId, null).transcript().get(0).path("text").asString())
+		assertThat(service().find(meetingId, organizationId, viewerOn(organizationId)).transcript().get(0).path("text")
+				.asString())
 				.isEqualTo("Merhaba");
 	}
 
@@ -865,7 +866,7 @@ class MeetingAssistantShareServiceTest {
 	}
 
 	@Test
-	void onlyASignedInApprovedMentorCanPublish() {
+	void onlyAnApprovedMentorCanPublish() {
 		AppUser mentee = mentor();
 		mentee.setId(UUID.randomUUID());
 		mentee.setRole(UserRole.MENTEE);
@@ -876,10 +877,6 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireUser(waitingForApproval.getId())).thenReturn(waitingForApproval);
 		var transcript = jsonUtils.readTree(TRANSCRIPT_JSON);
 
-		assertThatThrownBy(() -> service().publish(meetingId,
-				new PublishMeetingAssistantShareRequest(null, MeetingAssistantShareKind.TRANSCRIPT, transcript, null)))
-				.isInstanceOf(InvalidRequestException.class)
-				.hasMessage("A signed-in user is required.");
 		assertThatThrownBy(() -> service().publish(meetingId,
 				new PublishMeetingAssistantShareRequest(mentee.getId(), MeetingAssistantShareKind.TRANSCRIPT,
 						transcript, null)))
@@ -1037,7 +1034,7 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(share));
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcript()).isNull();
 		assertThat(response.transcriptUrl()).isNull();
@@ -1079,7 +1076,7 @@ class MeetingAssistantShareServiceTest {
 		when(shareRepository.findByMeetingId(guestId)).thenReturn(Optional.empty());
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(unpublished));
 
-		var response = service().find(guestId, guestOrgId, null);
+		var response = service().find(guestId, guestOrgId, viewerOn(guestOrgId));
 
 		assertThat(response.meetingId()).isEqualTo(guestId);
 		assertThat(response.transcript()).isNull();
@@ -1117,7 +1114,7 @@ class MeetingAssistantShareServiceTest {
 				.thenThrow(new IllegalStateException("S3 is unreachable"));
 		when(objectStorage.presignGet("meetings/" + meetingId + "/report.json")).thenReturn(" ");
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcriptUrl()).isNull();
 		assertThat(response.transcript().get(0).path("text").asString()).isEqualTo("Merhaba");
@@ -1135,7 +1132,7 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(share));
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcript().get(0).path("speaker").asString()).isEqualTo("Ayşe");
 		assertThat(response.transcriptUrl()).isNull();
@@ -1152,7 +1149,7 @@ class MeetingAssistantShareServiceTest {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 		when(shareRepository.findByMeetingId(meetingId)).thenReturn(Optional.of(share));
 
-		var response = service().find(meetingId, organizationId, null);
+		var response = service().find(meetingId, organizationId, viewerOn(organizationId));
 
 		assertThat(response.transcript()).isNull();
 		assertThat(response.transcriptPublishedAt()).isEqualTo(published);
@@ -1184,5 +1181,17 @@ class MeetingAssistantShareServiceTest {
 		user.setRole(UserRole.MENTOR);
 		user.setStatus(UserAccountStatus.APPROVED);
 		return user;
+	}
+
+	/** A member of that startup's team, looking at its meeting's notebook. */
+	private UUID viewerOn(UUID teamOrganizationId) {
+		Organization team = new Organization();
+		team.setId(teamOrganizationId);
+		AppUser member = new AppUser();
+		member.setId(UUID.randomUUID());
+		member.setRole(UserRole.MENTEE);
+		member.setOrganization(team);
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		return member.getId();
 	}
 }

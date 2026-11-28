@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -120,16 +119,11 @@ public class AppUserService {
 		return UserProfileResponse.fromEntity(appUserRepository.save(user));
 	}
 
-	/**
-	 * The team list, with e-mails: same audience as the startup's profile. A null actor is a caller without an account
-	 * session.
-	 */
+	/** The team list, with e-mails: same audience as the startup's profile. */
 	@Transactional(readOnly = true)
-	public List<OrganizationMemberResponse> findByOrganization(@Nullable UUID actorId, UUID organizationId) {
+	public List<OrganizationMemberResponse> findByOrganization(UUID actorId, UUID organizationId) {
 		Organization organization = domainLookupService.requireOrganization(organizationId);
-		if (actorId != null) {
-			startupAccessService.requireTeamStaffOrMentor(actorId, organizationId);
-		}
+		startupAccessService.requireTeamStaffOrMentor(actorId, organizationId);
 		return appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId).stream()
 				.map(member -> OrganizationMemberResponse.fromEntity(member, organization))
 				.toList();

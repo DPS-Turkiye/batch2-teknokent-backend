@@ -3,6 +3,7 @@ package com.dps.teknokent.controller;
 import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -37,6 +38,8 @@ import com.dps.teknokent.service.MentorshipService;
 @WebMvcTest(MentorshipController.class)
 @Import(SecurityConfig.class)
 class MentorshipControllerTest {
+
+	private static final UUID ADMIN = UUID.fromString("00000000-0000-0000-0000-000000000999");
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -85,7 +88,7 @@ class MentorshipControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 		UUID mentorshipId = UUID.fromString("00000000-0000-0000-0000-000000000301");
 
-		when(mentorshipService.findAll(any())).thenReturn(List.of(new MentorshipResponse(
+		when(mentorshipService.findAll(ADMIN)).thenReturn(List.of(new MentorshipResponse(
 				mentorshipId,
 				mentorId,
 				"Dr. Elif Yılmaz",
@@ -99,7 +102,7 @@ class MentorshipControllerTest {
 				List.of(),
 				0, null, null)));
 
-		mockMvc.perform(get("/api/mentorships").with(user("test-user")))
+		mockMvc.perform(get("/api/mentorships").with(signedInAs(ADMIN, UserRole.ADMIN)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(mentorshipId.toString()))
 				.andExpect(jsonPath("$[0].mentorId").value(mentorId.toString()))
@@ -151,9 +154,9 @@ class MentorshipControllerTest {
 
 	@Test
 	void returnsEmptyListWhenNoMentorshipExists() throws Exception {
-		when(mentorshipService.findAll(any())).thenReturn(List.of());
+		when(mentorshipService.findAll(ADMIN)).thenReturn(List.of());
 
-		mockMvc.perform(get("/api/mentorships").with(user("test-user")))
+		mockMvc.perform(get("/api/mentorships").with(signedInAs(ADMIN, UserRole.ADMIN)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$").isArray())
 				.andExpect(jsonPath("$").isEmpty());
@@ -190,5 +193,16 @@ class MentorshipControllerTest {
 						}
 						"""))
 				.andExpect(status().isBadRequest());
+	}
+
+	// Signed in to Spring, but not as an account (no session cookie or Firebase account): nobody to check.
+	@Test
+	void refusesACallerWithoutAnAccountSession() throws Exception {
+		mockMvc.perform(get("/api/mentorships").with(user("test-user"))).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/mentorships").param("activeOnly", "true").with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/mentorships/{id}", UUID.randomUUID()).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(mentorshipService);
 	}
 }

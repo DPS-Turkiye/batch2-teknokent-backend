@@ -92,33 +92,29 @@ public class MentorshipRequestService {
 	private final StartupAccessService startupAccessService;
 
 	/**
-	 * The caller names one of their own scopes. A missing scope is refused rather than read as "everyone": a blank
-	 * organization from a session without a startup arrives here as null.
+	 * The caller names one of their own scopes; none named is their own team's, never "everyone".
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorshipRequestResponse> findAll(@Nullable UUID actorId, @Nullable UUID requesterId,
+	public List<MentorshipRequestResponse> findAll(UUID actorId, @Nullable UUID requesterId,
 			@Nullable UUID mentorId, @Nullable UUID requestedOrganizationId) {
 		UUID organizationId = requestedOrganizationId;
-		if (actorId != null) {
-			AppUser actor = domainLookupService.requireUser(actorId);
-			if (requesterId == null && mentorId == null && organizationId == null) {
-				// No scope named: the caller's own team's, and none for a caller without a team.
-				if (actor.getOrganization() == null) {
-					return List.of();
-				}
-				organizationId = actor.getOrganization().getId();
+		AppUser actor = domainLookupService.requireUser(actorId);
+		if (requesterId == null && mentorId == null && organizationId == null) {
+			// No scope named: the caller's own team's, and none for a caller without a team.
+			if (actor.getOrganization() == null) {
+				return List.of();
 			}
-			requireMayList(actor, requesterId, mentorId, organizationId);
+			organizationId = actor.getOrganization().getId();
 		}
+		requireMayList(actor, requesterId, mentorId, organizationId);
 		List<MentorshipRequest> requests;
 		if (mentorId != null) {
 			requests = mentorshipRequestRepository.findByMentorIdOrderByCreatedAtDesc(mentorId);
 		} else if (organizationId != null) {
 			requests = mentorshipRequestRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId);
-		} else if (requesterId != null) {
-			requests = mentorshipRequestRepository.findByRequesterIdOrderByCreatedAtDesc(requesterId);
 		} else {
-			throw new InvalidRequestException("mentorId, organizationId or requesterId is required");
+			requests = mentorshipRequestRepository.findByRequesterIdOrderByCreatedAtDesc(
+					Objects.requireNonNull(requesterId));
 		}
 		return toResponses(requests);
 	}
@@ -145,22 +141,20 @@ public class MentorshipRequestService {
 	/** One tab of the caller's requests, under the scope rules of {@link #findAll}. */
 	@Transactional(readOnly = true)
 	public PageResponse<MentorshipRequestResponse> findWorkspacePage(
-			@Nullable UUID actorId,
+			UUID actorId,
 			UUID mentorId,
 			UUID requestedOrganizationId,
 			MentorshipWorkspaceTab tab,
 			Pageable pageable) {
 		UUID organizationId = requestedOrganizationId;
-		if (actorId != null) {
-			AppUser actor = domainLookupService.requireUser(actorId);
-			if (mentorId == null && organizationId == null) {
-				if (actor.getOrganization() == null) {
-					return PageResponse.of(List.of(), Math.max(pageable.getPageNumber(), 0), pageable.getPageSize(), 0);
-				}
-				organizationId = actor.getOrganization().getId();
+		AppUser actor = domainLookupService.requireUser(actorId);
+		if (mentorId == null && organizationId == null) {
+			if (actor.getOrganization() == null) {
+				return PageResponse.of(List.of(), Math.max(pageable.getPageNumber(), 0), pageable.getPageSize(), 0);
 			}
-			requireMayList(actor, null, mentorId, organizationId);
+			organizationId = actor.getOrganization().getId();
 		}
+		requireMayList(actor, null, mentorId, organizationId);
 		Pageable safePageable = PageRequest.of(
 				Math.max(pageable.getPageNumber(), 0),
 				Math.max(pageable.getPageSize(), 1),
@@ -175,20 +169,11 @@ public class MentorshipRequestService {
 				toResponses(page.getContent()), page.getNumber(), page.getSize(), page.getTotalElements());
 	}
 
-	@Transactional(readOnly = true)
-	public MentorshipRequestResponse findById(UUID id) {
-		return mentorshipRequestRepository.findById(id)
-				.map(this::toResponse)
-				.orElseThrow(() -> new ResourceNotFoundException("Mentorship request not found: " + id));
-	}
-
 	/**
 	 * One request, for its mentor, its startup's team and staff; anyone else is told it does not exist.
-	 *
-	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
-	public MentorshipRequestResponse findById(UUID id, @Nullable UUID actorId) {
+	public MentorshipRequestResponse findById(UUID id, UUID actorId) {
 		return toResponse(requireReadable(id, actorId));
 	}
 
@@ -454,11 +439,9 @@ public class MentorshipRequestService {
 
 	/**
 	 * Under the same rule as {@link #findById(UUID, UUID)}.
-	 *
-	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorAvailabilitySlotResponse> findAvailability(UUID id, @Nullable UUID actorId) {
+	public List<MentorAvailabilitySlotResponse> findAvailability(UUID id, UUID actorId) {
 		MentorshipRequest request = requireReadable(id, actorId);
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("Availability is available after the request is accepted");
@@ -512,11 +495,9 @@ public class MentorshipRequestService {
 
 	/**
 	 * Under the same rule as {@link #findById(UUID, UUID)}.
-	 *
-	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorProfileResponse> findAlternatives(UUID id, @Nullable UUID actorId) {
+	public List<MentorProfileResponse> findAlternatives(UUID id, UUID actorId) {
 		MentorshipRequest request = requireReadable(id, actorId);
 		UUID current = request.getMentor().getId();
 		if (request.getProgram() == null) {
@@ -581,9 +562,9 @@ public class MentorshipRequestService {
 		return RecommendationEvidenceSnapshot.fromEvidence(canonical);
 	}
 
-	private MentorshipRequest requireReadable(UUID id, @Nullable UUID actorId) {
+	private MentorshipRequest requireReadable(UUID id, UUID actorId) {
 		MentorshipRequest request = requireRequest(id);
-		if (actorId != null && !isReadableBy(request, domainLookupService.requireUser(actorId))) {
+		if (!isReadableBy(request, domainLookupService.requireUser(actorId))) {
 			throw new ResourceNotFoundException("Mentorship request not found: " + id);
 		}
 		return request;

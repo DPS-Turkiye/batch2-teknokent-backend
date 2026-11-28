@@ -59,13 +59,13 @@ public class OrganizationController {
 	/** Mentors and staff. */
 	@GetMapping
 	public List<OrganizationResponse> findAll(@RequestParam(required = false) UUID actorId) {
-		return organizationService.findAll(CurrentActor.resolveOptional(actorId));
+		return organizationService.findAll(CurrentActor.resolve(actorId));
 	}
 
 	/** The startup's team, its staff and the mentors working with it. */
 	@GetMapping("/{id}")
 	public OrganizationResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return organizationService.findById(CurrentActor.resolveOptional(actorId), id);
+		return organizationService.findById(CurrentActor.resolve(actorId), id);
 	}
 
 	@PutMapping("/{id}")
@@ -118,7 +118,7 @@ public class OrganizationController {
 	public List<OrganizationMemberResponse> members(
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId) {
-		return appUserService.findByOrganization(CurrentActor.resolveOptional(actorId), id);
+		return appUserService.findByOrganization(CurrentActor.resolve(actorId), id);
 	}
 
 	@PostMapping("/{id}/members")

@@ -50,40 +50,32 @@ public class ActionItemService {
 	}
 
 	/**
-	 * A startup's items, for its team and staff (admins, its program's coordinators).
-	 *
-	 * @param actorId who reads; null only for a caller without an account session
+	 * A startup's items, for its team and staff (admins, its program's coordinators); none named is the caller's own.
 	 */
 	@Transactional(readOnly = true)
-	public List<ActionItemResponse> findByOrganization(@Nullable UUID organizationId, @Nullable UUID actorId) {
-		UUID scope = organizationId == null && actorId != null ? ownOrganizationId(actorId) : organizationId;
+	public List<ActionItemResponse> findByOrganization(@Nullable UUID organizationId, UUID actorId) {
+		UUID scope = organizationId == null ? ownOrganizationId(actorId) : organizationId;
 		if (scope == null) {
-			if (actorId != null) {
-				return List.of();
-			}
-			throw new InvalidRequestException(
-					"Provide organizationId, or mentorshipRequestIds with the caller's organizationId or mentorId");
+			return List.of();
 		}
-		if (actorId != null) {
-			startupAccessService.requireTeamOrStaff(actorId, scope);
-		}
+		startupAccessService.requireTeamOrStaff(actorId, scope);
 		return actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(scope).stream()
 				.map(ActionItemResponse::fromEntity)
 				.toList();
 	}
 
 	/**
-	 * The app calls this with its service login, so it names the caller: a startup member's organization or a
-	 * mentor. Requests that aren't the caller's are left out rather than refused, so a screen listing several
-	 * still loads.
+	 * The items of several requests, under one scope the caller may read: a startup's (its team and staff) or a
+	 * mentor's (that mentor or an admin). Requests outside the scope are left out rather than refused, so a screen
+	 * listing several still loads.
 	 */
 	@Transactional(readOnly = true)
 	public List<ActionItemResponse> findByRequests(List<UUID> mentorshipRequestIds,
 			@Nullable UUID requestedOrganizationId,
-			@Nullable UUID mentorId, @Nullable UUID actorId) {
+			@Nullable UUID mentorId, UUID actorId) {
 		UUID organizationId = requestedOrganizationId;
 		UUID mentor = mentorId;
-		if (organizationId == null && mentor == null && actorId != null) {
+		if (organizationId == null && mentor == null) {
 			// No scope named: the caller's own requests on their default side.
 			if (MentoringSide.mentorByDefault(domainLookupService.requireUser(actorId))) {
 				mentor = actorId;
@@ -97,12 +89,10 @@ public class ActionItemService {
 		if ((organizationId == null) == (mentor == null)) {
 			throw new InvalidRequestException("Provide exactly one of organizationId or mentorId");
 		}
-		if (actorId != null) {
-			if (organizationId != null) {
-				startupAccessService.requireTeamOrStaff(actorId, organizationId);
-			} else if (!actorId.equals(mentor) && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
-				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
-			}
+		if (organizationId != null) {
+			startupAccessService.requireTeamOrStaff(actorId, organizationId);
+		} else if (!actorId.equals(mentor) && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
 		}
 		if (mentorshipRequestIds.size() > MAX_REQUESTS_PER_LOOKUP) {
 			throw new InvalidRequestException("Too many requests in one lookup.");
@@ -121,7 +111,7 @@ public class ActionItemService {
 				.toList();
 	}
 
-	/** The caller's own startup, which a signed-in caller's list means when it names no scope; null without one. */
+	/** The caller's own startup, which a list means when it names no scope; null without one. */
 	private @Nullable UUID ownOrganizationId(UUID actorId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
 		return actor.getOrganization() == null ? null : actor.getOrganization().getId();
@@ -143,16 +133,15 @@ public class ActionItemService {
 		if (!mentor && !startupAccessService.isTeamOrStaff(actor, organizationId)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
 		}
-		return create(request);
+		return store(request);
 	}
 
 	private static boolean isMentorOf(Meeting meeting, UUID userId) {
 		return meeting.getMentor() != null && meeting.getMentor().getId().equals(userId);
 	}
 
-	/** An item whose scope the caller has already settled and checked. */
-	@Transactional
-	public ActionItemResponse create(CreateActionItemRequest request) {
+	// The scope is settled and the caller checked by create(actorId, request).
+	private ActionItemResponse store(CreateActionItemRequest request) {
 		Organization organization = domainLookupService.requireOrganization(
 				resolveOrganizationId(request.organizationId(), request.mentorshipRequestId()));
 		Meeting meeting = request.meetingId() == null ? null : domainLookupService.requireMeeting(request.meetingId());
@@ -171,23 +160,17 @@ public class ActionItemService {
 
 	/**
 	 * The startup's team (or an admin) works its items off.
-	 *
-	 * @param actorId who changes it; null only for a caller without an account session
 	 */
 	@Transactional
 	public ActionItemResponse update(UUID id, UUID organizationId, UUID mentorshipRequestId,
-			@Nullable UUID actorId, UpdateActionItemRequest request) {
-		// A signed-in caller naming no scope means their own startup's item.
-		UUID own = organizationId == null && mentorshipRequestId == null && actorId != null
-				? ownOrganizationId(actorId)
-				: null;
+			UUID actorId, UpdateActionItemRequest request) {
+		// Naming no scope means the caller's own startup's item.
+		UUID own = organizationId == null && mentorshipRequestId == null ? ownOrganizationId(actorId) : null;
 		UUID scope = own != null ? own : resolveOrganizationId(organizationId, mentorshipRequestId);
-		if (actorId != null) {
-			AppUser actor = domainLookupService.requireUser(actorId);
-			boolean teamMember = actor.getOrganization() != null && actor.getOrganization().getId().equals(scope);
-			if (!teamMember && !actor.has(UserRole.ADMIN)) {
-				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.actionItemTeamOnly"));
-			}
+		AppUser actor = domainLookupService.requireUser(actorId);
+		boolean teamMember = actor.getOrganization() != null && actor.getOrganization().getId().equals(scope);
+		if (!teamMember && !actor.has(UserRole.ADMIN)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.actionItemTeamOnly"));
 		}
 		ActionItem actionItem = actionItemRepository
 				.findByIdAndOrganizationId(id, scope)

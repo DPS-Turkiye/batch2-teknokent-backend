@@ -72,36 +72,29 @@ public class DocumentRequestService {
 	private final StartupAccessService startupAccessService;
 
 	/**
-	 * The checklist of one request, meeting or mentorship, for its mentor, the startup's team and its staff. A null
-	 * actor is a caller without an account session.
+	 * The checklist of one request, meeting or mentorship, for its mentor, the startup's team and its staff.
 	 */
 	@Transactional(readOnly = true)
 	public List<DocumentRequestItemResponse> list(
-			@Nullable UUID actorId,
+			UUID actorId,
 			@Nullable UUID mentorshipRequestId,
 			@Nullable UUID meetingId,
 			@Nullable UUID mentorshipId) {
 		assertExactlyOneTarget(mentorshipRequestId, meetingId, mentorshipId);
 		List<DocumentRequestItem> items;
 		if (mentorshipRequestId != null) {
-			if (actorId != null) {
-				MentorshipRequest request = domainLookupService.requireMentorshipRequest(mentorshipRequestId);
-				requireCanSee(actorId, request.getMentor(), request.getOrganization());
-			}
+			MentorshipRequest request = domainLookupService.requireMentorshipRequest(mentorshipRequestId);
+			requireCanSee(actorId, request.getMentor(), request.getOrganization());
 			items = itemRepository.findByMentorshipRequestIdOrderBySortOrderAscCreatedAtAsc(mentorshipRequestId);
 		} else if (meetingId != null) {
-			if (actorId != null) {
-				Meeting meeting = domainLookupService.requireMeeting(meetingId);
-				requireCanSee(actorId, meeting.getMentor(), meeting.getOrganization());
-			}
+			Meeting meeting = domainLookupService.requireMeeting(meetingId);
+			requireCanSee(actorId, meeting.getMentor(), meeting.getOrganization());
 			items = itemRepository.findByMeetingIdOrderBySortOrderAscCreatedAtAsc(meetingId);
 		} else {
 			UUID id = Objects.requireNonNull(mentorshipId);
-			if (actorId != null) {
-				Mentorship mentorship = mentorshipRepository.findById(id)
-						.orElseThrow(() -> new ResourceNotFoundException("Mentorship not found: " + id));
-				requireCanSee(actorId, mentorship.getMentor(), mentorship.getOrganization());
-			}
+			Mentorship mentorship = mentorshipRepository.findById(id)
+					.orElseThrow(() -> new ResourceNotFoundException("Mentorship not found: " + id));
+			requireCanSee(actorId, mentorship.getMentor(), mentorship.getOrganization());
 			items = itemRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(id);
 		}
 		return toResponses(items);

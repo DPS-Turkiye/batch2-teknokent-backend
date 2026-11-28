@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -51,6 +53,7 @@ import com.dps.teknokent.dto.responses.ProfileAnalysisResponse;
 import com.dps.teknokent.exception.AiFeatureDisabledException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.security.AppUserPrincipal;
+import com.dps.teknokent.security.FirebaseIdentity;
 import com.dps.teknokent.service.ProfileAnalysisService;
 
 import tools.jackson.databind.ObjectMapper;
@@ -153,7 +156,6 @@ class ProfileAnalysisControllerTest {
 		verify(profileAnalysisService).findLatestForCaller(signedIn, null);
 		verify(profileAnalysisService).findLatestConfirmedStartupFor(signedIn, otherStartup);
 		verify(profileAnalysisService).createManualForCaller(eq(signedIn), eq(null), any());
-		verify(profileAnalysisService, never()).findLatest(any(), any());
 		verify(profileAnalysisService, never()).createManual(any(), any(), any());
 	}
 
@@ -313,17 +315,31 @@ class ProfileAnalysisControllerTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	// A Firebase login that has no account yet has no stored CV: refused before anything is read.
+	@Test
+	void refusesToParseAStoredCvForALoginWithoutAnAccount() throws Exception {
+		mockMvc.perform(post("/api/profile-analyses/preview/documents/{id}", UUID.randomUUID())
+				.param("consentAccepted", "true")
+				.param("consentTextVersion", "cv-parsing-2026-11-13")
+				.with(authentication(new UsernamePasswordAuthenticationToken(
+						new FirebaseIdentity("uid-1", "yeni@dongu.co", true), null,
+						List.of(new SimpleGrantedAuthority("ROLE_REGISTERING"))))))
+				.andExpect(status().isForbidden());
+		verifyNoInteractions(profileAnalysisService);
+	}
+
 	@Test
 	void parsesAStoredCvForTheCaller() throws Exception {
 		UUID documentId = UUID.fromString("00000000-0000-0000-0000-000000000301");
+		UUID caller = UUID.fromString("00000000-0000-0000-0000-000000000302");
 		when(profileAnalysisService.parseStoredCvPreview(
-				any(), eq(documentId), eq(ProfileType.INDIVIDUAL_MENTEE), eq(CONSENT), eq("auto")))
+				eq(caller), eq(documentId), eq(ProfileType.INDIVIDUAL_MENTEE), eq(CONSENT), eq("auto")))
 				.thenReturn(java.util.Map.of("current_role", "Ürün Yöneticisi"));
 
 		mockMvc.perform(post("/api/profile-analyses/preview/documents/{id}", documentId)
 				.param("consentAccepted", "true")
 				.param("consentTextVersion", "cv-parsing-2026-11-13")
-				.with(user("test-user")))
+				.with(signedInAs(caller)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.current_role").value("Ürün Yöneticisi"));
 	}
@@ -449,7 +465,7 @@ class ProfileAnalysisControllerTest {
 				.param("profileType", "mentor")
 				.param("consentAccepted", "true")
 				.param("consentTextVersion", "cv-parsing-2026-11-13")
-				.with(user("test-user")))
+				.with(signedInAs(UUID.randomUUID())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.current_company").value("Looply"));
 	}

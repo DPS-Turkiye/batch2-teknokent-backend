@@ -61,7 +61,7 @@ public class MentorshipRequestController {
 			@RequestParam(required = false) UUID mentorId,
 			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
-		return mentorshipRequestService.findAll(CurrentActor.resolveOptional(actorId), requesterId, mentorId,
+		return mentorshipRequestService.findAll(CurrentActor.resolve(actorId), requesterId, mentorId,
 				organizationId);
 	}
 
@@ -73,7 +73,7 @@ public class MentorshipRequestController {
 			@RequestParam(required = false) UUID actorId,
 			@PageableDefault(size = 7) Pageable pageable) {
 		return mentorshipRequestService.findWorkspacePage(
-				CurrentActor.resolveOptional(actorId),
+				CurrentActor.resolve(actorId),
 				mentorId,
 				organizationId,
 				MentorshipWorkspaceTab.fromParam(tab),
@@ -82,7 +82,7 @@ public class MentorshipRequestController {
 
 	@GetMapping("/{id}")
 	public MentorshipRequestResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return mentorshipRequestService.findById(id, CurrentActor.resolveOptional(actorId));
+		return mentorshipRequestService.findById(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping
@@ -152,7 +152,7 @@ public class MentorshipRequestController {
 	public List<MentorAvailabilitySlotResponse> findAvailability(
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId) {
-		return mentorshipRequestService.findAvailability(id, CurrentActor.resolveOptional(actorId));
+		return mentorshipRequestService.findAvailability(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping("/{id}/meeting")
@@ -168,12 +168,12 @@ public class MentorshipRequestController {
 	public List<MentorProfileResponse> findAlternatives(
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId) {
-		return mentorshipRequestService.findAlternatives(id, CurrentActor.resolveOptional(actorId));
+		return mentorshipRequestService.findAlternatives(id, CurrentActor.resolve(actorId));
 	}
 
 	@GetMapping("/{id}/meetings")
 	public List<MeetingResponse> findMeetings(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
-		return meetingService.findTimelineForRequest(id, CurrentActor.resolveOptional(actorId));
+		return meetingService.findTimelineForRequest(id, CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping("/{id}/meetings")

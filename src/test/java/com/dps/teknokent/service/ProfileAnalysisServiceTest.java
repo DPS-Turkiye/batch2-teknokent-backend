@@ -109,8 +109,8 @@ class ProfileAnalysisServiceTest {
 	void aSwitchedOffParseStoresNothingAndNeverReachesTheParser() {
 		switchOffProfileParsing();
 
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				UUID.randomUUID(), null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(UUID.randomUUID()), null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
 				.isInstanceOf(AiFeatureDisabledException.class);
 		verifyNoInteractions(documentService, nativeProfileParserService, profileAnalysisRepository);
 	}
@@ -212,8 +212,8 @@ class ProfileAnalysisServiceTest {
 	// A saved analysis feeds startup matching, which only understands mentee profiles.
 	@Test
 	void parseStillRefusesAMentorProfile() {
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				null, null, ProfileType.MENTOR, CONSENT, "auto", cvPdf()))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(UUID.randomUUID()), null, ProfileType.MENTOR, CONSENT, "auto", cvPdf()))
 				.isInstanceOf(InvalidRequestException.class);
 		verifyNoInteractions(nativeProfileParserService, documentService);
 	}
@@ -280,7 +280,7 @@ class ProfileAnalysisServiceTest {
 						organizationId, ProfileType.MENTEE, ProfileAnalysisStatus.CONFIRMED))
 				.thenReturn(Optional.of(analysis));
 
-		var response = profileAnalysisService.findLatestConfirmedStartup(organizationId);
+		var response = profileAnalysisService.findLatestConfirmedStartupFor(callerIn(organizationId), null);
 
 		assertThat(response.profile()).contains("Acme");
 		assertThat(response.status()).isEqualTo(ProfileAnalysisStatus.CONFIRMED);
@@ -291,8 +291,8 @@ class ProfileAnalysisServiceTest {
 
 	@Test
 	void parseRequiresExplicitConsent() {
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				UUID.randomUUID(), null, ProfileType.MENTEE, REFUSED, "auto", null))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(UUID.randomUUID()), null, ProfileType.MENTEE, REFUSED, "auto", null))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("consent");
 	}
@@ -311,7 +311,8 @@ class ProfileAnalysisServiceTest {
 
 		MockMultipartFile file = new MockMultipartFile(
 				"file", "pitch.pdf", "application/pdf", "%PDF-1.4\n1 0 obj\n(Acme)\nendobj\n%%EOF".getBytes(UTF_8));
-		profileAnalysisService.parse(organizationId, null, ProfileType.MENTEE, CONSENT, "auto", file);
+		profileAnalysisService.parseForCaller(callerIn(organizationId), null, ProfileType.MENTEE, CONSENT, "auto",
+				file);
 
 		verify(documentService).store(
 				eq(null),
@@ -402,7 +403,7 @@ class ProfileAnalysisServiceTest {
 		when(profileAnalysisRepository.findFirstByOrganizationIdAndAppUserIdIsNullOrderByCreatedAtDesc(organizationId))
 				.thenReturn(Optional.of(orgOwnAnalysis));
 
-		profileAnalysisService.findLatest(organizationId, null);
+		profileAnalysisService.findLatestForCaller(callerIn(organizationId), null);
 
 		verify(profileAnalysisRepository)
 				.findFirstByOrganizationIdAndAppUserIdIsNullOrderByCreatedAtDesc(organizationId);
@@ -431,7 +432,7 @@ class ProfileAnalysisServiceTest {
 		when(profileAnalysisRepository.findFirstByAppUserIdOrderByCreatedAtDesc(appUserId))
 				.thenReturn(Optional.of(analysis));
 
-		var response = profileAnalysisService.findLatest(organizationId, appUserId);
+		var response = profileAnalysisService.findLatestForCaller(callerIn(organizationId), appUserId);
 
 		assertThat(response.appUserId()).isEqualTo(appUserId);
 		verify(profileAnalysisRepository, org.mockito.Mockito.never())
@@ -450,7 +451,7 @@ class ProfileAnalysisServiceTest {
 		outsider.setOrganization(otherOrganization);
 		when(appUserRepository.findById(appUserId)).thenReturn(Optional.of(outsider));
 
-		assertThatThrownBy(() -> profileAnalysisService.findLatest(organizationId, appUserId))
+		assertThatThrownBy(() -> profileAnalysisService.findLatestForCaller(callerIn(organizationId), appUserId))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("not a member");
 		verify(profileAnalysisRepository, org.mockito.Mockito.never())
@@ -538,7 +539,8 @@ class ProfileAnalysisServiceTest {
 		when(profileAnalysisRepository.save(any(ProfileAnalysis.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		profileAnalysisService.parse(organizationId, null, ProfileType.MENTEE, CONSENT, "auto", cvPdf());
+		profileAnalysisService.parseForCaller(callerIn(organizationId), null, ProfileType.MENTEE, CONSENT, "auto",
+				cvPdf());
 
 		var order = inOrder(consents, nativeProfileParserService);
 		order.verify(consents).record(CONSENT, ProcessingConsentSource.PROFILE_ANALYSIS, null);
@@ -577,14 +579,19 @@ class ProfileAnalysisServiceTest {
 		stranger.setId(outsider);
 		when(appUserRepository.findById(outsider)).thenReturn(Optional.of(stranger));
 
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				organizationId, outsider, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(organizationId), outsider, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("not a member");
 		verifyNoInteractions(consents, nativeProfileParserService, documentService);
 	}
 
-	private static final UUID SEEDED_ORGANIZATION_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
+	/** A signed-in caller on that startup's team: the service files and reads under the caller's own startup. */
+	private UUID callerIn(UUID organizationId) {
+		UUID caller = UUID.randomUUID();
+		memberOf(caller, organizationId);
+		return caller;
+	}
 
 	private void memberOf(UUID userId, UUID organizationId) {
 		AppUser user = new AppUser();
@@ -691,8 +698,8 @@ class ProfileAnalysisServiceTest {
 		UUID organizationId = UUID.randomUUID();
 		when(organizationRepository.existsById(organizationId)).thenReturn(false);
 
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				organizationId, null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(organizationId), null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessage("Organization not found.");
 		verifyNoInteractions(consents, documentService, nativeProfileParserService, profileAnalysisRepository);
@@ -716,8 +723,8 @@ class ProfileAnalysisServiceTest {
 		when(profileAnalysisRepository.save(any(ProfileAnalysis.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		ProfileAnalysisResponse response = profileAnalysisService.parse(
-				organizationId, member, ProfileType.MENTEE, CONSENT, "auto", cvPdf());
+		ProfileAnalysisResponse response = profileAnalysisService.parseForCaller(
+				callerIn(organizationId), member, ProfileType.MENTEE, CONSENT, "auto", cvPdf());
 
 		ProfileAnalysis saved = savedAnalysis();
 		assertThat(saved.getOrganizationId()).isEqualTo(organizationId);
@@ -746,7 +753,8 @@ class ProfileAnalysisServiceTest {
 		when(profileAnalysisRepository.save(any(ProfileAnalysis.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		profileAnalysisService.parse(organizationId, null, ProfileType.MENTEE, CONSENT, "auto", cvPdf());
+		profileAnalysisService.parseForCaller(callerIn(organizationId), null, ProfileType.MENTEE, CONSENT, "auto",
+				cvPdf());
 
 		ProfileAnalysis saved = savedAnalysis();
 		assertThat(saved.getRedactionSummary()).isEqualTo("{}");
@@ -760,8 +768,8 @@ class ProfileAnalysisServiceTest {
 		JsonNode empty = objectMapper.readTree("{}");
 		stubStartupParser(objectMapper.readTree("[\"Acme\"]"), empty, empty);
 
-		assertThatThrownBy(() -> profileAnalysisService.parse(
-				organizationId, null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
+		assertThatThrownBy(() -> profileAnalysisService.parseForCaller(
+				callerIn(organizationId), null, ProfileType.MENTEE, CONSENT, "auto", cvPdf()))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("usable profile");
 		verifyNoInteractions(technologyInferenceService, profileAnalysisRepository);
@@ -941,38 +949,13 @@ class ProfileAnalysisServiceTest {
 	}
 
 	@Test
-	void withoutAnOrganizationTheSeededOneIsUsed() throws Exception {
-		when(organizationRepository.existsById(SEEDED_ORGANIZATION_ID)).thenReturn(true);
-		when(profileAnalysisRepository.save(any(ProfileAnalysis.class)))
-				.thenAnswer(invocation -> invocation.getArgument(0));
-		when(profileAnalysisRepository
-				.findFirstByOrganizationIdAndAppUserIdIsNullAndProfileTypeAndStatusOrderByCreatedAtDesc(
-						SEEDED_ORGANIZATION_ID, ProfileType.MENTEE, ProfileAnalysisStatus.CONFIRMED))
-				.thenReturn(Optional.empty());
-		when(profileAnalysisRepository.findFirstByOrganizationIdAndAppUserIdIsNullOrderByCreatedAtDesc(
-				SEEDED_ORGANIZATION_ID)).thenReturn(Optional.empty());
-
-		ProfileAnalysisResponse created = profileAnalysisService.createManual(null, null,
-				new CreateManualProfileRequest(ProfileType.MENTEE,
-						objectMapper.readTree("{\"startup_summary\":\"B2B SaaS\"}")));
-
-		assertThat(created.organizationId()).isEqualTo(SEEDED_ORGANIZATION_ID);
-		assertThatThrownBy(() -> profileAnalysisService.findLatestConfirmedStartup(null))
-				.isInstanceOf(ResourceNotFoundException.class)
-				.hasMessage("No confirmed startup profile was found.");
-		assertThatThrownBy(() -> profileAnalysisService.findLatest(null, null))
-				.isInstanceOf(ResourceNotFoundException.class)
-				.hasMessage("No parsed startup profile was found.");
-	}
-
-	@Test
 	void findLatestSaysSoWhenTheMemberHasNoParsedProfile() {
 		UUID organizationId = UUID.randomUUID();
 		UUID member = UUID.randomUUID();
 		memberOf(member, organizationId);
 		when(profileAnalysisRepository.findFirstByAppUserIdOrderByCreatedAtDesc(member)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> profileAnalysisService.findLatest(organizationId, member))
+		assertThatThrownBy(() -> profileAnalysisService.findLatestForCaller(callerIn(organizationId), member))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessage("No parsed profile was found.");
 	}
@@ -982,7 +965,7 @@ class ProfileAnalysisServiceTest {
 		UUID ghost = UUID.randomUUID();
 		when(appUserRepository.findById(ghost)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> profileAnalysisService.findLatest(UUID.randomUUID(), ghost))
+		assertThatThrownBy(() -> profileAnalysisService.findLatestForCaller(callerIn(UUID.randomUUID()), ghost))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining(ghost.toString());
 		verifyNoInteractions(profileAnalysisRepository);
