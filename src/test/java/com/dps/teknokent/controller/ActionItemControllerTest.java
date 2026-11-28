@@ -55,7 +55,7 @@ class ActionItemControllerTest {
 		UUID ownerId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-		when(actionItemService.findByOrganization(organizationId)).thenReturn(List.of(new ActionItemResponse(
+		when(actionItemService.findByOrganization(organizationId, null)).thenReturn(List.of(new ActionItemResponse(
 				actionItemId,
 				organizationId,
 				"Teknokent",
@@ -87,19 +87,20 @@ class ActionItemControllerTest {
 		UUID mentorshipRequestId = UUID.fromString("00000000-0000-0000-0000-000000000401");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000501");
 
-		when(actionItemService.findByRequests(List.of(mentorshipRequestId), null, mentorId)).thenReturn(List.of());
+		when(actionItemService.findByRequests(List.of(mentorshipRequestId), null, mentorId, null))
+				.thenReturn(List.of());
 
 		mockMvc.perform(get("/api/actions")
 				.param("mentorshipRequestId", mentorshipRequestId.toString())
 				.param("mentorId", mentorId.toString())
 				.with(user("test-user")))
 				.andExpect(status().isOk());
-		verify(actionItemService).findByRequests(List.of(mentorshipRequestId), null, mentorId);
+		verify(actionItemService).findByRequests(List.of(mentorshipRequestId), null, mentorId, null);
 	}
 
 	@Test
 	void rejectsListWithoutAScope() throws Exception {
-		when(actionItemService.findByOrganization(null))
+		when(actionItemService.findByOrganization(null, null))
 				.thenThrow(new InvalidRequestException("Provide exactly one of organizationId or mentorshipRequestId"));
 
 		mockMvc.perform(get("/api/actions").with(user("test-user")))
@@ -113,26 +114,28 @@ class ActionItemControllerTest {
 		UUID ownerId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-		when(actionItemService.create(any(CreateActionItemRequest.class))).thenReturn(new ActionItemResponse(
-				actionItemId,
-				organizationId,
-				"Teknokent",
-				meetingId,
-				ownerId,
-				"Ahmet Yılmaz",
-				"Prepare onboarding checklist",
-				"Review onboarding docs and assign owners",
-				ActionItemStatus.IN_PROGRESS,
-				LocalDate.of(2026, 9, 15),
-				null,
-				Instant.parse("2026-08-20T10:30:00Z"),
-				Instant.parse("2026-08-20T10:30:00Z"),
-				null,
-				null,
-				null));
+		when(actionItemService.create(eq(ownerId), any(CreateActionItemRequest.class)))
+				.thenReturn(new ActionItemResponse(
+						actionItemId,
+						organizationId,
+						"Teknokent",
+						meetingId,
+						ownerId,
+						"Ahmet Yılmaz",
+						"Prepare onboarding checklist",
+						"Review onboarding docs and assign owners",
+						ActionItemStatus.IN_PROGRESS,
+						LocalDate.of(2026, 9, 15),
+						null,
+						Instant.parse("2026-08-20T10:30:00Z"),
+						Instant.parse("2026-08-20T10:30:00Z"),
+						null,
+						null,
+						null));
 
 		mockMvc.perform(post("/api/actions")
 				.with(user("test-user"))
+				.param("actorId", ownerId.toString())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -173,7 +176,7 @@ class ActionItemControllerTest {
 		UUID ownerId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
 		when(actionItemService
-				.update(eq(actionItemId), eq(organizationId), eq(null), any(UpdateActionItemRequest.class)))
+				.update(eq(actionItemId), eq(organizationId), eq(null), eq(null), any(UpdateActionItemRequest.class)))
 				.thenReturn(new ActionItemResponse(
 						actionItemId,
 						organizationId,
@@ -216,7 +219,7 @@ class ActionItemControllerTest {
 		UUID first = UUID.fromString("00000000-0000-0000-0000-000000000401");
 		UUID second = UUID.fromString("00000000-0000-0000-0000-000000000402");
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-		when(actionItemService.findByRequests(List.of(first, second), organizationId, null))
+		when(actionItemService.findByRequests(List.of(first, second), organizationId, null, null))
 				.thenReturn(List.of(new ActionItemResponse(
 						UUID.fromString("00000000-0000-0000-0000-000000000011"),
 						UUID.fromString("00000000-0000-0000-0000-000000000001"),

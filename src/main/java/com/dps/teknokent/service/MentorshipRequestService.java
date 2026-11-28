@@ -15,8 +15,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestMessageType;
@@ -87,13 +89,18 @@ public class MentorshipRequestService {
 	private final DocumentRequestService documentRequestService;
 	private final ActivityMailService activityMailService;
 	private final NotificationPreferenceService notificationPreferenceService;
+	private final StartupAccessService startupAccessService;
 
 	/**
 	 * The proxy calls this on the service login with the caller's own scope. A missing scope is refused rather than
 	 * read as "everyone": a blank organization from a session without a startup arrives here as null.
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorshipRequestResponse> findAll(UUID requesterId, UUID mentorId, UUID organizationId) {
+	public List<MentorshipRequestResponse> findAll(@Nullable UUID actorId, @Nullable UUID requesterId,
+			@Nullable UUID mentorId, @Nullable UUID organizationId) {
+		if (actorId != null) {
+			requireMayList(domainLookupService.requireUser(actorId), requesterId, mentorId, organizationId);
+		}
 		List<MentorshipRequest> requests;
 		if (mentorId != null) {
 			requests = mentorshipRequestRepository.findByMentorIdOrderByCreatedAtDesc(mentorId);
@@ -107,12 +114,36 @@ public class MentorshipRequestService {
 		return toResponses(requests);
 	}
 
+	/**
+	 * A list scope names the caller's own requests: theirs as the mentor or as the requester, or a startup's for its
+	 * team and staff (admins, its program's coordinators). The first scope named is the one listed.
+	 */
+	private void requireMayList(AppUser actor, @Nullable UUID requesterId, @Nullable UUID mentorId,
+			@Nullable UUID organizationId) {
+		boolean allowed;
+		if (mentorId != null) {
+			allowed = mentorId.equals(actor.getId()) || actor.has(UserRole.ADMIN);
+		} else if (organizationId != null) {
+			allowed = startupAccessService.isTeamOrStaff(actor, organizationId);
+		} else {
+			allowed = requesterId == null || requesterId.equals(actor.getId()) || actor.has(UserRole.ADMIN);
+		}
+		if (!allowed) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
+		}
+	}
+
+	/** One tab of the caller's requests, under the scope rules of {@link #findAll}. */
 	@Transactional(readOnly = true)
 	public PageResponse<MentorshipRequestResponse> findWorkspacePage(
+			@Nullable UUID actorId,
 			UUID mentorId,
 			UUID organizationId,
 			MentorshipWorkspaceTab tab,
 			Pageable pageable) {
+		if (actorId != null) {
+			requireMayList(domainLookupService.requireUser(actorId), null, mentorId, organizationId);
+		}
 		Pageable safePageable = PageRequest.of(
 				Math.max(pageable.getPageNumber(), 0),
 				Math.max(pageable.getPageSize(), 1),
@@ -132,6 +163,32 @@ public class MentorshipRequestService {
 		return mentorshipRequestRepository.findById(id)
 				.map(this::toResponse)
 				.orElseThrow(() -> new ResourceNotFoundException("Mentorship request not found: " + id));
+	}
+
+	/**
+	 * One request, for its mentor, its startup's team and staff; anyone else is told it does not exist.
+	 *
+	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 */
+	@Transactional(readOnly = true)
+	public MentorshipRequestResponse findById(UUID id, @Nullable UUID actorId) {
+		return toResponse(requireReadable(id, actorId));
+	}
+
+	/**
+	 * A request the requester sends for their own startup; without a startup named it is the requester's.
+	 *
+	 * @param requesterId the caller
+	 */
+	@Transactional
+	public MentorshipRequestResponse submit(UUID requesterId, CreateMentorshipRequestSubmission request) {
+		AppUser requester = domainLookupService.requireUser(requesterId);
+		UUID own = requester.getOrganization() == null ? null : requester.getOrganization().getId();
+		if (own == null || (request.organizationId() != null && !own.equals(request.organizationId()))) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					Texts.forRequest("error.mentorshipRequestOwnStartup"));
+		}
+		return create(request.from(requesterId, own));
 	}
 
 	@Transactional
@@ -378,9 +435,14 @@ public class MentorshipRequestService {
 		return toResponse(mentorshipRequestRepository.saveAndFlush(request));
 	}
 
+	/**
+	 * Under the same rule as {@link #findById(UUID, UUID)}.
+	 *
+	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<MentorAvailabilitySlotResponse> findAvailability(UUID id) {
-		MentorshipRequest request = requireRequest(id);
+	public List<MentorAvailabilitySlotResponse> findAvailability(UUID id, @Nullable UUID actorId) {
+		MentorshipRequest request = requireReadable(id, actorId);
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("Availability is available after the request is accepted");
 		}
@@ -431,9 +493,14 @@ public class MentorshipRequestService {
 		return MeetingResponse.fromEntity(savedMeeting);
 	}
 
+	/**
+	 * Under the same rule as {@link #findById(UUID, UUID)}.
+	 *
+	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<MentorProfileResponse> findAlternatives(UUID id) {
-		MentorshipRequest request = requireRequest(id);
+	public List<MentorProfileResponse> findAlternatives(UUID id, @Nullable UUID actorId) {
+		MentorshipRequest request = requireReadable(id, actorId);
 		UUID current = request.getMentor().getId();
 		if (request.getProgram() == null) {
 			return mentorProfileService.findAllExcept(current);
@@ -495,6 +562,20 @@ public class MentorshipRequestService {
 				.orElseThrow(() -> new InvalidRequestException(
 						"Recommendation evidence must come from the mentor's confirmed profile"));
 		return RecommendationEvidenceSnapshot.fromEvidence(canonical);
+	}
+
+	private MentorshipRequest requireReadable(UUID id, @Nullable UUID actorId) {
+		MentorshipRequest request = requireRequest(id);
+		if (actorId != null && !isReadableBy(request, domainLookupService.requireUser(actorId))) {
+			throw new ResourceNotFoundException("Mentorship request not found: " + id);
+		}
+		return request;
+	}
+
+	/** Its mentor, a member of its startup's team, an admin, or a coordinator of the startup's program. */
+	boolean isReadableBy(MentorshipRequest request, AppUser actor) {
+		return takesPartIn(request, actor)
+				|| startupAccessService.isTeamOrStaff(actor, request.getOrganization().getId());
 	}
 
 	private MentorshipRequest requireRequest(UUID id) {

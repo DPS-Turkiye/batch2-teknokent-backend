@@ -10,7 +10,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record DecideMentorshipRequest(
-		@NotNull UUID mentorId,
+		// The caller; named only on the proxy's service credentials.
+		UUID mentorId,
 		@NotNull MentorshipRequestStatus status,
 		@NotBlank @Size(max = 5000) String message,
 		List<@Size(max = 500) String> requestedDocuments) {

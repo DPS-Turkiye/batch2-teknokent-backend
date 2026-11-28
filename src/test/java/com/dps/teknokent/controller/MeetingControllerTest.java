@@ -60,7 +60,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
-		when(meetingService.findAll(organizationId, null)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(null, organizationId, null)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000011"),
 				null,
 				organizationId,
@@ -92,7 +92,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-		when(meetingService.findAll(organizationId, null)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(null, organizationId, null)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000022"),
 				null,
 				organizationId,
@@ -124,7 +124,7 @@ class MeetingControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000004");
 
-		when(meetingService.findAll(null, mentorId)).thenReturn(List.of(new MeetingResponse(
+		when(meetingService.findAll(null, null, mentorId)).thenReturn(List.of(new MeetingResponse(
 				UUID.fromString("00000000-0000-0000-0000-000000000044"),
 				null,
 				organizationId,
@@ -157,7 +157,7 @@ class MeetingControllerTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 		UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000033");
 
-		when(meetingService.create(any(CreateMeetingRequest.class))).thenReturn(new MeetingResponse(
+		when(meetingService.create(any(), any(CreateMeetingRequest.class))).thenReturn(new MeetingResponse(
 				meetingId,
 				null,
 				organizationId,
@@ -363,5 +363,64 @@ class MeetingControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0]").value(rated.toString()));
+	}
+
+	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
+		return new UsernamePasswordAuthenticationToken(
+				new AppUserPrincipal(userId, "mentor@looply.co", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"),
+				null, List.of());
+	}
+
+	// With the browser calling directly, the author in the query names nobody: the feedback is the caller's own.
+	@Test
+	void feedbackIsAlwaysTheSignedInCallersOwn() throws Exception {
+		UUID signedIn = UUID.randomUUID();
+		UUID someoneElse = UUID.randomUUID();
+		UUID meetingId = UUID.randomUUID();
+		when(meetingService.findFeedback(meetingId, signedIn)).thenReturn(Optional.empty());
+		when(meetingService.ratedMeetingIds(List.of(meetingId), signedIn)).thenReturn(List.of());
+
+		mockMvc.perform(get("/api/meetings/" + meetingId + "/feedback")
+				.param("authorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/api/meetings/feedback")
+				.param("meetingIds", meetingId.toString())
+				.param("authorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/feedback")
+				.param("authorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"ratings": [5, 4, 5], "benefits": ["Yol haritası"]}"""));
+
+		verify(meetingService).findFeedback(meetingId, signedIn);
+		verify(meetingService).ratedMeetingIds(List.of(meetingId), signedIn);
+		verify(meetingService).submitFeedback(eq(meetingId), eq(signedIn), any());
+		verify(meetingService, never()).findFeedback(meetingId, someoneElse);
+	}
+
+	@Test
+	void listsAndCreatesMeetingsAsTheSignedInCaller() throws Exception {
+		UUID signedIn = UUID.randomUUID();
+		UUID organizationId = UUID.randomUUID();
+		when(meetingService.findAll(signedIn, organizationId, null)).thenReturn(List.of());
+
+		mockMvc.perform(get("/api/meetings")
+				.param("organizationId", organizationId.toString())
+				.param("actorId", UUID.randomUUID().toString())
+				.with(authentication(signedInAs(signedIn))))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/meetings")
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"mentorId": "%s", "organizationId": "%s", "scheduledAt": "2099-01-05T10:00:00Z",
+						 "durationMinutes": 45, "status": "SCHEDULED"}""".formatted(signedIn, organizationId)));
+
+		verify(meetingService).findAll(signedIn, organizationId, null);
+		verify(meetingService).create(eq(signedIn), any(CreateMeetingRequest.class));
 	}
 }

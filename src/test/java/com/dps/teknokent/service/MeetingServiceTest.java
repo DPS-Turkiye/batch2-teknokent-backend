@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -20,6 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -69,6 +72,10 @@ class MeetingServiceTest {
 
 	@Mock
 	private ApplicationEventPublisher eventPublisher;
+	@Mock
+	private MentorMeetingTargets mentorMeetingTargets;
+	@Mock
+	private StartupAccessService startupAccessService;
 
 	private MeetingService meetingService;
 
@@ -88,7 +95,9 @@ class MeetingServiceTest {
 				notificationService,
 				documentRequestService,
 				new TranscriptBotCapacityService(meetingRepository, 2),
-				eventPublisher);
+				eventPublisher,
+				mentorMeetingTargets,
+				startupAccessService);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -501,7 +510,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdAndOrganizationIdOrderByScheduledAtDesc(mentorId, organizationId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> timeline = meetingService.findTimelineForRequest(requestId);
+		List<MeetingResponse> timeline = meetingService.findTimelineForRequest(requestId, null);
 
 		assertThat(timeline).hasSize(1);
 	}
@@ -556,7 +565,7 @@ class MeetingServiceTest {
 	// A session without a startup sends a blank organization, which arrives here as null.
 	@Test
 	void findAllWithoutAScopeRefusesInsteadOfListingEveryMeeting() {
-		assertThatThrownBy(() -> meetingService.findAll(null, null))
+		assertThatThrownBy(() -> meetingService.findAll(null, null, null))
 				.isInstanceOf(InvalidRequestException.class);
 
 		verifyNoInteractions(meetingRepository);
@@ -573,7 +582,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByOrganizationIdOrderByScheduledAtDesc(demoOrganizationId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(demoOrganizationId, null);
+		List<MeetingResponse> result = meetingService.findAll(null, demoOrganizationId, null);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).organizationId()).isEqualTo(demoOrganizationId);
@@ -591,7 +600,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdOrderByScheduledAtDesc(demoMentorId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(null, demoMentorId);
+		List<MeetingResponse> result = meetingService.findAll(null, null, demoMentorId);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).mentorId()).isEqualTo(demoMentorId);
@@ -609,7 +618,7 @@ class MeetingServiceTest {
 		when(meetingRepository.findByMentorIdOrderByScheduledAtDesc(demoMentorId))
 				.thenReturn(List.of(meeting));
 
-		List<MeetingResponse> result = meetingService.findAll(demoOrganizationId, demoMentorId);
+		List<MeetingResponse> result = meetingService.findAll(null, demoOrganizationId, demoMentorId);
 
 		assertThat(result).hasSize(1);
 		verify(meetingRepository, never()).findByOrganizationIdOrderByScheduledAtDesc(any());
@@ -1682,5 +1691,128 @@ class MeetingServiceTest {
 		assertThat(guestMentorSeat.getHeldConfirmedAt()).isNull();
 		assertThat(seatWithoutMentor.getHeldConfirmedAt()).isNull();
 		verify(meetingRepository).saveAll(List.of(meeting));
+	}
+
+	private static void assertForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+		assertThatThrownBy(call).isInstanceOfSatisfying(ResponseStatusException.class,
+				error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+	}
+
+	private CreateMeetingRequest plannedBy(UUID mentor, UUID organization, UUID program) {
+		return new CreateMeetingRequest(organization, mentor, Instant.parse("2099-09-15T16:00:00Z"), 45, "Gündem",
+				null, null, "https://meet.google.com/abc-defg-hij", MeetingStatus.SCHEDULED, null, null, program, null);
+	}
+
+	// Reachable from the browser, the scope names whose meetings are listed: only the caller's own, or a startup's
+	// for its team and staff.
+	@Test
+	void findAllRefusesAnotherMentorsCalendarAndAStartupTheCallerIsNotPartOf() {
+		AppUser caller = namedUser(mentorId, "Leyla", UserRole.MENTOR);
+		when(domainLookupService.requireUser(mentorId)).thenReturn(caller);
+		when(startupAccessService.isTeamOrStaff(caller, organizationId)).thenReturn(false);
+
+		assertForbidden(() -> meetingService.findAll(mentorId, null, otherMentorId));
+		assertForbidden(() -> meetingService.findAll(mentorId, organizationId, null));
+
+		verifyNoInteractions(meetingRepository);
+	}
+
+	@Test
+	void findAllListsTheCallersOwnMeetings() {
+		when(domainLookupService.requireUser(mentorId)).thenReturn(namedUser(mentorId, "Leyla", UserRole.MENTOR));
+
+		assertThat(meetingService.findAll(mentorId, null, mentorId)).isEmpty();
+
+		verify(meetingRepository).findByMentorIdOrderByScheduledAtDesc(mentorId);
+	}
+
+	@Test
+	void createRefusesAMeetingInAnotherMentorsNameOrForAnotherTeam() {
+		AppUser member = namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE);
+		member.setOrganization(namedOrganization(UUID.randomUUID(), "Kendi"));
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+
+		assertForbidden(() -> meetingService.create(mentorId, plannedBy(otherMentorId, organizationId, null)));
+		assertForbidden(() -> meetingService.create(member.getId(), plannedBy(null, organizationId, null)));
+
+		verify(meetingRepository, never()).save(any(Meeting.class));
+		verifyNoInteractions(mentorMeetingTargets);
+	}
+
+	@Test
+	void createRefusesAStartupTheMentorMayNotPlanWith() {
+		doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(mentorMeetingTargets)
+				.resolve(mentorId, null, null, organizationId);
+
+		assertForbidden(() -> meetingService.create(mentorId, plannedBy(mentorId, organizationId, null)));
+
+		verify(meetingRepository, never()).save(any(Meeting.class));
+	}
+
+	// The proxy used to post a program meeting once for each of the program's mentors; that is now done here.
+	@Test
+	void createPutsAProgramMeetingOnEveryOtherMentorsCalendarAndTellsTheTeamOnce() {
+		UUID program = UUID.randomUUID();
+		Organization organization = namedOrganization(organizationId, "Teknokent");
+		AppUser mentee = namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE);
+		when(mentorMeetingTargets.resolve(mentorId, null, program, organizationId))
+				.thenReturn(new MentorMeetingTargets.Target(organizationId, Set.of(otherMentorId)));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(namedUser(mentorId, "Leyla", UserRole.MENTOR));
+		when(domainLookupService.requireUser(otherMentorId))
+				.thenReturn(namedUser(otherMentorId, "Kemal", UserRole.MENTOR));
+		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		when(domainLookupService.requireOrganizationMentee(organizationId)).thenReturn(mentee);
+		when(mentorshipRequestRepository.saveAndFlush(any(MentorshipRequest.class)))
+				.thenAnswer(invocation -> invocation.getArgument(0));
+		when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> {
+			Meeting saved = invocation.getArgument(0);
+			saved.setId(UUID.randomUUID());
+			return saved;
+		});
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(mentee));
+
+		MeetingResponse created = meetingService.create(mentorId, plannedBy(mentorId, organizationId, program));
+
+		assertThat(created.mentorId()).isEqualTo(mentorId);
+		ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
+		verify(meetingRepository, times(2)).save(saved.capture());
+		assertThat(saved.getAllValues()).extracting(meeting -> meeting.getMentor().getId())
+				.containsExactly(mentorId, otherMentorId);
+		verify(notificationService, times(1)).createAndMail(eq(mentee), any(NotificationCategory.class), any(),
+				any(), any());
+	}
+
+	@Test
+	void inviteGuestRefusesAMentorWithoutASharedProgramAndAStartupTheMentorMayNotPlanWith() {
+		UUID sourceId = UUID.randomUUID();
+		UUID foreignStartup = UUID.randomUUID();
+		UUID program = UUID.randomUUID();
+		Meeting source = namedMeeting(sourceId, organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED, 60);
+		when(meetingRepository.findById(sourceId)).thenReturn(Optional.of(source));
+		doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(mentorMeetingTargets)
+				.requireGuestMentor(mentorId, otherMentorId);
+		doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(mentorMeetingTargets)
+				.resolve(mentorId, null, program, foreignStartup);
+
+		assertForbidden(() -> meetingService.inviteGuest(sourceId, mentorId,
+				new InviteMeetingGuestRequest(null, otherMentorId)));
+		assertForbidden(() -> meetingService.inviteGuest(sourceId, mentorId,
+				new InviteMeetingGuestRequest(foreignStartup, null, program)));
+
+		verify(meetingRepository, never()).save(any(Meeting.class));
+	}
+
+	@Test
+	void findTimelineForRequestIsOnlyForTheRequestsMentorTeamAndStaff() {
+		MentorshipRequest request = acceptedRequest();
+		AppUser outsider = namedUser(UUID.randomUUID(), "Yabancı", UserRole.MENTOR);
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+		when(domainLookupService.requireUser(outsider.getId())).thenReturn(outsider);
+		when(startupAccessService.isTeamOrStaff(outsider, organizationId)).thenReturn(false);
+
+		assertThatThrownBy(() -> meetingService.findTimelineForRequest(requestId, outsider.getId()))
+				.isInstanceOf(ResourceNotFoundException.class);
+
+		assertThat(meetingService.findTimelineForRequest(requestId, mentorId)).isEmpty();
 	}
 }

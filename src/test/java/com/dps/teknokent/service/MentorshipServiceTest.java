@@ -21,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -206,7 +207,7 @@ class MentorshipServiceTest {
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(mentorshipId))
 				.thenReturn(List.of());
 
-		assertThat(mentorshipService.findActive(mentorId, null)).hasSize(1);
+		assertThat(mentorshipService.findActive(null, mentorId, null)).hasSize(1);
 	}
 
 	@Test
@@ -394,10 +395,10 @@ class MentorshipServiceTest {
 
 	@Test
 	void findActive_needsExactlyOneOfMentorOrOrganization() {
-		assertThatThrownBy(() -> mentorshipService.findActive(null, null))
+		assertThatThrownBy(() -> mentorshipService.findActive(null, null, null))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("mentorId or organizationId is required");
-		assertThatThrownBy(() -> mentorshipService.findActive(MENTOR_ID, ORGANIZATION_ID))
+		assertThatThrownBy(() -> mentorshipService.findActive(null, MENTOR_ID, ORGANIZATION_ID))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("Provide only one");
 		verifyNoInteractions(mentorshipRepository);
@@ -410,7 +411,7 @@ class MentorshipServiceTest {
 				any(LocalDate.class))).thenReturn(List.of(mentorship));
 		LocalDate before = LocalDate.now(MeetingSlotTimes.APP_ZONE);
 
-		var result = mentorshipService.findActive(null, ORGANIZATION_ID);
+		var result = mentorshipService.findActive(null, null, ORGANIZATION_ID);
 
 		assertThat(result).extracting(item -> item.id()).containsExactly(MENTORSHIP_ID);
 		ArgumentCaptor<LocalDate> today = ArgumentCaptor.forClass(LocalDate.class);
@@ -830,5 +831,26 @@ class MentorshipServiceTest {
 		organization.setId(id);
 		organization.setName(name);
 		return organization;
+	}
+
+	// Reachable from the browser: a mentor lists only their own mentorships, and the full list is for admins.
+	@Test
+	void aSignedInCallerListsOnlyTheirOwnMentorships() {
+		UUID caller = UUID.randomUUID();
+		AppUser mentor = new AppUser();
+		mentor.setId(caller);
+		mentor.setRole(UserRole.MENTOR);
+		UUID foreignStartup = UUID.randomUUID();
+		when(domainLookupService.requireUser(caller)).thenReturn(mentor);
+		when(startupAccessService.isTeamOrStaff(mentor, foreignStartup)).thenReturn(false);
+
+		assertThatThrownBy(() -> mentorshipService.findActive(caller, UUID.randomUUID(), null))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> mentorshipService.findActive(caller, null, foreignStartup))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> mentorshipService.findAll(caller))
+				.isInstanceOf(ResponseStatusException.class);
+
+		verifyNoInteractions(mentorshipRepository);
 	}
 }

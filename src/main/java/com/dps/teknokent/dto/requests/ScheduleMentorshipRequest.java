@@ -5,6 +5,7 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotNull;
 
 public record ScheduleMentorshipRequest(
-		@NotNull UUID requesterId,
+		// The caller; named only on the proxy's service credentials.
+		UUID requesterId,
 		@NotNull UUID slotId) {
 }

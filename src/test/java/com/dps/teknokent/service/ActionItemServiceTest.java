@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -20,6 +21,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.ActionItemStatus;
 import com.dps.teknokent.domain.NotificationCategory;
@@ -47,6 +50,9 @@ class ActionItemServiceTest {
 	@Mock
 	private NotificationService notificationService;
 
+	@Mock
+	private StartupAccessService startupAccessService;
+
 	@InjectMocks
 	private ActionItemService actionItemService;
 
@@ -70,7 +76,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId))
 				.thenReturn(List.of(actionItem));
 
-		var result = actionItemService.findByOrganization(organizationId);
+		var result = actionItemService.findByOrganization(organizationId, null);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.getFirst().id()).isEqualTo(actionItem.getId());
@@ -184,7 +190,7 @@ class ActionItemServiceTest {
 		when(domainLookupService.requireUser(ownerId)).thenReturn(newOwner);
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		var result = actionItemService.update(actionItemId, organizationId, null, request);
+		var result = actionItemService.update(actionItemId, organizationId, null, null, request);
 
 		assertThat(result.title()).isEqualTo("Finalize onboarding");
 		assertThat(result.status()).isEqualTo(ActionItemStatus.COMPLETED);
@@ -199,7 +205,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId))
 				.thenReturn(List.of());
 
-		assertThat(actionItemService.findByOrganization(organizationId)).isEmpty();
+		assertThat(actionItemService.findByOrganization(organizationId, null)).isEmpty();
 	}
 
 	@Test
@@ -213,7 +219,7 @@ class ActionItemServiceTest {
 		when(actionItemRepository.findByIdAndOrganizationId(actionItemId, otherOrganizationId))
 				.thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> actionItemService.update(actionItemId, otherOrganizationId, null, request))
+		assertThatThrownBy(() -> actionItemService.update(actionItemId, otherOrganizationId, null, null, request))
 				.isInstanceOf(ResourceNotFoundException.class)
 				.hasMessageContaining("Action item not found");
 	}
@@ -234,7 +240,7 @@ class ActionItemServiceTest {
 				.thenReturn(Optional.of(actionItem));
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		actionItemService.update(actionItemId, organization.getId(), null, completion());
+		actionItemService.update(actionItemId, organization.getId(), null, null, completion());
 
 		verify(notificationService).createAndMail(
 				eq(mentor),
@@ -254,7 +260,7 @@ class ActionItemServiceTest {
 				.thenReturn(Optional.of(actionItem));
 		when(actionItemRepository.saveAndFlush(actionItem)).thenReturn(actionItem);
 
-		actionItemService.update(actionItemId, organization.getId(), null, completion());
+		actionItemService.update(actionItemId, organization.getId(), null, null, completion());
 
 		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
 		verify(notificationService, never()).create(any(), any(), any(), any(), any());
@@ -343,7 +349,7 @@ class ActionItemServiceTest {
 				ids, organization.getId()))
 				.thenReturn(List.of(firstTask, secondTask));
 
-		assertThat(actionItemService.findByRequests(ids, organization.getId(), null))
+		assertThat(actionItemService.findByRequests(ids, organization.getId(), null, null))
 				.extracting(ActionItemResponse::mentorshipRequestId)
 				.containsExactly(first.getId(), second.getId());
 	}
@@ -356,26 +362,26 @@ class ActionItemServiceTest {
 				ids, mentorId))
 				.thenReturn(List.of());
 
-		assertThat(actionItemService.findByRequests(ids, null, mentorId)).isEmpty();
+		assertThat(actionItemService.findByRequests(ids, null, mentorId, null)).isEmpty();
 	}
 
 	@Test
 	void findByRequests_needsExactlyOneCaller() {
 		List<UUID> ids = List.of(UUID.fromString("00000000-0000-0000-0000-000000000401"));
 
-		assertThatThrownBy(() -> actionItemService.findByRequests(ids, null, null))
+		assertThatThrownBy(() -> actionItemService.findByRequests(ids, null, null, null))
 				.isInstanceOf(InvalidRequestException.class);
-		assertThatThrownBy(() -> actionItemService.findByRequests(ids, UUID.randomUUID(), UUID.randomUUID()))
+		assertThatThrownBy(() -> actionItemService.findByRequests(ids, UUID.randomUUID(), UUID.randomUUID(), null))
 				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	@Test
 	void findByRequests_skipsTheQueryForNoRequestsAndRejectsTooMany() {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000101");
-		assertThat(actionItemService.findByRequests(List.of(), organizationId, null)).isEmpty();
+		assertThat(actionItemService.findByRequests(List.of(), organizationId, null, null)).isEmpty();
 		List<UUID> tooMany = java.util.stream.Stream.generate(UUID::randomUUID).limit(101).toList();
 
-		assertThatThrownBy(() -> actionItemService.findByRequests(tooMany, organizationId, null))
+		assertThatThrownBy(() -> actionItemService.findByRequests(tooMany, organizationId, null, null))
 				.isInstanceOf(InvalidRequestException.class);
 		verify(actionItemRepository, never())
 				.findByMentorshipRequestIdInAndMentorshipRequestOrganizationIdOrderByCreatedAtDesc(any(), any());
@@ -393,5 +399,55 @@ class ActionItemServiceTest {
 		user.setId(id);
 		user.setFullName(fullName);
 		return user;
+	}
+
+	@Test
+	void aSignedInCallerReadsOnlyTheirOwnStartupsAndOwnRequestsItems() {
+		UUID foreign = UUID.randomUUID();
+		UUID caller = UUID.randomUUID();
+		when(startupAccessService.requireTeamOrStaff(caller, foreign))
+				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+		when(domainLookupService.requireUser(caller)).thenReturn(new AppUser());
+
+		assertThatThrownBy(() -> actionItemService.findByOrganization(foreign, caller))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> actionItemService.findByRequests(List.of(UUID.randomUUID()), foreign, null, caller))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> actionItemService.findByRequests(List.of(UUID.randomUUID()), null,
+				UUID.randomUUID(), caller))
+				.isInstanceOf(ResponseStatusException.class);
+
+		verifyNoInteractions(actionItemRepository);
+	}
+
+	@Test
+	void onlyTheStartupsTeamWorksItsItemsOff() {
+		UUID organizationId = UUID.randomUUID();
+		AppUser outsider = new AppUser();
+		outsider.setId(UUID.randomUUID());
+		outsider.setOrganization(organization(UUID.randomUUID(), "Başka"));
+		when(domainLookupService.requireUser(outsider.getId())).thenReturn(outsider);
+
+		assertThatThrownBy(() -> actionItemService.update(UUID.randomUUID(), organizationId, null, outsider.getId(),
+				new UpdateActionItemRequest(null, null, null, ActionItemStatus.COMPLETED, null, null)))
+				.isInstanceOfSatisfying(ResponseStatusException.class,
+						error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+
+		verifyNoInteractions(actionItemRepository);
+	}
+
+	@Test
+	void aCallerAddsItemsOnlyForTheirOwnStartup() {
+		UUID organizationId = UUID.randomUUID();
+		AppUser outsider = new AppUser();
+		outsider.setId(UUID.randomUUID());
+		when(domainLookupService.requireUser(outsider.getId())).thenReturn(outsider);
+		when(startupAccessService.isTeamOrStaff(outsider, organizationId)).thenReturn(false);
+
+		assertThatThrownBy(() -> actionItemService.create(outsider.getId(), new CreateActionItemRequest(
+				organizationId, null, null, outsider.getId(), "Görev", null, null)))
+				.isInstanceOf(ResponseStatusException.class);
+
+		verifyNoInteractions(actionItemRepository);
 	}
 }

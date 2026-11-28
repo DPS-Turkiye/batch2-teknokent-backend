@@ -11,8 +11,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -56,6 +58,19 @@ public class MentorshipService {
 	private final ProgramRepository programRepository;
 	private final StartupAccessService startupAccessService;
 
+	/**
+	 * Every mentorship on the platform, for admins.
+	 *
+	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 */
+	@Transactional(readOnly = true)
+	public List<MentorshipResponse> findAll(@Nullable UUID actorId) {
+		if (actorId != null && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.adminOnly"));
+		}
+		return findAll();
+	}
+
 	@Transactional(readOnly = true)
 	public List<MentorshipResponse> findAll() {
 		return mentorshipRepository.findAllByOrderByCreatedAtDesc().stream()
@@ -71,13 +86,27 @@ public class MentorshipService {
 				.toList();
 	}
 
+	/**
+	 * A mentor's running mentorships, for that mentor or an admin; a startup's, for its team and staff.
+	 *
+	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<MentorshipResponse> findActive(UUID mentorId, UUID organizationId) {
+	public List<MentorshipResponse> findActive(@Nullable UUID actorId, UUID mentorId, UUID organizationId) {
 		if (mentorId == null && organizationId == null) {
 			throw new InvalidRequestException("mentorId or organizationId is required");
 		}
 		if (mentorId != null && organizationId != null) {
 			throw new InvalidRequestException("Provide only one of mentorId or organizationId");
+		}
+		if (actorId != null) {
+			AppUser actor = domainLookupService.requireUser(actorId);
+			boolean allowed = mentorId != null
+					? mentorId.equals(actorId) || actor.has(UserRole.ADMIN)
+					: startupAccessService.isTeamOrStaff(actor, organizationId);
+			if (!allowed) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
+			}
 		}
 		LocalDate today = LocalDate.now(MeetingSlotTimes.APP_ZONE);
 		List<Mentorship> rows = mentorId != null

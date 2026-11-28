@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Size;
 
 public record UpdateMeetingNoteRequest(
 		@NotNull UUID organizationId,
-		@NotNull UUID userId,
+		// Names the caller only on the proxy's service credentials; a signed-in caller is always themselves.
+		UUID userId,
 		@NotNull @Size(max = 200000) String content) {
 }

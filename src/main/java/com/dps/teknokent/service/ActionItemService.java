@@ -3,11 +3,15 @@ package com.dps.teknokent.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.ActionItemStatus;
 import com.dps.teknokent.domain.NotificationCategory;
+import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateActionItemRequest;
 import com.dps.teknokent.dto.requests.UpdateActionItemRequest;
 import com.dps.teknokent.dto.responses.ActionItemResponse;
@@ -32,6 +36,7 @@ public class ActionItemService {
 	private final ActionItemRepository actionItemRepository;
 	private final DomainLookupService domainLookupService;
 	private final NotificationService notificationService;
+	private final StartupAccessService startupAccessService;
 
 	@Transactional(readOnly = true)
 	public UUID resolveOrganizationId(UUID organizationId, UUID mentorshipRequestId) {
@@ -44,11 +49,19 @@ public class ActionItemService {
 				: domainLookupService.requireMentorshipRequest(mentorshipRequestId).getOrganization().getId();
 	}
 
+	/**
+	 * A startup's items, for its team and staff (admins, its program's coordinators).
+	 *
+	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<ActionItemResponse> findByOrganization(UUID organizationId) {
+	public List<ActionItemResponse> findByOrganization(@Nullable UUID organizationId, @Nullable UUID actorId) {
 		if (organizationId == null) {
 			throw new InvalidRequestException(
 					"Provide organizationId, or mentorshipRequestIds with the caller's organizationId or mentorId");
+		}
+		if (actorId != null) {
+			startupAccessService.requireTeamOrStaff(actorId, organizationId);
 		}
 		return actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(organizationId).stream()
 				.map(ActionItemResponse::fromEntity)
@@ -61,10 +74,17 @@ public class ActionItemService {
 	 * still loads.
 	 */
 	@Transactional(readOnly = true)
-	public List<ActionItemResponse> findByRequests(List<UUID> mentorshipRequestIds, UUID organizationId,
-			UUID mentorId) {
+	public List<ActionItemResponse> findByRequests(List<UUID> mentorshipRequestIds, @Nullable UUID organizationId,
+			@Nullable UUID mentorId, @Nullable UUID actorId) {
 		if ((organizationId == null) == (mentorId == null)) {
 			throw new InvalidRequestException("Provide exactly one of organizationId or mentorId");
+		}
+		if (actorId != null) {
+			if (organizationId != null) {
+				startupAccessService.requireTeamOrStaff(actorId, organizationId);
+			} else if (!actorId.equals(mentorId) && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
+			}
 		}
 		if (mentorshipRequestIds.size() > MAX_REQUESTS_PER_LOOKUP) {
 			throw new InvalidRequestException("Too many requests in one lookup.");
@@ -83,6 +103,30 @@ public class ActionItemService {
 				.toList();
 	}
 
+	/**
+	 * An item the caller adds: for their own startup (or one they are staff of), or as the mentor of the request or
+	 * meeting it belongs to.
+	 */
+	@Transactional
+	public ActionItemResponse create(UUID actorId, CreateActionItemRequest request) {
+		UUID organizationId = resolveOrganizationId(request.organizationId(), request.mentorshipRequestId());
+		AppUser actor = domainLookupService.requireUser(actorId);
+		boolean mentor = (request.mentorshipRequestId() != null
+				&& domainLookupService.requireMentorshipRequest(request.mentorshipRequestId()).getMentor().getId()
+						.equals(actorId))
+				|| (request.meetingId() != null && isMentorOf(domainLookupService.requireMeeting(request.meetingId()),
+						actorId));
+		if (!mentor && !startupAccessService.isTeamOrStaff(actor, organizationId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
+		}
+		return create(request);
+	}
+
+	private static boolean isMentorOf(Meeting meeting, UUID userId) {
+		return meeting.getMentor() != null && meeting.getMentor().getId().equals(userId);
+	}
+
+	/** An item whose scope the caller has already settled and checked. */
 	@Transactional
 	public ActionItemResponse create(CreateActionItemRequest request) {
 		Organization organization = domainLookupService.requireOrganization(
@@ -101,11 +145,24 @@ public class ActionItemService {
 		return ActionItemResponse.fromEntity(actionItemRepository.saveAndFlush(actionItem));
 	}
 
+	/**
+	 * The startup's team (or an admin) works its items off.
+	 *
+	 * @param actorId who changes it; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional
-	public ActionItemResponse update(
-			UUID id, UUID organizationId, UUID mentorshipRequestId, UpdateActionItemRequest request) {
+	public ActionItemResponse update(UUID id, UUID organizationId, UUID mentorshipRequestId,
+			@Nullable UUID actorId, UpdateActionItemRequest request) {
+		UUID scope = resolveOrganizationId(organizationId, mentorshipRequestId);
+		if (actorId != null) {
+			AppUser actor = domainLookupService.requireUser(actorId);
+			boolean teamMember = actor.getOrganization() != null && actor.getOrganization().getId().equals(scope);
+			if (!teamMember && !actor.has(UserRole.ADMIN)) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.actionItemTeamOnly"));
+			}
+		}
 		ActionItem actionItem = actionItemRepository
-				.findByIdAndOrganizationId(id, resolveOrganizationId(organizationId, mentorshipRequestId))
+				.findByIdAndOrganizationId(id, scope)
 				.orElseThrow(() -> new ResourceNotFoundException("Action item not found: " + id));
 
 		boolean wasCompleted = actionItem.getStatus() == ActionItemStatus.COMPLETED;

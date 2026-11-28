@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -28,11 +30,15 @@ import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipRequestUrgency;
+import com.dps.teknokent.domain.UserAccountStatus;
+import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateMentorshipRequestSubmission;
 import com.dps.teknokent.dto.requests.DecideMentorshipRequest;
 import com.dps.teknokent.dto.requests.ReplyToMentorshipRequest;
 import com.dps.teknokent.dto.requests.UpdatePlannedSessionsRequest;
+import com.dps.teknokent.dto.requests.WithdrawMentorshipRequest;
 import com.dps.teknokent.dto.responses.MentorshipRequestResponse;
+import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.MeetingService;
 import com.dps.teknokent.service.MentorshipRequestService;
 
@@ -62,7 +68,7 @@ class MentorshipRequestControllerTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 		UUID requestId = UUID.fromString("00000000-0000-0000-0000-000000000301");
 
-		when(mentorshipRequestService.findAll(requesterId, null, null))
+		when(mentorshipRequestService.findAll(null, requesterId, null, null))
 				.thenReturn(List.of(new MentorshipRequestResponse(
 						requestId,
 						requesterId,
@@ -105,7 +111,7 @@ class MentorshipRequestControllerTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 		UUID requestId = UUID.fromString("00000000-0000-0000-0000-000000000302");
 
-		when(mentorshipRequestService.create(any(CreateMentorshipRequestSubmission.class)))
+		when(mentorshipRequestService.submit(any(), any(CreateMentorshipRequestSubmission.class)))
 				.thenReturn(new MentorshipRequestResponse(
 						requestId,
 						requesterId,
@@ -353,5 +359,58 @@ class MentorshipRequestControllerTest {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{}"))
 				.andExpect(status().isBadRequest());
+	}
+
+	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
+		return new UsernamePasswordAuthenticationToken(
+				new AppUserPrincipal(userId, "kisi@looply.co", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"),
+				null, List.of());
+	}
+
+	// Reachable from the browser, the ids in a body or query name nobody: the caller is the signed-in person.
+	@Test
+	void actsAsTheSignedInCallerWhateverTheRequestNames() throws Exception {
+		UUID signedIn = UUID.randomUUID();
+		UUID someoneElse = UUID.randomUUID();
+		UUID requestId = UUID.randomUUID();
+
+		mockMvc.perform(get("/api/mentorship-requests").param("mentorId", someoneElse.toString())
+				.with(authentication(signedInAs(signedIn))));
+		mockMvc.perform(get("/api/mentorship-requests/" + requestId).with(authentication(signedInAs(signedIn))));
+		mockMvc.perform(patch("/api/mentorship-requests/" + requestId + "/decision")
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"mentorId": "%s", "status": "ACCEPTED", "message": "Uygun"}""".formatted(someoneElse)));
+		mockMvc.perform(patch("/api/mentorship-requests/" + requestId + "/withdrawal")
+				.with(authentication(signedInAs(signedIn))));
+		mockMvc.perform(post("/api/mentorship-requests/" + requestId + "/read")
+				.with(authentication(signedInAs(signedIn))));
+		mockMvc.perform(get("/api/mentorship-requests/" + requestId + "/meetings")
+				.with(authentication(signedInAs(signedIn))));
+
+		verify(mentorshipRequestService).findAll(signedIn, null, someoneElse, null);
+		verify(mentorshipRequestService).findById(requestId, signedIn);
+		verify(mentorshipRequestService).decide(requestId,
+				new DecideMentorshipRequest(signedIn, MentorshipRequestStatus.ACCEPTED, "Uygun", null));
+		verify(mentorshipRequestService).withdraw(requestId, new WithdrawMentorshipRequest(signedIn));
+		verify(mentorshipRequestService).markRead(requestId, signedIn);
+		verify(meetingService).findTimelineForRequest(requestId, signedIn);
+	}
+
+	@Test
+	void sendsARequestAsTheSignedInRequester() throws Exception {
+		UUID signedIn = UUID.randomUUID();
+
+		mockMvc.perform(post("/api/mentorship-requests")
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"requesterId": "%s", "mentorId": "%s", "requestedForName": "Ekip",
+						 "supportArea": "Satış", "summary": "Kısa özet", "urgency": "NOT_URGENT",
+						 "mentorshipFormat": "SINGLE_MEETING", "meetingMode": "ONLINE"}"""
+						.formatted(UUID.randomUUID(), UUID.randomUUID())));
+
+		verify(mentorshipRequestService).submit(eq(signedIn), any(CreateMentorshipRequestSubmission.class));
 	}
 }

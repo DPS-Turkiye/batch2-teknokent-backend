@@ -109,13 +109,13 @@ class MentorshipTaskFlowTest {
 		assertThat(stored.getMentorshipRequest().getId()).isEqualTo(request.getId());
 		assertThat(stored.getDueDate()).isEqualTo(due);
 		assertThat(stored.getStatus()).isEqualTo(ActionItemStatus.OPEN);
-		assertThat(actionItems.findByRequests(List.of(request.getId()), null, mentor.getId()))
+		assertThat(actionItems.findByRequests(List.of(request.getId()), null, mentor.getId(), null))
 				.extracting(item -> item.id()).containsExactly(assigned.id());
-		assertThat(actionItems.findByRequests(List.of(request.getId()), team.getId(), null))
+		assertThat(actionItems.findByRequests(List.of(request.getId()), team.getId(), null, null))
 				.extracting(item -> item.id()).containsExactly(assigned.id());
-		assertThat(actionItems.findByRequests(List.of(request.getId()), outsider.getOrganization().getId(), null))
+		assertThat(actionItems.findByRequests(List.of(request.getId()), outsider.getOrganization().getId(), null, null))
 				.isEmpty();
-		actionItems.update(assigned.id(), team.getId(), null,
+		actionItems.update(assigned.id(), team.getId(), null, null,
 				new UpdateActionItemRequest(null, null, null, ActionItemStatus.COMPLETED, null, "Done"));
 		entityManager.flush();
 		entityManager.clear();

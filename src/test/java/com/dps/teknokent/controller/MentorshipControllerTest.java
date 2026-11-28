@@ -85,7 +85,7 @@ class MentorshipControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 		UUID mentorshipId = UUID.fromString("00000000-0000-0000-0000-000000000301");
 
-		when(mentorshipService.findAll()).thenReturn(List.of(new MentorshipResponse(
+		when(mentorshipService.findAll(any())).thenReturn(List.of(new MentorshipResponse(
 				mentorshipId,
 				mentorId,
 				"Dr. Elif Yılmaz",
@@ -151,7 +151,7 @@ class MentorshipControllerTest {
 
 	@Test
 	void returnsEmptyListWhenNoMentorshipExists() throws Exception {
-		when(mentorshipService.findAll()).thenReturn(List.of());
+		when(mentorshipService.findAll(any())).thenReturn(List.of());
 
 		mockMvc.perform(get("/api/mentorships").with(user("test-user")))
 				.andExpect(status().isOk())

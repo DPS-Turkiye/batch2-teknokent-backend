@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 
 public record CreateMeetingTodoRequest(
 		@NotNull UUID organizationId,
-		@NotNull UUID userId,
+		// Names the caller only on the proxy's service credentials; a signed-in caller is always themselves.
+		UUID userId,
 		@NotBlank @Size(max = 1000) String title) {
 }

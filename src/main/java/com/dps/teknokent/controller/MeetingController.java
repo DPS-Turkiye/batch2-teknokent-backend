@@ -38,39 +38,50 @@ public class MeetingController {
 
 	private final MeetingService meetingService;
 
+	/**
+	 * The caller's own meetings as a mentor ({@code mentorId}), or a startup's ({@code organizationId}) for its team
+	 * and staff. A bearer caller is always themselves; {@code actorId} names the caller only on the proxy's service
+	 * credentials.
+	 */
 	@GetMapping
 	public List<MeetingResponse> findAll(
 			@RequestParam(required = false) UUID organizationId,
-			@RequestParam(required = false) UUID mentorId) {
-		return meetingService.findAll(organizationId, mentorId);
+			@RequestParam(required = false) UUID mentorId,
+			@RequestParam(required = false) UUID actorId) {
+		return meetingService.findAll(CurrentActor.resolveOptional(actorId), organizationId, mentorId);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	public MeetingResponse create(@Valid @RequestBody CreateMeetingRequest request) {
-		return meetingService.create(request);
+	public MeetingResponse create(
+			@RequestParam(required = false) UUID actorId,
+			@Valid @RequestBody CreateMeetingRequest request) {
+		return meetingService.create(CurrentActor.resolveOptional(actorId), request);
 	}
 
+	/** The author is the caller; {@code authorId} is read only on the proxy's service credentials. */
 	@PostMapping("/{id}/feedback")
 	@ResponseStatus(HttpStatus.CREATED)
 	public MeetingFeedbackResponse submitFeedback(
 			@PathVariable UUID id,
-			@RequestParam UUID authorId,
+			@RequestParam(required = false) UUID authorId,
 			@Valid @RequestBody SubmitMeetingFeedbackRequest request) {
-		return meetingService.submitFeedback(id, authorId, request);
+		return meetingService.submitFeedback(id, CurrentActor.resolve(authorId), request);
 	}
 
-	/** The ids, among these meetings, that the author has already rated: one call for the home page's list. */
+	/** The ids, among these meetings, that the caller has already rated: one call for the home page's list. */
 	@GetMapping("/feedback")
-	public List<UUID> ratedMeetingIds(@RequestParam List<UUID> meetingIds, @RequestParam UUID authorId) {
-		return meetingService.ratedMeetingIds(meetingIds, authorId);
+	public List<UUID> ratedMeetingIds(
+			@RequestParam List<UUID> meetingIds,
+			@RequestParam(required = false) UUID authorId) {
+		return meetingService.ratedMeetingIds(meetingIds, CurrentActor.resolve(authorId));
 	}
 
-	/** 204 until the author has rated the meeting. */
+	/** 204 until the caller has rated the meeting. */
 	@GetMapping("/{id}/feedback")
 	public ResponseEntity<MeetingFeedbackResponse> findFeedback(
-			@PathVariable UUID id, @RequestParam UUID authorId) {
-		return meetingService.findFeedback(id, authorId)
+			@PathVariable UUID id, @RequestParam(required = false) UUID authorId) {
+		return meetingService.findFeedback(id, CurrentActor.resolve(authorId))
 				.map(ResponseEntity::ok)
 				.orElseGet(() -> ResponseEntity.noContent().build());
 	}

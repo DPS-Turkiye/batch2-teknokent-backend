@@ -44,6 +44,9 @@ import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.TextUtils;
 import com.dps.teknokent.util.Texts;
 
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @Service
 public class MeetingService {
 
@@ -58,6 +61,8 @@ public class MeetingService {
 	private final DocumentRequestService documentRequestService;
 	private final TranscriptBotCapacityService transcriptBotCapacity;
 	private final ApplicationEventPublisher eventPublisher;
+	private final MentorMeetingTargets mentorMeetingTargets;
+	private final StartupAccessService startupAccessService;
 
 	public MeetingService(
 			MeetingRepository meetingRepository,
@@ -68,7 +73,9 @@ public class MeetingService {
 			NotificationService notificationService,
 			DocumentRequestService documentRequestService,
 			TranscriptBotCapacityService transcriptBotCapacity,
-			ApplicationEventPublisher eventPublisher) {
+			ApplicationEventPublisher eventPublisher,
+			MentorMeetingTargets mentorMeetingTargets,
+			StartupAccessService startupAccessService) {
 		this.meetingRepository = meetingRepository;
 		this.mentorshipRequestRepository = mentorshipRequestRepository;
 		this.domainLookupService = domainLookupService;
@@ -78,10 +85,21 @@ public class MeetingService {
 		this.documentRequestService = documentRequestService;
 		this.transcriptBotCapacity = transcriptBotCapacity;
 		this.eventPublisher = eventPublisher;
+		this.mentorMeetingTargets = mentorMeetingTargets;
+		this.startupAccessService = startupAccessService;
 	}
 
+	/**
+	 * A mentor's own meetings, or a startup's for its team and staff (admins, its program's coordinators).
+	 *
+	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<MeetingResponse> findAll(UUID organizationId, UUID mentorId) {
+	public List<MeetingResponse> findAll(@Nullable UUID actorId, @Nullable UUID organizationId,
+			@Nullable UUID mentorId) {
+		if (actorId != null) {
+			requireMayList(domainLookupService.requireUser(actorId), organizationId, mentorId);
+		}
 		List<Meeting> meetings;
 		if (mentorId != null) {
 			meetings = meetingRepository.findByMentorIdOrderByScheduledAtDesc(mentorId);
@@ -96,8 +114,64 @@ public class MeetingService {
 				.toList();
 	}
 
+	private void requireMayList(AppUser actor, @Nullable UUID organizationId, @Nullable UUID mentorId) {
+		if (mentorId != null) {
+			if (!mentorId.equals(actor.getId()) && !actor.has(UserRole.ADMIN)) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
+			}
+		} else if (organizationId != null && !startupAccessService.isTeamOrStaff(actor, organizationId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
+		}
+	}
+
+	/**
+	 * A mentor's meeting with a startup they may plan one with (see {@link MentorMeetingTargets}), or a meeting of
+	 * the caller's own team without a mentor. A program meeting is copied onto the calendar of each other mentor of
+	 * the program; a copy that finds no free recording bot is left out rather than failing the meeting.
+	 *
+	 * @param actorId who plans it; null only on the proxy's service credentials, which name the parties themselves
+	 */
+	@Transactional
+	public MeetingResponse create(@Nullable UUID actorId, CreateMeetingRequest request) {
+		if (actorId == null) {
+			return create(request);
+		}
+		if (request.mentorId() == null) {
+			AppUser actor = domainLookupService.requireUser(actorId);
+			UUID own = actor.getOrganization() == null ? null : actor.getOrganization().getId();
+			if (own == null || (request.organizationId() != null && !own.equals(request.organizationId()))) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
+			}
+			return MeetingResponse.fromEntity(createMeeting(request.withParties(own, null), true));
+		}
+		if (!request.mentorId().equals(actorId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
+		}
+		MentorMeetingTargets.Target target = mentorMeetingTargets.resolve(actorId, request.mentorshipRequestId(),
+				request.programId(), request.organizationId());
+		Meeting created = createMeeting(request.withParties(target.organizationId(), actorId), true);
+		for (UUID otherMentorId : target.otherMentorIds()) {
+			try {
+				createMeeting(request.withParties(target.organizationId(), otherMentorId), false);
+			} catch (ConflictException noFreeBot) {
+				log.warn("Program meeting {} not copied to mentor {}: {}", created.getId(), otherMentorId,
+						noFreeBot.getMessage());
+			}
+		}
+		return MeetingResponse.fromEntity(created);
+	}
+
+	/** A meeting whose startup and mentor the caller has already settled and checked. */
 	@Transactional
 	public MeetingResponse create(CreateMeetingRequest request) {
+		if (request.organizationId() == null) {
+			throw new InvalidRequestException("organizationId is required");
+		}
+		return MeetingResponse.fromEntity(createMeeting(request, true));
+	}
+
+	// The team hears about a program meeting once, not once for every mentor's copy.
+	private Meeting createMeeting(CreateMeetingRequest request, boolean notifyTeam) {
 		AppUser mentor = null;
 		if (request.mentorId() != null) {
 			mentor = domainLookupService.requireUser(request.mentorId());
@@ -113,11 +187,13 @@ public class MeetingService {
 		copyBotDispatchIfSameLink(meeting);
 		transcriptBotCapacity.requireSlot(meeting);
 		Meeting saved = meetingRepository.save(meeting);
-		notifyOrgMentees(saved);
+		if (notifyTeam) {
+			notifyOrgMentees(saved);
+		}
 		if (mentor != null) {
 			documentRequestService.saveTitlesOnMeeting(saved, mentor, request.requestedDocuments());
 		}
-		return MeetingResponse.fromEntity(saved);
+		return saved;
 	}
 
 	private void notifyOrgMentees(Meeting meeting) {
@@ -197,6 +273,9 @@ public class MeetingService {
 		}
 		Meeting source = requireMeeting(meetingId);
 		requireMentorOrAdmin(source, actorId);
+		if (actorId != null && isMeetingMentor(source, actorId)) {
+			requireMayInvite(source, actorId, request);
+		}
 		Organization organization = request.organizationId() == null
 				? source.getOrganization()
 				: domainLookupService.requireOrganization(request.organizationId());
@@ -215,6 +294,19 @@ public class MeetingService {
 		return MeetingResponse.fromEntity(meetingRepository.save(copy));
 	}
 
+	// What the mentor may bring in: a mentor they share a program with, and a startup they may plan a meeting with.
+	private void requireMayInvite(Meeting source, UUID mentorId, InviteMeetingGuestRequest request) {
+		if (request.mentorId() != null) {
+			mentorMeetingTargets.requireGuestMentor(mentorId, request.mentorId());
+		}
+		UUID organizationId = request.organizationId();
+		boolean sameStartup = organizationId == null
+				|| (source.getOrganization() != null && organizationId.equals(source.getOrganization().getId()));
+		if (!sameStartup) {
+			mentorMeetingTargets.resolve(mentorId, null, request.programId(), organizationId);
+		}
+	}
+
 	@Transactional
 	public void deleteRoom(UUID meetingId, @Nullable UUID actorId) {
 		Meeting meeting = requireMeeting(meetingId);
@@ -222,9 +314,19 @@ public class MeetingService {
 		meetingRepository.deleteAll(roommates(meeting));
 	}
 
+	/**
+	 * The meetings of a request's mentor and startup, for the mentor, the startup's team and staff.
+	 *
+	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 */
 	@Transactional(readOnly = true)
-	public List<MeetingResponse> findTimelineForRequest(UUID mentorshipRequestId) {
+	public List<MeetingResponse> findTimelineForRequest(UUID mentorshipRequestId, @Nullable UUID actorId) {
 		MentorshipRequest request = requireMentorshipRequest(mentorshipRequestId);
+		if (actorId != null && !actorId.equals(request.getMentor().getId())
+				&& !startupAccessService.isTeamOrStaff(domainLookupService.requireUser(actorId),
+						request.getOrganization().getId())) {
+			throw new ResourceNotFoundException("Mentorship request not found: " + mentorshipRequestId);
+		}
 		return meetingRepository
 				.findByMentorIdAndOrganizationIdOrderByScheduledAtDesc(
 						request.getMentor().getId(), request.getOrganization().getId())
