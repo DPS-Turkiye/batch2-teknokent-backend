@@ -163,8 +163,8 @@ public class SecurityConfig {
 						// Every admin service checks AdminAccess itself; this is the second lock on the door.
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
 						.anyRequest().authenticated())
-				// Nobody signed in is a 401, which the frontend reads as "start a session"; without HTTP Basic,
-				// Spring would answer 403 and the browser could not tell it from a refusal.
+				// Nobody signed in is a 401, which the frontend reads as "start a session"; Spring's default here is
+				// 403, which the browser could not tell from a refusal.
 				.exceptionHandling(errors -> errors
 						.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 				.cors(Customizer.withDefaults())
