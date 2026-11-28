@@ -16,6 +16,7 @@ import com.dps.teknokent.config.RateLimitingConfig;
 import com.dps.teknokent.config.RateLimitingConfig.TokenBucket;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.security.FirebaseIdentity;
+import com.dps.teknokent.util.ClientAddressKey;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -43,6 +44,17 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	private static final UrlPathHelper URL_PATH_HELPER = new UrlPathHelper();
 	private static final Pattern WEEKLY_PROGRAM_READ_PATH = Pattern
 			.compile("/api/coordinator/programs/[^/]+/weekly-program/read");
+	private static final String LTI_LOGIN_PATH = "/api/lti/login";
+	private static final Pattern INSTITUTION_LOGIN_START_PATH = Pattern
+			.compile("/api/auth/institution/[^/]+/start");
+
+	/**
+	 * Starting a Moodle launch or an institution sign-in needs no sign-in and stores a state each time, so a script
+	 * could fill the store. Per address, and generous enough for a lecture hall opening office hours at once behind
+	 * one campus address.
+	 */
+	private static final long SIGN_IN_START_PER_ADDRESS_CAPACITY = 120;
+	private static final long SIGN_IN_START_WINDOW_MS = 60_000;
 
 	/**
 	 * Each CV, syllabus or weekly program parse runs OCR and a paid LLM call, so it gets a far tighter budget than the
@@ -100,6 +112,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 			return List.of(rateLimitingConfig.resolveBucket(
 					"cv_parse:" + getCallerIdentifier(request), CV_PARSE_CAPACITY, CV_PARSE_WINDOW_MS));
 		}
+		if (isSignInStart(path)) {
+			return List.of(rateLimitingConfig.resolveBucket(
+					"sign_in_start_ip:" + clientAddress(request), SIGN_IN_START_PER_ADDRESS_CAPACITY,
+					SIGN_IN_START_WINDOW_MS));
+		}
 		if (shouldApplyRateLimit(request.getRequestURI())) {
 			return List.of(rateLimitingConfig.resolveBucket(clientAddress(request)));
 		}
@@ -110,6 +127,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		return CV_PREVIEW_PATH.equals(path) || path.startsWith(CV_PREVIEW_PATH + "/documents/");
 	}
 
+	private static boolean isSignInStart(String path) {
+		return LTI_LOGIN_PATH.equals(path) || INSTITUTION_LOGIN_START_PATH.matcher(path).matches();
+	}
+
 	private static boolean isCvParse(String path) {
 		return CV_PARSE_PATH.equals(path)
 				|| SYLLABUS_PARSE_PATH.equals(path)
@@ -118,8 +139,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
 	/**
 	 * Keyed per account rather than per address, so founders sharing one office network do not use up each
-	 * other's budget. This filter runs after Spring Security, so the caller is already resolved; the service
-	 * Basic login is one shared identity and falls back to the address.
+	 * other's budget. This filter runs after Spring Security, so the caller is already resolved: an account (session
+	 * cookie or Firebase token) or a Firebase login without one yet. Anyone else (signed out, or an office-hours
+	 * session, which is no Menton account) is budgeted by address.
 	 */
 	private String getCallerIdentifier(HttpServletRequest request) {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -142,18 +164,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		return false;
 	}
 
-	/**
-	 * The ALB appends the address it saw to whatever X-Forwarded-For the caller sent, so only the last
-	 * entry is ours; the first, and X-Real-IP, are whatever the caller chose to write.
-	 */
-	// ponytail: trusts exactly one proxy hop (the ALB, xff_header_processing_mode = append; 8080 accepts only
-	// the ALB's security group). If another proxy is added in front, skip that many trailing entries.
 	static String clientAddress(HttpServletRequest request) {
-		String forwardedFor = request.getHeader("X-Forwarded-For");
-		if (forwardedFor != null && !forwardedFor.isBlank()) {
-			String[] hops = forwardedFor.split(",");
-			return hops[hops.length - 1].trim();
-		}
-		return request.getRemoteAddr();
+		return ClientAddressKey.callerAddress(request);
 	}
 }

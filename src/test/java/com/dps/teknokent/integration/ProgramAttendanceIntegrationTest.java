@@ -1,10 +1,10 @@
 package com.dps.teknokent.integration;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -150,7 +150,7 @@ class ProgramAttendanceIntegrationTest {
 			assertThat(row.getMethod()).isEqualTo(AttendanceMethod.QR);
 			assertThat(row.getRecordedBy()).isNull();
 		});
-		asProxy(get(MINE), founder).andExpect(status().isOk())
+		asUser(get(MINE), founder).andExpect(status().isOk())
 				.andExpect(jsonPath("$.state").value("OPEN"))
 				.andExpect(jsonPath("$.week").value(2))
 				.andExpect(jsonPath("$.sessions.length()").value(2))
@@ -167,7 +167,7 @@ class ProgramAttendanceIntegrationTest {
 		assertThat(first).hasSize(43).matches("[A-Za-z0-9_-]+");
 		assertThat(qrToken(2, AttendanceSessionKind.LESSON)).isEqualTo(first);
 
-		String renewed = token(asProxy(post(SESSION + "/qr/regenerate", program.getId(), 2, "LESSON"), coordinator)
+		String renewed = token(asUser(post(SESSION + "/qr/regenerate", program.getId(), 2, "LESSON"), coordinator)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.date").value(today.toString())));
 
@@ -249,7 +249,7 @@ class ProgramAttendanceIntegrationTest {
 
 	@Test
 	void theWeeklySelfCheckInIsGone() throws Exception {
-		mockMvc.perform(post(MINE).with(httpBasic("test", "test")).contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post(MINE).with(signedInAs(founder)).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + founder.getId() + "\",\"week\":2}"))
 				.andExpect(status().is4xxClientError());
 		assertThat(attendanceRepository.findByProgramId(program.getId())).isEmpty();
@@ -257,26 +257,26 @@ class ProgramAttendanceIntegrationTest {
 
 	@Test
 	void onlyTheProgramsCoordinatorsAndAdminsManageItsCodes() throws Exception {
-		asProxy(get(SESSIONS, program.getId()), admin).andExpect(status().isOk());
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "LESSON"), admin).andExpect(status().isOk());
-		asProxy(get(SESSIONS, program.getId()), otherCoordinator).andExpect(status().isForbidden());
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "LESSON"), otherCoordinator)
+		asUser(get(SESSIONS, program.getId()), admin).andExpect(status().isOk());
+		asUser(post(SESSION + "/qr", program.getId(), 2, "LESSON"), admin).andExpect(status().isOk());
+		asUser(get(SESSIONS, program.getId()), otherCoordinator).andExpect(status().isForbidden());
+		asUser(post(SESSION + "/qr", program.getId(), 2, "LESSON"), otherCoordinator)
 				.andExpect(status().isForbidden());
-		asProxy(post(SESSION + "/qr/regenerate", program.getId(), 2, "LESSON"), founder)
+		asUser(post(SESSION + "/qr/regenerate", program.getId(), 2, "LESSON"), founder)
 				.andExpect(status().isForbidden());
-		asProxy(put(MARK, program.getId(), 2, "LESSON", founder.getId()), founder)
+		asUser(put(MARK, program.getId(), 2, "LESSON", founder.getId()), founder)
 				.andExpect(status().isForbidden());
-		asProxy(delete(MARK, program.getId(), 2, "LESSON", founder.getId()), otherCoordinator)
+		asUser(delete(MARK, program.getId(), 2, "LESSON", founder.getId()), otherCoordinator)
 				.andExpect(status().isForbidden());
-		asProxy(get(REPORT, program.getId()), otherCoordinator).andExpect(status().isForbidden());
-		asProxy(get(REPORT + "/export", program.getId()), founder).andExpect(status().isForbidden());
+		asUser(get(REPORT, program.getId()), otherCoordinator).andExpect(status().isForbidden());
+		asUser(get(REPORT + "/export", program.getId()), founder).andExpect(status().isForbidden());
 	}
 
 	@Test
 	void theSessionsListEveryWeeksLessonAndWorkshop() throws Exception {
 		checkIn(founder, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk());
 
-		asProxy(get(SESSIONS, program.getId()), coordinator).andExpect(status().isOk())
+		asUser(get(SESSIONS, program.getId()), coordinator).andExpect(status().isOk())
 				.andExpect(jsonPath("$.attendanceEnabled").value(true))
 				.andExpect(jsonPath("$.programName").value("Katılım Programı"))
 				.andExpect(jsonPath("$.sessions[0].week").value(1))
@@ -293,12 +293,12 @@ class ProgramAttendanceIntegrationTest {
 
 	@Test
 	void aSessionThePlanDoesNotHaveHasNoCode() throws Exception {
-		asProxy(post(SESSION + "/qr", program.getId(), 1, "WORKSHOP"), coordinator)
+		asUser(post(SESSION + "/qr", program.getId(), 1, "WORKSHOP"), coordinator)
 				.andExpect(status().isNotFound());
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "WEEK"), coordinator).andExpect(status().isNotFound());
-		asProxy(post(SESSION + "/qr", program.getId(), 99, "LESSON"), coordinator).andExpect(status().isNotFound());
-		asProxy(post(SESSION + "/qr", program.getId(), 0, "LESSON"), coordinator).andExpect(status().isNotFound());
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "lesson"), coordinator)
+		asUser(post(SESSION + "/qr", program.getId(), 2, "WEEK"), coordinator).andExpect(status().isNotFound());
+		asUser(post(SESSION + "/qr", program.getId(), 99, "LESSON"), coordinator).andExpect(status().isNotFound());
+		asUser(post(SESSION + "/qr", program.getId(), 0, "LESSON"), coordinator).andExpect(status().isNotFound());
+		asUser(post(SESSION + "/qr", program.getId(), 2, "lesson"), coordinator)
 				.andExpect(status().isBadRequest());
 	}
 
@@ -314,15 +314,15 @@ class ProgramAttendanceIntegrationTest {
 				.andExpect(jsonPath("$.code").value("ATTENDANCE_QR_NOT_VALID"))
 				.andExpect(jsonPath("$.message").value("Bu QR şu an geçerli değil."));
 		// The coordinators may be told it is off.
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "LESSON"), coordinator)
+		asUser(post(SESSION + "/qr", program.getId(), 2, "LESSON"), coordinator)
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("ATTENDANCE_OFF"));
-		asProxy(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isConflict());
-		asProxy(get(MINE), founder).andExpect(jsonPath("$.state").value("DISABLED"))
+		asUser(get(MINE), founder).andExpect(jsonPath("$.state").value("DISABLED"))
 				.andExpect(jsonPath("$.week").doesNotExist())
 				.andExpect(jsonPath("$.sessions.length()").value(0));
-		asProxy(get(REPORT, program.getId()), coordinator).andExpect(status().isOk())
+		asUser(get(REPORT, program.getId()), coordinator).andExpect(status().isOk())
 				.andExpect(jsonPath("$.attendanceEnabled").value(false))
 				.andExpect(jsonPath("$.sessions[1].kind").value("WEEK"))
 				.andExpect(jsonPath("$.sessions[1].checkedIn").value(1));
@@ -348,41 +348,41 @@ class ProgramAttendanceIntegrationTest {
 
 		checkIn(teammate, token).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("ATTENDANCE_QR_NOT_VALID"));
-		asProxy(post(SESSION + "/qr", program.getId(), 2, "LESSON"), coordinator)
+		asUser(post(SESSION + "/qr", program.getId(), 2, "LESSON"), coordinator)
 				.andExpect(status().isBadRequest());
-		asProxy(get(MINE), founder).andExpect(jsonPath("$.state").value("UNSCHEDULED"));
-		asProxy(get(REPORT, program.getId()), coordinator).andExpect(status().isOk())
+		asUser(get(MINE), founder).andExpect(jsonPath("$.state").value("UNSCHEDULED"));
+		asUser(get(REPORT, program.getId()), coordinator).andExpect(status().isOk())
 				.andExpect(jsonPath("$.sessions[1].checkedIn").value(1));
 	}
 
 	@Test
 	void aCoordinatorMarksAParticipantPresentByHandAndRemovesIt() throws Exception {
-		asProxy(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isNoContent());
-		asProxy(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isNoContent());
 
 		assertThat(attendanceRepository.findByProgramId(program.getId())).singleElement().satisfies(row -> {
 			assertThat(row.getMethod()).isEqualTo(AttendanceMethod.MANUAL);
 			assertThat(row.getRecordedBy()).isEqualTo(coordinator.getId());
 		});
-		asProxy(get(REPORT, program.getId()), coordinator)
+		asUser(get(REPORT, program.getId()), coordinator)
 				.andExpect(jsonPath("$.participants[1].name").value("Mert Kaya"))
 				.andExpect(jsonPath("$.participants[1].marks[1].attended").value(true))
 				.andExpect(jsonPath("$.participants[1].marks[1].method").value("MANUAL"));
 
-		asProxy(delete(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+		asUser(delete(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isNoContent());
 		assertThat(attendanceRepository.findByProgramId(program.getId())).isEmpty();
 	}
 
 	@Test
 	void aCoordinatorCannotMarkAFutureSessionOrSomeoneOutsideTheProgram() throws Exception {
-		asProxy(put(MARK, program.getId(), 2, "WORKSHOP", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "WORKSHOP", teammate.getId()), coordinator)
 				.andExpect(status().isBadRequest());
-		asProxy(put(MARK, program.getId(), 2, "LESSON", otherProgramsMentee.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", otherProgramsMentee.getId()), coordinator)
 				.andExpect(status().isBadRequest());
-		asProxy(put(MARK, program.getId(), 2, "LESSON", UUID.randomUUID()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", UUID.randomUUID()), coordinator)
 				.andExpect(status().isBadRequest());
 		assertThat(attendanceRepository.findByProgramId(program.getId())).isEmpty();
 	}
@@ -392,7 +392,7 @@ class ProgramAttendanceIntegrationTest {
 		legacy(founder, 1);
 		checkIn(founder, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk());
 
-		asProxy(get(REPORT, program.getId()), coordinator)
+		asUser(get(REPORT, program.getId()), coordinator)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.attendanceEnabled").value(true))
 				// Week 2's workshop is in two days, so it has no column yet.
@@ -422,12 +422,12 @@ class ProgramAttendanceIntegrationTest {
 
 	@Test
 	void theDateRangeNarrowsTheWeeks() throws Exception {
-		asProxy(get(REPORT, program.getId()).param("from", today.toString()).param("to", today.toString()),
+		asUser(get(REPORT, program.getId()).param("from", today.toString()).param("to", today.toString()),
 				coordinator)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.sessions.length()").value(1))
 				.andExpect(jsonPath("$.sessions[0].week").value(2));
-		asProxy(get(REPORT, program.getId()).param("from", today.toString())
+		asUser(get(REPORT, program.getId()).param("from", today.toString())
 				.param("to", today.minusDays(1).toString()), coordinator)
 				.andExpect(status().isBadRequest());
 	}
@@ -437,8 +437,8 @@ class ProgramAttendanceIntegrationTest {
 		Program later = program("Gelecek Program", admin, today.plusDays(5), today.plusDays(60));
 		AppUser early = user("Erken Katılımcı", UserRole.MENTEE, team("Erken Takım", later));
 
-		asProxy(get(MINE), early).andExpect(jsonPath("$.state").value("NOT_STARTED"));
-		asProxy(get(REPORT, later.getId()), admin)
+		asUser(get(MINE), early).andExpect(jsonPath("$.state").value("NOT_STARTED"));
+		asUser(get(REPORT, later.getId()), admin)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.sessions.length()").value(0))
 				.andExpect(jsonPath("$.participants.length()").value(0));
@@ -447,10 +447,10 @@ class ProgramAttendanceIntegrationTest {
 	@Test
 	void someoneOutsideAnyProgramHasNoAttendance() throws Exception {
 		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
-		asProxy(get(MINE), mentor).andExpect(jsonPath("$.state").value("NO_PROGRAM"));
+		asUser(get(MINE), mentor).andExpect(jsonPath("$.state").value("NO_PROGRAM"));
 		teammate.setStatus(UserAccountStatus.PENDING);
 		userRepository.saveAndFlush(teammate);
-		asProxy(get(MINE), teammate).andExpect(status().isForbidden());
+		asUser(get(MINE), teammate).andExpect(status().isForbidden());
 	}
 
 	@Test
@@ -469,7 +469,7 @@ class ProgramAttendanceIntegrationTest {
 		userRepository.saveAndFlush(teamless);
 
 		checkIn(student, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk());
-		asProxy(get(REPORT, program.getId()), coordinator)
+		asUser(get(REPORT, program.getId()), coordinator)
 				.andExpect(jsonPath("$.participants[?(@.name == 'Ayşe Yılmaz')].attendedSessions")
 						.value(Matchers.contains(1)))
 				.andExpect(jsonPath("$.participants[?(@.name == 'Ayşe Yılmaz')].teamName")
@@ -482,13 +482,13 @@ class ProgramAttendanceIntegrationTest {
 	@Test
 	void aParticipantWhoLeftKeepsTheirSessionWithoutLoweringTheRest() throws Exception {
 		Program third = program("Üçüncü Program", admin, today.minusDays(30), today.plusDays(30));
-		asProxy(put(MARK, program.getId(), 1, "LESSON", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 1, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isNoContent());
 		teammate.setOrganization(team("Yeni Takım", third));
 		userRepository.saveAndFlush(teammate);
 		checkIn(founder, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk());
 
-		asProxy(get(REPORT, program.getId()), coordinator)
+		asUser(get(REPORT, program.getId()), coordinator)
 				.andExpect(jsonPath("$.sessions[0].participants").value(2))
 				.andExpect(jsonPath("$.sessions[0].rate").value(50))
 				.andExpect(jsonPath("$.sessions[1].participants").value(1))
@@ -496,7 +496,7 @@ class ProgramAttendanceIntegrationTest {
 				.andExpect(jsonPath("$.participants[1].name").value("Mert Kaya"))
 				.andExpect(jsonPath("$.participants[1].current").value(false))
 				.andExpect(jsonPath("$.participants[1].teamName").doesNotExist());
-		asProxy(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+		asUser(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
 				.andExpect(status().isBadRequest());
 	}
 
@@ -505,7 +505,7 @@ class ProgramAttendanceIntegrationTest {
 		legacy(founder, 1);
 		checkIn(founder, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk());
 
-		asProxy(get(REPORT + "/export", program.getId()), coordinator)
+		asUser(get(REPORT + "/export", program.getId()), coordinator)
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type",
 						"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
@@ -528,22 +528,21 @@ class ProgramAttendanceIntegrationTest {
 	void theTokenOnlyGoesToTheCoordinatorAskingForTheCode() throws Exception {
 		String token = qrToken(2, AttendanceSessionKind.LESSON);
 
-		asProxy(get(SESSIONS, program.getId()), coordinator).andExpect(content().string(not(containsString(token))));
-		asProxy(get(MINE), founder).andExpect(content().string(not(containsString(token))));
+		asUser(get(SESSIONS, program.getId()), coordinator).andExpect(content().string(not(containsString(token))));
+		asUser(get(MINE), founder).andExpect(content().string(not(containsString(token))));
 		checkIn(founder, token).andExpect(content().string(not(containsString(token))));
 	}
 
 	private String csv() throws Exception {
 		return new String(mockMvc.perform(get(REPORT + "/export", program.getId())
 				.param("format", "CSV")
-				.param("actorId", coordinator.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(coordinator)))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
 	}
 
 	private String qrToken(int week, AttendanceSessionKind kind) throws Exception {
-		return token(asProxy(post(SESSION + "/qr", program.getId(), week, kind.name()), coordinator)
+		return token(asUser(post(SESSION + "/qr", program.getId(), week, kind.name()), coordinator)
 				.andExpect(status().isOk()));
 	}
 
@@ -554,14 +553,14 @@ class ProgramAttendanceIntegrationTest {
 
 	private ResultActions checkIn(AppUser actor, String token) throws Exception {
 		return mockMvc.perform(post(CHECK_IN)
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(body(actor, token)));
 	}
 
 	private ResultActions settings(AppUser actor, boolean attendanceEnabled) throws Exception {
 		return mockMvc.perform(put("/api/coordinator/programs/{id}", program.getId())
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\",\"name\":\"Katılım Programı\",\"startDate\":\""
 						+ program.getStartDate() + "\",\"endDate\":\"" + program.getEndDate()
@@ -572,8 +571,8 @@ class ProgramAttendanceIntegrationTest {
 		return "{\"actorId\":\"" + actor.getId() + "\",\"token\":\"" + token + "\"}";
 	}
 
-	private ResultActions asProxy(MockHttpServletRequestBuilder request, AppUser actor) throws Exception {
-		return mockMvc.perform(request.param("actorId", actor.getId().toString()).with(httpBasic("test", "test")));
+	private ResultActions asUser(MockHttpServletRequestBuilder request, AppUser actor) throws Exception {
+		return mockMvc.perform(request.with(signedInAs(actor)));
 	}
 
 	private void legacy(AppUser person, int week) {

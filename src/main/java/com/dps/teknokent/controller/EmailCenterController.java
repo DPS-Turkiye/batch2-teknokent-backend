@@ -3,6 +3,7 @@ package com.dps.teknokent.controller;
 import java.util.List;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -79,13 +80,15 @@ public class EmailCenterController {
 	}
 
 	@PostMapping("/campaigns/{id}/test")
-	public EmailCampaignResponse.Detail sendTest(@PathVariable UUID id, @Valid @RequestBody ActorRequest request) {
-		return campaignService.sendTest(CurrentActor.resolve(request.actorId()), id);
+	public EmailCampaignResponse.Detail sendTest(@PathVariable UUID id,
+			@RequestBody(required = false) @Nullable ActorRequest request) {
+		return campaignService.sendTest(actor(request), id);
 	}
 
 	@PostMapping("/campaigns/{id}/review")
-	public EmailCampaignResponse.Detail review(@PathVariable UUID id, @Valid @RequestBody ActorRequest request) {
-		return campaignService.review(CurrentActor.resolve(request.actorId()), id);
+	public EmailCampaignResponse.Detail review(@PathVariable UUID id,
+			@RequestBody(required = false) @Nullable ActorRequest request) {
+		return campaignService.review(actor(request), id);
 	}
 
 	@PostMapping("/campaigns/{id}/send")
@@ -96,8 +99,9 @@ public class EmailCenterController {
 	}
 
 	@PostMapping("/campaigns/{id}/stop")
-	public EmailCampaignResponse.Detail stop(@PathVariable UUID id, @Valid @RequestBody ActorRequest request) {
-		return campaignService.stop(CurrentActor.resolve(request.actorId()), id);
+	public EmailCampaignResponse.Detail stop(@PathVariable UUID id,
+			@RequestBody(required = false) @Nullable ActorRequest request) {
+		return campaignService.stop(actor(request), id);
 	}
 
 	/** From the link in a mail, without an account: the token is the proof. Answers the same for any token. */
@@ -105,5 +109,10 @@ public class EmailCenterController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void unsubscribe(@Valid @RequestBody UnsubscribeEmailRequest request) {
 		suppressionService.unsubscribe(request.token());
+	}
+
+	/** The browser sends these without a body; an {@code actorId} in one is ignored. */
+	private static UUID actor(@Nullable ActorRequest request) {
+		return CurrentActor.resolve(request == null ? null : request.actorId());
 	}
 }

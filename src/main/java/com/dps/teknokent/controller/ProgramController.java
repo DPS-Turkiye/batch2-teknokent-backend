@@ -5,8 +5,6 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,7 +31,7 @@ import com.dps.teknokent.dto.responses.ProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramWeekResponse;
 import com.dps.teknokent.dto.responses.ProgramWeeksSoFarResponse;
 import com.dps.teknokent.exception.InvalidRequestException;
-import com.dps.teknokent.security.AppUserPrincipal;
+import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.ProgramCalendarService;
 import com.dps.teknokent.service.ProgramService;
 import com.dps.teknokent.service.ProgramWeekService;
@@ -54,7 +52,7 @@ public class ProgramController {
 
 	@GetMapping
 	public List<ProgramResponse> list(@RequestParam(required = false) UUID actorId) {
-		return programService.list(resolveActorId(actorId));
+		return programService.list(CurrentActor.resolve(actorId));
 	}
 
 	/**
@@ -73,7 +71,7 @@ public class ProgramController {
 	 */
 	@GetMapping("/mine")
 	public OrganizationProgramsResponse mine(@RequestParam(required = false) UUID actorId) {
-		return programService.listForOrganization(resolveActorId(actorId));
+		return programService.listForOrganization(CurrentActor.resolve(actorId));
 	}
 
 	/** Events and deadlines of the programs the caller's startup is in, or the caller mentors in. */
@@ -82,7 +80,7 @@ public class ProgramController {
 			@RequestParam Instant from,
 			@RequestParam Instant to,
 			@RequestParam(required = false) UUID actorId) {
-		UUID resolved = resolveActorId(actorId);
+		UUID resolved = CurrentActor.resolve(actorId);
 		if (resolved == null) {
 			throw new InvalidRequestException("actorId is required");
 		}
@@ -94,7 +92,7 @@ public class ProgramController {
 	public ProgramWeekResponse thisWeek(
 			@RequestParam(required = false) UUID programId,
 			@RequestParam(required = false) UUID actorId) {
-		UUID resolved = resolveActorId(actorId);
+		UUID resolved = CurrentActor.resolve(actorId);
 		if (resolved == null) {
 			throw new InvalidRequestException("actorId is required");
 		}
@@ -106,7 +104,7 @@ public class ProgramController {
 	public ProgramWeeksSoFarResponse weeksSoFar(
 			@RequestParam(required = false) UUID programId,
 			@RequestParam(required = false) UUID actorId) {
-		UUID resolved = resolveActorId(actorId);
+		UUID resolved = CurrentActor.resolve(actorId);
 		if (resolved == null) {
 			throw new InvalidRequestException("actorId is required");
 		}
@@ -115,32 +113,32 @@ public class ProgramController {
 
 	@PutMapping("/mine/active")
 	public OrganizationProgramsResponse setActiveProgram(@Valid @RequestBody SetActiveProgramRequest request) {
-		return programService.setActiveProgram(resolveActorId(request.actorId()), request.programId());
+		return programService.setActiveProgram(CurrentActor.resolve(request.actorId()), request.programId());
 	}
 
 	@GetMapping("/invitations")
 	public List<ProgramInvitationResponse> invitations(@RequestParam(required = false) UUID actorId) {
-		return programService.listInvitations(resolveActorId(actorId));
+		return programService.listInvitations(CurrentActor.resolve(actorId));
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public ProgramResponse create(@Valid @RequestBody CreateProgramRequest request) {
-		return programService.create(resolveActorId(request.actorId()), request.name());
+		return programService.create(CurrentActor.resolve(request.actorId()), request.name());
 	}
 
 	@GetMapping("/{id}")
 	public ProgramDetailResponse findById(
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId) {
-		return programService.findDetail(resolveActorId(actorId), id);
+		return programService.findDetail(CurrentActor.resolve(actorId), id);
 	}
 
 	@PutMapping("/{id}/status")
 	public ProgramResponse setStatus(
 			@PathVariable UUID id,
 			@Valid @RequestBody SetProgramStatusRequest request) {
-		return programService.setStatus(resolveActorId(request.actorId()), id, request.status());
+		return programService.setStatus(CurrentActor.resolve(request.actorId()), id, request.status());
 	}
 
 	@PostMapping("/{id}/startups")
@@ -148,7 +146,7 @@ public class ProgramController {
 	public ProgramResponse addStartup(
 			@PathVariable UUID id,
 			@Valid @RequestBody AddProgramStartupRequest request) {
-		return programService.addStartup(resolveActorId(request.actorId()), id, request.organizationId());
+		return programService.addStartup(CurrentActor.resolve(request.actorId()), id, request.organizationId());
 	}
 
 	@DeleteMapping("/{id}/startups/{organizationId}")
@@ -156,7 +154,7 @@ public class ProgramController {
 			@PathVariable UUID id,
 			@PathVariable UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
-		return programService.removeStartup(resolveActorId(actorId), id, organizationId);
+		return programService.removeStartup(CurrentActor.resolve(actorId), id, organizationId);
 	}
 
 	@PostMapping("/{id}/mentors")
@@ -164,7 +162,7 @@ public class ProgramController {
 	public ProgramResponse inviteMentor(
 			@PathVariable UUID id,
 			@Valid @RequestBody AddProgramMentorRequest request) {
-		return programService.inviteMentor(resolveActorId(request.actorId()), id, request.mentorId());
+		return programService.inviteMentor(CurrentActor.resolve(request.actorId()), id, request.mentorId());
 	}
 
 	@PostMapping("/{id}/mentor-requests")
@@ -172,7 +170,7 @@ public class ProgramController {
 	public ProgramResponse requestToJoin(
 			@PathVariable UUID id,
 			@RequestParam(required = false) UUID actorId) {
-		return programService.requestToJoin(resolveActorId(actorId), id);
+		return programService.requestToJoin(CurrentActor.resolve(actorId), id);
 	}
 
 	@PostMapping("/{id}/mentor-requests/{mentorId}/decide")
@@ -181,7 +179,7 @@ public class ProgramController {
 			@PathVariable UUID mentorId,
 			@Valid @RequestBody DecideProgramMembershipRequest request) {
 		return programService.decideMentorRequest(
-				resolveActorId(request.actorId()),
+				CurrentActor.resolve(request.actorId()),
 				id,
 				mentorId,
 				Boolean.TRUE.equals(request.accepted()));
@@ -192,16 +190,8 @@ public class ProgramController {
 			@PathVariable UUID id,
 			@Valid @RequestBody DecideProgramMembershipRequest request) {
 		return programService.decideInvitation(
-				resolveActorId(request.actorId()),
+				CurrentActor.resolve(request.actorId()),
 				id,
 				Boolean.TRUE.equals(request.accepted()));
-	}
-
-	private static UUID resolveActorId(UUID requestedActorId) {
-		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-		if (authentication != null && authentication.getPrincipal() instanceof AppUserPrincipal principal) {
-			return principal.id();
-		}
-		return requestedActorId;
 	}
 }

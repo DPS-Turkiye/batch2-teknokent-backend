@@ -155,7 +155,7 @@ public class MentorLabelService {
 	 * profile and the recommendation cards all read this.
 	 */
 	@Transactional(readOnly = true)
-	public MentorLabelResponse.Directory directory(@Nullable UUID actorId) {
+	public MentorLabelResponse.Directory directory(UUID actorId) {
 		Optional<Program> program = approvedActor(actorId)
 				.filter(actor -> actor.has(UserRole.MENTEE))
 				.flatMap(menteeProgramService::programOf)
@@ -178,7 +178,7 @@ public class MentorLabelService {
 	 * and programs where the mentor carries no label, are left out.
 	 */
 	@Transactional(readOnly = true)
-	public List<MentorLabelResponse.ProgramLabels> ofMentor(UUID mentorId, @Nullable UUID actorId) {
+	public List<MentorLabelResponse.ProgramLabels> ofMentor(UUID mentorId, UUID actorId) {
 		Optional<AppUser> viewer = approvedActor(actorId);
 		if (viewer.isEmpty()) {
 			return List.of();
@@ -233,10 +233,7 @@ public class MentorLabelService {
 		return Set.of();
 	}
 
-	private Optional<AppUser> approvedActor(@Nullable UUID actorId) {
-		if (actorId == null) {
-			return Optional.empty();
-		}
+	private Optional<AppUser> approvedActor(UUID actorId) {
 		return appUserRepository.findById(actorId).filter(user -> user.getStatus() == UserAccountStatus.APPROVED);
 	}
 

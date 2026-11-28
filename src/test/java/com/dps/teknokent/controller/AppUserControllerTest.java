@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -85,8 +86,7 @@ class AppUserControllerTest {
 				null,
 				false)));
 
-		mockMvc.perform(get("/api/users").param("role", "MENTOR").param("actorId", ADMIN_ID.toString())
-				.with(user("test-user")))
+		mockMvc.perform(get("/api/users").param("role", "MENTOR").with(signedInAs(ADMIN_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].id").value(userId.toString()))
 				.andExpect(jsonPath("$[0].email").value("mentor@teknokent.demo"))
@@ -110,7 +110,7 @@ class AppUserControllerTest {
 				null,
 				false));
 
-		mockMvc.perform(get("/api/users/{id}", userId).param("actorId", ADMIN_ID.toString()).with(user("test-user")))
+		mockMvc.perform(get("/api/users/{id}", userId).with(signedInAs(ADMIN_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(userId.toString()))
 				.andExpect(jsonPath("$.fullName").value("Elif Demir"))
@@ -146,7 +146,7 @@ class AppUserControllerTest {
 						null,
 						false)));
 
-		mockMvc.perform(get("/api/users").param("actorId", ADMIN_ID.toString()).with(user("test-user")))
+		mockMvc.perform(get("/api/users").with(signedInAs(ADMIN_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].email").value("admin@teknokent.demo"))
 				.andExpect(jsonPath("$[1].role").value("MENTOR"));
@@ -189,7 +189,7 @@ class AppUserControllerTest {
 						"ABCD2345"));
 
 		mockMvc.perform(patch("/api/users/{id}/status", userId)
-				.with(user("test-user"))
+				.with(signedInAs(adminId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -249,7 +249,7 @@ class AppUserControllerTest {
 	}
 
 	@Test
-	void revokesSignInsForTheServiceCredentialActor() throws Exception {
+	void revokesSignInsForTheSignedInAdmin() throws Exception {
 		UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000811");
 		UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000001");
 		Instant revokedAt = Instant.parse("2026-10-23T15:00:00Z");
@@ -258,7 +258,7 @@ class AppUserControllerTest {
 				null, null, "Kurucu", revokedAt, false));
 
 		mockMvc.perform(post("/api/users/{id}/sign-ins/revoke", userId)
-				.with(user("test-user"))
+				.with(signedInAs(adminId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{ "actorId": "%s" }
@@ -285,9 +285,9 @@ class AppUserControllerTest {
 	}
 
 	@Test
-	void theAccountListNamesWhoIsAsking() throws Exception {
+	void theAccountListIsOnlyForASignedInAccount() throws Exception {
 		mockMvc.perform(get("/api/users").with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -296,18 +296,18 @@ class AppUserControllerTest {
 		when(appUserService.findAll(eq(mentee), isNull(), isNull()))
 				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Only an admin can list accounts"));
 
-		mockMvc.perform(get("/api/users").param("actorId", mentee.toString()).with(user("test-user")))
+		mockMvc.perform(get("/api/users").with(signedInAs(mentee)))
 				.andExpect(status().isForbidden());
 	}
 
 	@Test
-	void aProfileNamesWhoIsAsking() throws Exception {
+	void aProfileIsOnlyForASignedInAccount() throws Exception {
 		UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000105");
 
 		mockMvc.perform(get("/api/users/{id}/profile", userId).with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/api/users/{id}", userId).with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -316,8 +316,7 @@ class AppUserControllerTest {
 		when(appUserService.findProfile(ADMIN_ID, userId)).thenReturn(new UserProfileResponse(
 				userId, "Örnek Kişi", "kisi@example.test", null, null, null, null, List.of(), List.of()));
 
-		mockMvc.perform(get("/api/users/{id}/profile", userId).param("actorId", ADMIN_ID.toString())
-				.with(user("test-user")))
+		mockMvc.perform(get("/api/users/{id}/profile", userId).with(signedInAs(ADMIN_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.fullName").value("Örnek Kişi"));
 	}
@@ -331,11 +330,9 @@ class AppUserControllerTest {
 		when(appUserService.findById(stranger, userId))
 				.thenThrow(new ResourceNotFoundException("User not found: " + userId));
 
-		mockMvc.perform(get("/api/users/{id}/profile", userId).param("actorId", stranger.toString())
-				.with(user("test-user")))
+		mockMvc.perform(get("/api/users/{id}/profile", userId).with(signedInAs(stranger)))
 				.andExpect(status().isNotFound());
-		mockMvc.perform(get("/api/users/{id}", userId).param("actorId", stranger.toString())
-				.with(user("test-user")))
+		mockMvc.perform(get("/api/users/{id}", userId).with(signedInAs(stranger)))
 				.andExpect(status().isNotFound());
 	}
 
@@ -388,8 +385,7 @@ class AppUserControllerTest {
 				.thenThrow(new ResourceNotFoundException("User not found: " + userId));
 
 		mockMvc.perform(get("/api/users/{id}/summary", userId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(actorId)))
 				.andExpect(status().isNotFound());
 	}
 }

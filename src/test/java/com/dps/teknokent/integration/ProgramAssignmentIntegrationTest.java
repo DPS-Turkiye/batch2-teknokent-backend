@@ -1,7 +1,7 @@
 package com.dps.teknokent.integration;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -194,8 +194,7 @@ class ProgramAssignmentIntegrationTest {
 		Organization late = team("Geç Gelen", program);
 		AppUser lateFounder = founderOf(late, "Deniz İnanç");
 		mockMvc.perform(get(PROCESS, late.getId())
-				.param("actorId", lateFounder.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(lateFounder)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.assignments.length()").value(2));
 
@@ -204,8 +203,7 @@ class ProgramAssignmentIntegrationTest {
 		assertThat(copiesOf(late)).noneMatch(item -> item.getProgramAssignment().getId().equals(past.getId()));
 		// Reading again hands out nothing twice.
 		mockMvc.perform(get(PROCESS, late.getId())
-				.param("actorId", lateFounder.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(lateFounder)))
 				.andExpect(jsonPath("$.assignments.length()").value(2));
 	}
 
@@ -385,7 +383,7 @@ class ProgramAssignmentIntegrationTest {
 
 	private ResultActions create(AppUser actor, String body) throws Exception {
 		return mockMvc.perform(post(ASSIGNMENTS, program.getId())
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\"," + body + "}"));
 	}
@@ -487,8 +485,7 @@ class ProgramAssignmentIntegrationTest {
 		Organization late = team("Geç Gelen", program);
 		AppUser lateFounder = founderOf(late, "Deniz İnanç");
 		mockMvc.perform(get(PROCESS, late.getId())
-				.param("actorId", lateFounder.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(lateFounder)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.assignments.length()").value(0));
 		assertThat(copiesOf(late)).isEmpty();
@@ -527,13 +524,12 @@ class ProgramAssignmentIntegrationTest {
 
 	private ResultActions remove(AppUser actor, UUID assignmentId) throws Exception {
 		return mockMvc.perform(delete(ASSIGNMENTS + "/{assignmentId}", program.getId(), assignmentId)
-				.param("actorId", actor.getId().toString())
-				.with(httpBasic("test", "test")));
+				.with(signedInAs(actor)));
 	}
 
 	private ResultActions update(AppUser actor, UUID assignmentId, String body) throws Exception {
 		return mockMvc.perform(put(ASSIGNMENTS + "/{assignmentId}", program.getId(), assignmentId)
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\"," + body + "}"));
 	}
@@ -546,15 +542,14 @@ class ProgramAssignmentIntegrationTest {
 
 	private ResultActions list(AppUser actor) throws Exception {
 		return mockMvc.perform(get(ASSIGNMENTS, program.getId())
-				.param("actorId", actor.getId().toString())
-				.with(httpBasic("test", "test")));
+				.with(signedInAs(actor)));
 	}
 
 	private ResultActions submit(Organization team, AppUser actor, ActionItem item, UUID documentId)
 			throws Exception {
 		String document = documentId == null ? "" : ",\"documentId\":\"" + documentId + "\"";
 		return mockMvc.perform(put(PROCESS + "/assignments/{assignmentId}/submission", team.getId(), item.getId())
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\"" + document + "}"));
 	}

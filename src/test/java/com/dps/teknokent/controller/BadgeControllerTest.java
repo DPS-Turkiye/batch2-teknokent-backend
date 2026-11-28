@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -65,7 +66,7 @@ class BadgeControllerTest {
 		when(badgeService.publicOf(STUDENT)).thenReturn(List.of(new PublicBadgeResponse(BadgeCode.PEER_MENTOR,
 				BadgeKind.GATE, PROGRAM, Instant.parse("2026-11-08T10:00:00Z"))));
 
-		mockMvc.perform(get("/api/users/" + STUDENT + "/badges").with(user("proxy")))
+		mockMvc.perform(get("/api/users/" + STUDENT + "/badges").with(user("someone")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].code").value("PEER_MENTOR"))
 				.andExpect(jsonPath("$[0].kind").value("GATE"))
@@ -77,7 +78,7 @@ class BadgeControllerTest {
 		when(achievementService.mine(ACTOR)).thenReturn(List.of(new AchievementProgressResponse(BadgeCode.SESSIONS_10,
 				false, null, 4, 10, null, null)));
 
-		mockMvc.perform(get("/api/badges/mine/achievements").param("actorId", ACTOR.toString()).with(user("proxy")))
+		mockMvc.perform(get("/api/badges/mine/achievements").with(signedInAs(ACTOR)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].code").value("SESSIONS_10"))
 				.andExpect(jsonPath("$[0].current").value(4))
@@ -89,7 +90,7 @@ class BadgeControllerTest {
 		when(badgeService.awardGate(ACTOR, PROGRAM, STUDENT)).thenReturn(row(GateBadgeState.ACTIVE));
 
 		mockMvc.perform(post("/api/coordinator/programs/" + PROGRAM + "/badges/awards")
-				.with(user("proxy"))
+				.with(signedInAs(ACTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + ACTOR + "\",\"userId\":\"" + STUDENT + "\"}"))
 				.andExpect(status().isOk())
@@ -100,7 +101,7 @@ class BadgeControllerTest {
 	@Test
 	void aRevokeWithoutAReasonNeverReachesTheService() throws Exception {
 		mockMvc.perform(post("/api/coordinator/programs/" + PROGRAM + "/badges/awards/" + AWARD + "/revoke")
-				.with(user("proxy"))
+				.with(user("someone"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + ACTOR + "\",\"reason\":\"  \"}"))
 				.andExpect(status().isBadRequest());
@@ -115,7 +116,7 @@ class BadgeControllerTest {
 		mockMvc.perform(get("/api/coordinator/programs/" + PROGRAM + "/badges/roster")
 				.param("actorId", ACTOR.toString())
 				.param("state", "ACTIVE")
-				.with(user("proxy")))
+				.with(signedInAs(ACTOR)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].userId").value(STUDENT.toString()));
 		verify(badgeService).roster(any(), any(), any());
