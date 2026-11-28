@@ -117,7 +117,9 @@ public class SecurityConfig {
 		browser.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		browser.setAllowedHeaders(List.of("Authorization", "Content-Type"));
 		browser.setAllowCredentials(true);
-		browser.setExposedHeaders(List.of(RateLimitingFilter.RETRY_AFTER_HEADER));
+		// The rate limiter's wait, and how a mentor recommendation was made (the recommendation screen reads them).
+		browser.setExposedHeaders(List.of(RateLimitingFilter.RETRY_AFTER_HEADER, "X-Matching-Method",
+				"X-Matching-Model", "X-Recommendation-Generated-At"));
 		source.registerCorsConfiguration("/api/**", browser);
 
 		return source;
