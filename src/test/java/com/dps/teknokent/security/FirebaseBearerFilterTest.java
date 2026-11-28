@@ -1018,6 +1018,55 @@ class FirebaseBearerFilterTest {
 		assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 	}
 
+	// --- The office-hours session from an LTI launch. ---
+
+	@Test
+	void anOfficeHoursSessionReachesItsOwnOfficeHoursOnly() throws Exception {
+		String token = sessions.issueOfficeHours(USER_ID);
+		for (String own : new String[] { "/api/office-hours/session",
+				"/api/office-hours/users/" + USER_ID + "/availability" }) {
+			MockFilterChain chain = new MockFilterChain();
+			filter.doFilter(withOfficeHours(request(own, null), token), new MockHttpServletResponse(), chain);
+			assertThat(chain.getRequest()).as(own).isNotNull();
+			assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+					.isEqualTo(new OfficeHoursPrincipal(USER_ID));
+			SecurityContextHolder.clearContext();
+		}
+
+		MockHttpServletResponse other = new MockHttpServletResponse();
+		filter.doFilter(withOfficeHours(request("/api/office-hours/users/" + OTHER_USER_ID + "/availability", null),
+				token), other, new MockFilterChain());
+		assertThat(other.getStatus()).isEqualTo(403);
+
+		// Anywhere else it is not a sign-in at all.
+		MockFilterChain elsewhere = new MockFilterChain();
+		filter.doFilter(withOfficeHours(request("/api/auth/me", null), token), new MockHttpServletResponse(),
+				elsewhere);
+		assertThat(elsewhere.getRequest()).isNotNull();
+		assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+	}
+
+	@Test
+	void aMentonSessionIsNoOfficeHoursSessionAndAChangeMustComeFromTheApp() throws Exception {
+		MockHttpServletResponse menton = new MockHttpServletResponse();
+		filter.doFilter(withOfficeHours(request("/api/office-hours/session", null), sessions.issue(USER_ID,
+				Instant.now())), menton, new MockFilterChain());
+		assertThat(menton.getStatus()).isEqualTo(401);
+		assertThat(menton.getHeader("Set-Cookie")).contains(SessionTokenService.OFFICE_HOURS_COOKIE_NAME + "=;");
+
+		MockHttpServletRequest put = withOfficeHours(request("PUT", "/api/office-hours/users/" + USER_ID
+				+ "/availability", null), sessions.issueOfficeHours(USER_ID));
+		put.addHeader("Origin", "https://evil.example");
+		MockHttpServletResponse crossSite = new MockHttpServletResponse();
+		filter.doFilter(put, crossSite, new MockFilterChain());
+		assertThat(crossSite.getStatus()).isEqualTo(403);
+	}
+
+	private static MockHttpServletRequest withOfficeHours(MockHttpServletRequest request, String token) {
+		request.setCookies(new Cookie(SessionTokenService.OFFICE_HOURS_COOKIE_NAME, token));
+		return request;
+	}
+
 	private static MockHttpServletRequest withSession(MockHttpServletRequest request, String token) {
 		request.setCookies(new Cookie(SessionTokenService.COOKIE_NAME, token));
 		return request;

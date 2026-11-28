@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -43,6 +44,9 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 	/** Trading a Firebase token for the session cookie, and ending it. */
 	private static final String SESSION_PATH = "/api/auth/session";
 	private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
+	/** Office hours for people who came from Moodle: the LTI launch's own session, never a Menton account. */
+	private static final String OFFICE_HOURS_USERS_PREFIX = "/api/office-hours/users/";
+	private static final String OFFICE_HOURS_SESSION_PATH = "/api/office-hours/session";
 	private static final String REGISTER_PATH_PREFIX = "/api/auth/register";
 	private static final String ONBOARDING_PATH_PREFIX = "/api/onboarding/";
 	private static final String STATUS_PATH = "/api/auth/me";
@@ -123,12 +127,20 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 			FilterChain filterChain) throws ServletException, IOException {
 		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
 		if (header == null || !header.startsWith(BEARER_PREFIX)) {
-			String session = sessionCookie(request);
-			if (session == null || !sessions.enabled()) {
+			String uri = request.getRequestURI();
+			boolean officeHoursPath = uri.startsWith(OFFICE_HOURS_USERS_PREFIX)
+					|| OFFICE_HOURS_SESSION_PATH.equals(uri);
+			String officeHours = cookie(request, SessionTokenService.OFFICE_HOURS_COOKIE_NAME);
+			String session = cookie(request, SessionTokenService.COOKIE_NAME);
+			if (!sessions.enabled()) {
 				filterChain.doFilter(request, response);
-				return;
+			} else if (officeHoursPath && officeHours != null) {
+				authenticateOfficeHours(request, response, filterChain, officeHours);
+			} else if (!officeHoursPath && session != null) {
+				authenticateSession(request, response, filterChain, session);
+			} else {
+				filterChain.doFilter(request, response);
 			}
-			authenticateSession(request, response, filterChain, session);
 			return;
 		}
 
@@ -219,11 +231,7 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 			write(response, HttpServletResponse.SC_UNAUTHORIZED, "Your session has ended");
 			return;
 		}
-		// The cookie goes with every request to this host, whoever's page started it; SameSite=Lax keeps other
-		// sites out, and this keeps out the sibling *.menton.com.tr hosts that count as the same site.
-		if (!SAFE_METHODS.contains(request.getMethod().toUpperCase(Locale.ROOT))
-				&& !allowedOrigins.contains(String.valueOf(request.getHeader(HttpHeaders.ORIGIN)))) {
-			write(response, HttpServletResponse.SC_FORBIDDEN, "This request did not come from the app");
+		if (!fromTheApp(request, response)) {
 			return;
 		}
 		AppUser user = account.get();
@@ -233,13 +241,53 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 		signIn(request, response, filterChain, user, claims.get().signedInAt());
 	}
 
-	private static @Nullable String sessionCookie(HttpServletRequest request) {
+	/**
+	 * The office-hours session from an LTI launch. It reaches the office-hours endpoints of the person it names and
+	 * nothing else, and stands for an office-hours person, not a Menton account.
+	 */
+	private void authenticateOfficeHours(HttpServletRequest request, HttpServletResponse response,
+			FilterChain filterChain, String token) throws IOException, ServletException {
+		Optional<UUID> person = sessions.verifyOfficeHours(token);
+		if (person.isEmpty()) {
+			response.addHeader(HttpHeaders.SET_COOKIE, SessionTokenService.clearedOfficeHoursCookie().toString());
+			write(response, HttpServletResponse.SC_UNAUTHORIZED, "Your office-hours session has ended");
+			return;
+		}
+		String uri = request.getRequestURI();
+		String own = OFFICE_HOURS_USERS_PREFIX + person.get();
+		if (!OFFICE_HOURS_SESSION_PATH.equals(uri) && !own.equals(uri) && !uri.startsWith(own + "/")) {
+			write(response, HttpServletResponse.SC_FORBIDDEN, "This is not your office-hours session");
+			return;
+		}
+		if (!fromTheApp(request, response)) {
+			return;
+		}
+		authenticate(request, response, new OfficeHoursPrincipal(person.get()),
+				List.of(new SimpleGrantedAuthority("ROLE_OFFICE_HOURS")));
+		filterChain.doFilter(request, response);
+	}
+
+	/**
+	 * A session cookie goes with every request to this host, whoever's page started it. SameSite keeps most other
+	 * sites out; this keeps out the rest (and the sibling *.menton.com.tr hosts that count as the same site) for
+	 * anything that changes state.
+	 */
+	private boolean fromTheApp(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		if (SAFE_METHODS.contains(request.getMethod().toUpperCase(Locale.ROOT))
+				|| allowedOrigins.contains(String.valueOf(request.getHeader(HttpHeaders.ORIGIN)))) {
+			return true;
+		}
+		write(response, HttpServletResponse.SC_FORBIDDEN, "This request did not come from the app");
+		return false;
+	}
+
+	private static @Nullable String cookie(HttpServletRequest request, String name) {
 		Cookie[] cookies = request.getCookies();
 		if (cookies == null) {
 			return null;
 		}
 		for (Cookie cookie : cookies) {
-			if (SessionTokenService.COOKIE_NAME.equals(cookie.getName())) {
+			if (name.equals(cookie.getName())) {
 				return cookie.getValue();
 			}
 		}

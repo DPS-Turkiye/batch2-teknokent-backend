@@ -23,7 +23,9 @@ import com.dps.teknokent.dto.responses.OfficeHoursCourseResponse;
 import com.dps.teknokent.dto.responses.OfficeHoursMeetingResponse;
 import com.dps.teknokent.dto.responses.OfficeHoursPersonResponse;
 import com.dps.teknokent.dto.responses.OfficeHoursRequestResponse;
+import com.dps.teknokent.dto.responses.OfficeHoursSessionResponse;
 import com.dps.teknokent.dto.responses.OfficeHoursSlotResponse;
+import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.OfficeHoursAvailabilityService;
 import com.dps.teknokent.service.OfficeHoursBookingService;
 import com.dps.teknokent.service.OfficeHoursCourseService;
@@ -43,20 +45,29 @@ public class OfficeHoursController {
 	private final OfficeHoursAvailabilityService availabilityService;
 	private final OfficeHoursBookingService bookingService;
 
+	/** Who the office-hours session belongs to, for the pages to name their own paths. */
+	@GetMapping("/session")
+	public OfficeHoursSessionResponse session() {
+		return courseService.session(CurrentActor.officeHoursUser());
+	}
+
 	@GetMapping("/users/{userId}/courses/{courseId}")
 	public OfficeHoursCourseResponse course(@PathVariable UUID userId, @PathVariable UUID courseId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return courseService.courseFor(userId, courseId);
 	}
 
 	/** An academic's own office hours, for every course they teach; 403 for someone who is only a student. */
 	@GetMapping("/users/{userId}/availability")
 	public OfficeHoursAvailabilityResponse availability(@PathVariable UUID userId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return availabilityService.find(userId);
 	}
 
 	@PutMapping("/users/{userId}/availability")
 	public OfficeHoursAvailabilityResponse saveAvailability(@PathVariable UUID userId,
 			@Valid @RequestBody UpdateOfficeHoursAvailabilityRequest request) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return availabilityService.update(userId, request);
 	}
 
@@ -64,6 +75,7 @@ public class OfficeHoursController {
 
 	@GetMapping(COURSE + "/instructors")
 	public List<OfficeHoursPersonResponse> instructors(@PathVariable UUID userId, @PathVariable UUID courseId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.instructors(userId, courseId);
 	}
 
@@ -71,11 +83,13 @@ public class OfficeHoursController {
 	@GetMapping(COURSE + "/instructors/{instructorId}/slots")
 	public List<OfficeHoursSlotResponse> slots(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@PathVariable UUID instructorId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.slots(userId, courseId, instructorId);
 	}
 
 	@GetMapping(COURSE + "/requests")
 	public List<OfficeHoursRequestResponse> requests(@PathVariable UUID userId, @PathVariable UUID courseId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.requests(userId, courseId);
 	}
 
@@ -83,35 +97,41 @@ public class OfficeHoursController {
 	@ResponseStatus(HttpStatus.CREATED)
 	public OfficeHoursRequestResponse createRequest(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@Valid @RequestBody CreateOfficeHoursRequest request) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.create(userId, courseId, request);
 	}
 
 	@PostMapping(COURSE + "/requests/{requestId}/decision")
 	public OfficeHoursRequestResponse decide(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@PathVariable UUID requestId, @Valid @RequestBody DecideOfficeHoursRequest decision) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.decide(userId, courseId, requestId, decision);
 	}
 
 	@PostMapping(COURSE + "/requests/{requestId}/reply")
 	public OfficeHoursRequestResponse reply(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@PathVariable UUID requestId, @Valid @RequestBody ReplyOfficeHoursRequest reply) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.reply(userId, courseId, requestId, reply);
 	}
 
 	@PostMapping(COURSE + "/requests/{requestId}/accept-proposed")
 	public OfficeHoursRequestResponse acceptProposed(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@PathVariable UUID requestId, @Valid @RequestBody AcceptOfficeHoursSlotRequest acceptance) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.acceptProposedSlot(userId, courseId, requestId, acceptance);
 	}
 
 	@PostMapping(COURSE + "/requests/{requestId}/withdraw")
 	public OfficeHoursRequestResponse withdraw(@PathVariable UUID userId, @PathVariable UUID courseId,
 			@PathVariable UUID requestId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.withdraw(userId, courseId, requestId);
 	}
 
 	@GetMapping(COURSE + "/meetings")
 	public List<OfficeHoursMeetingResponse> meetings(@PathVariable UUID userId, @PathVariable UUID courseId) {
+		CurrentActor.requireOfficeHoursUser(userId);
 		return bookingService.upcomingMeetings(userId, courseId);
 	}
 }
