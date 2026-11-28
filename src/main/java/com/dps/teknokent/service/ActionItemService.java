@@ -82,19 +82,25 @@ public class ActionItemService {
 			@Nullable UUID requestedOrganizationId,
 			@Nullable UUID mentorId, @Nullable UUID actorId) {
 		UUID organizationId = requestedOrganizationId;
-		if (organizationId == null && mentorId == null && actorId != null) {
-			organizationId = ownOrganizationId(actorId);
-			if (organizationId == null) {
-				return List.of();
+		UUID mentor = mentorId;
+		if (organizationId == null && mentor == null && actorId != null) {
+			// No scope named: the caller's own requests on their default side.
+			if (MentoringSide.mentorByDefault(domainLookupService.requireUser(actorId))) {
+				mentor = actorId;
+			} else {
+				organizationId = ownOrganizationId(actorId);
+				if (organizationId == null) {
+					return List.of();
+				}
 			}
 		}
-		if ((organizationId == null) == (mentorId == null)) {
+		if ((organizationId == null) == (mentor == null)) {
 			throw new InvalidRequestException("Provide exactly one of organizationId or mentorId");
 		}
 		if (actorId != null) {
 			if (organizationId != null) {
 				startupAccessService.requireTeamOrStaff(actorId, organizationId);
-			} else if (!actorId.equals(mentorId) && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
+			} else if (!actorId.equals(mentor) && !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
 				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
 			}
 		}
@@ -109,7 +115,7 @@ public class ActionItemService {
 						.findByMentorshipRequestIdInAndMentorshipRequestOrganizationIdOrderByCreatedAtDesc(
 								mentorshipRequestIds, organizationId)
 				: actionItemRepository.findByMentorshipRequestIdInAndMentorshipRequestMentorIdOrderByCreatedAtDesc(
-						mentorshipRequestIds, mentorId);
+						mentorshipRequestIds, mentor);
 		return items.stream()
 				.map(ActionItemResponse::fromEntity)
 				.toList();

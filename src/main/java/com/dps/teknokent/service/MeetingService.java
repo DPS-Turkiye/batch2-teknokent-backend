@@ -98,20 +98,24 @@ public class MeetingService {
 	public List<MeetingResponse> findAll(@Nullable UUID actorId, @Nullable UUID organizationId,
 			@Nullable UUID mentorId) {
 		UUID scope = organizationId;
+		UUID mentor = mentorId;
 		if (actorId != null) {
 			AppUser actor = domainLookupService.requireUser(actorId);
-			if (mentorId == null && scope == null) {
-				// No scope named: the caller's own team's meetings, and none for a caller without a team.
-				if (actor.getOrganization() == null) {
+			if (mentor == null && scope == null) {
+				// No scope named: the caller's own meetings on their default side, and none for a teamless member.
+				if (MentoringSide.mentorByDefault(actor)) {
+					mentor = actorId;
+				} else if (actor.getOrganization() == null) {
 					return List.of();
+				} else {
+					scope = actor.getOrganization().getId();
 				}
-				scope = actor.getOrganization().getId();
 			}
-			requireMayList(actor, scope, mentorId);
+			requireMayList(actor, scope, mentor);
 		}
 		List<Meeting> meetings;
-		if (mentorId != null) {
-			meetings = meetingRepository.findByMentorIdOrderByScheduledAtDesc(mentorId);
+		if (mentor != null) {
+			meetings = meetingRepository.findByMentorIdOrderByScheduledAtDesc(mentor);
 		} else if (scope != null) {
 			meetings = meetingRepository.findByOrganizationIdOrderByScheduledAtDesc(scope);
 		} else {

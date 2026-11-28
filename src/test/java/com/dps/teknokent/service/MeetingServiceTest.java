@@ -1831,4 +1831,13 @@ class MeetingServiceTest {
 
 		verify(meetingRepository).findByOrganizationIdOrderByScheduledAtDesc(organizationId);
 	}
+
+	@Test
+	void findAllWithoutAScopeListsAMentorsOwnMeetings() {
+		when(domainLookupService.requireUser(mentorId)).thenReturn(namedUser(mentorId, "Leyla", UserRole.MENTOR));
+
+		assertThat(meetingService.findAll(mentorId, null, null)).isEmpty();
+
+		verify(meetingRepository).findByMentorIdOrderByScheduledAtDesc(mentorId);
+	}
 }
