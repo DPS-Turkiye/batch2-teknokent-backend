@@ -465,4 +465,26 @@ class OrganizationControllerTest {
 
 		verifyNoInteractions(organizationService);
 	}
+
+	// The browser names nobody: a body without actorId is the signed-in caller's.
+	@Test
+	void takesTheCallerFromTheSessionWhenTheBodyNamesNobody() throws Exception {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000222");
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000003");
+
+		mockMvc.perform(post("/api/organizations/{id}/invite-code", organizationId)
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/api/organizations/{id}/members", organizationId)
+				.with(authentication(signedInAs(signedIn)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fullName\":\"Ada Yılmaz\",\"email\":\"ada@dongu.co\"}"))
+				.andExpect(status().isCreated());
+
+		verify(organizationService).regenerateInviteCode(organizationId, signedIn);
+		verify(appUserService).addOrganizationMember(eq(organizationId),
+				argThat(request -> signedIn.equals(request.actorId())));
+	}
 }
