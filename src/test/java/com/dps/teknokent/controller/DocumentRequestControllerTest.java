@@ -109,7 +109,7 @@ class DocumentRequestControllerTest {
 
 	@Test
 	void listsTheChecklistOfAMeetingWithItsUploads() throws Exception {
-		when(documentRequestService.list(null, MEETING_ID, null)).thenReturn(List.of(
+		when(documentRequestService.list(null, null, MEETING_ID, null)).thenReturn(List.of(
 				new DocumentRequestItemResponse(ITEM_ID, "Kullanıcı akışı", 0, null, ORG_ID, null, MEETING_ID, null,
 						null, ACTOR_ID, "Nihan Öztürk", Instant.parse("2026-09-14T08:00:00Z"),
 						List.of(upload()))));
@@ -135,8 +135,19 @@ class DocumentRequestControllerTest {
 				.with(user("test-user")))
 				.andExpect(status().isOk());
 
-		verify(documentRequestService).list(REQUEST_ID, null, null);
-		verify(documentRequestService).list(null, null, MENTORSHIP_ID);
+		verify(documentRequestService).list(null, REQUEST_ID, null, null);
+		verify(documentRequestService).list(null, null, null, MENTORSHIP_ID);
+	}
+
+	@Test
+	void listsAChecklistAsTheSignedInUserWhateverActorIdIsSent() throws Exception {
+		mockMvc.perform(get("/api/document-requests")
+				.param("meetingId", MEETING_ID.toString())
+				.param("actorId", ACTOR_ID.toString())
+				.with(authentication(signedInAs(SIGNED_IN_ID))))
+				.andExpect(status().isOk());
+
+		verify(documentRequestService).list(SIGNED_IN_ID, null, MEETING_ID, null);
 	}
 
 	@Test
