@@ -16,6 +16,7 @@ import com.dps.teknokent.config.RateLimitingConfig;
 import com.dps.teknokent.config.RateLimitingConfig.TokenBucket;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.security.FirebaseIdentity;
+import com.dps.teknokent.util.ClientAddressKey;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -142,18 +143,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		return false;
 	}
 
-	/**
-	 * The ALB appends the address it saw to whatever X-Forwarded-For the caller sent, so only the last
-	 * entry is ours; the first, and X-Real-IP, are whatever the caller chose to write.
-	 */
-	// ponytail: trusts exactly one proxy hop (the ALB, xff_header_processing_mode = append; 8080 accepts only
-	// the ALB's security group). If another proxy is added in front, skip that many trailing entries.
 	static String clientAddress(HttpServletRequest request) {
-		String forwardedFor = request.getHeader("X-Forwarded-For");
-		if (forwardedFor != null && !forwardedFor.isBlank()) {
-			String[] hops = forwardedFor.split(",");
-			return hops[hops.length - 1].trim();
-		}
-		return request.getRemoteAddr();
+		return ClientAddressKey.callerAddress(request);
 	}
 }

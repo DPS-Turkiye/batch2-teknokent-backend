@@ -83,4 +83,26 @@ public final class CurrentActor {
 		}
 		throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.signInRequiredForAction"));
 	}
+
+	/**
+	 * The office-hours person behind the request's office-hours session (an LTI launch); 403 for anyone else. The
+	 * office-hours endpoints name that person in their path, and it must be this one.
+	 */
+	public static UUID officeHoursUser() {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication != null && authentication.getPrincipal() instanceof OfficeHoursPrincipal principal) {
+			return principal.userId();
+		}
+		throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No office-hours session");
+	}
+
+	/** Like {@link #officeHoursUser()}, for an endpoint that names the person: it must be the session's own. */
+	public static UUID requireOfficeHoursUser(UUID named) {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication != null && authentication.getPrincipal() instanceof OfficeHoursPrincipal principal
+				&& principal.userId().equals(named)) {
+			return named;
+		}
+		throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This is not your office-hours session");
+	}
 }

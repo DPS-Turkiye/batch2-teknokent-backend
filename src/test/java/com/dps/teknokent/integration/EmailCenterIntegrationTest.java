@@ -31,6 +31,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.config.EmailCenterSettings;
 import com.dps.teknokent.domain.EmailAudience;
@@ -332,6 +333,29 @@ class EmailCenterIntegrationTest {
 		assertThat(service.list(other.getId())).isEmpty();
 		assertThat(service.options(other.getId()).programs()).isEmpty();
 		assertThat(service.list(admin.getId())).hasSize(1);
+	}
+
+	// Reachable from the browser with anyone's session: only an approved coordinator or admin writes to people.
+	@Test
+	void nobodyButAnApprovedCoordinatorOrAdminWritesFromTheEmailCenter() {
+		EmailCampaignResponse.Detail draft = service.create(coordinator.getId(),
+				request(EmailAudience.EVERYONE, BODY));
+
+		for (AppUser outsider : List.of(mentor, founder)) {
+			assertThatThrownBy(() -> service.create(outsider.getId(), request(EmailAudience.EVERYONE, BODY)))
+					.isInstanceOf(InvalidRequestException.class);
+			assertThatThrownBy(() -> service.list(outsider.getId())).isInstanceOf(InvalidRequestException.class);
+			assertThatThrownBy(() -> service.get(outsider.getId(), idOf(draft)))
+					.isInstanceOf(InvalidRequestException.class);
+		}
+
+		coordinator.setStatus(UserAccountStatus.REJECTED);
+		entityManager.flush();
+		assertThatThrownBy(() -> service.review(coordinator.getId(), idOf(draft)))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThatThrownBy(() -> service.create(coordinator.getId(), request(EmailAudience.EVERYONE, BODY)))
+				.isInstanceOf(ResponseStatusException.class);
+		verify(sesClient, never()).sendEmail(any(SendEmailRequest.class));
 	}
 
 	@Test

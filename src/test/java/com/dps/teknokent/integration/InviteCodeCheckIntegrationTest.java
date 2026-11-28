@@ -144,12 +144,33 @@ class InviteCodeCheckIntegrationTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	// The browser calls the check directly now: the visitor is the address the ALB saw (the last
+	// X-Forwarded-For entry), and a header the visitor writes names nobody.
+	@Test
+	void aVisitorCannotEscapeItsBudgetByNamingAnotherAddress() throws Exception {
+		// 30 checks per visitor address (InviteCodeCheckService.PER_ADDRESS).
+		for (int i = 0; i < 30; i++) {
+			checkFrom("198.51.100.1, 10.9.9.9", "10.2.0." + i).andExpect(status().isOk());
+		}
+
+		checkFrom("198.51.100.2, 10.9.9.9", "10.2.1.1").andExpect(status().isTooManyRequests());
+	}
+
 	private ResultActions check(String code) throws Exception {
 		return mockMvc.perform(post(CHECK)
 				.with(httpBasic("test", "test"))
-				.header(ClientAddressKey.HEADER, "10.1.0." + ++visitor)
+				.header("X-Forwarded-For", "10.1.0." + ++visitor)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\": \"" + code + "\"}"));
+	}
+
+	private ResultActions checkFrom(String forwardedFor, String claimedAddress) throws Exception {
+		return mockMvc.perform(post(CHECK)
+				.with(httpBasic("test", "test"))
+				.header("X-Forwarded-For", forwardedFor)
+				.header(ClientAddressKey.HEADER, claimedAddress)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"code\": \"YLDZ2345\"}"));
 	}
 
 	private Organization team(String name, String code) {

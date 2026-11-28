@@ -43,9 +43,20 @@ public final class SessionTokenService {
 	 * ever be sent back to the host that set it, never to another *.menton.com.tr.
 	 */
 	public static final String COOKIE_NAME = "__Host-menton_session";
+	/**
+	 * An office-hours person's session after an LTI launch from Moodle. They have no Menton account, and the
+	 * office-hours pages open inside Moodle's iframe, so this one is SameSite=None and Partitioned (kept per
+	 * top-level site) where the Menton session is Lax.
+	 */
+	public static final String OFFICE_HOURS_COOKIE_NAME = "__Host-menton_office_hours";
+	public static final Duration OFFICE_HOURS_TTL = Duration.ofHours(8);
 
 	private static final String ISSUER = "menton-api";
 	private static final String SIGNED_IN_AT_CLAIM = "signed_in_at";
+	/** Which kind of session a token is: one kind never passes for the other. */
+	private static final String KIND_CLAIM = "kind";
+	private static final String APP_KIND = "app";
+	private static final String OFFICE_HOURS_KIND = "office_hours";
 	private static final int MIN_KEY_BYTES = 32;
 
 	public record SessionClaims(UUID userId, @Nullable Instant signedInAt, Instant expiresAt) {
@@ -90,17 +101,31 @@ public final class SessionTokenService {
 	}
 
 	public String issue(UUID userId, @Nullable Instant signedInAt) {
-		if (encoder == null) {
-			throw new IllegalStateException("Sessions are not configured");
-		}
-		Instant now = clock.instant();
-		JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
-				.issuer(ISSUER)
-				.subject(userId.toString())
-				.issuedAt(now)
-				.expiresAt(now.plus(ttl));
+		JwtClaimsSet.Builder claims = claims(userId, APP_KIND, ttl);
 		if (signedInAt != null) {
 			claims.claim(SIGNED_IN_AT_CLAIM, signedInAt.toEpochMilli());
+		}
+		return encode(claims);
+	}
+
+	/** An office-hours person's session, for {@link #OFFICE_HOURS_TTL}. */
+	public String issueOfficeHours(UUID officeHoursUserId) {
+		return encode(claims(officeHoursUserId, OFFICE_HOURS_KIND, OFFICE_HOURS_TTL));
+	}
+
+	private JwtClaimsSet.Builder claims(UUID subject, String kind, Duration lifetime) {
+		Instant now = clock.instant();
+		return JwtClaimsSet.builder()
+				.issuer(ISSUER)
+				.subject(subject.toString())
+				.claim(KIND_CLAIM, kind)
+				.issuedAt(now)
+				.expiresAt(now.plus(lifetime));
+	}
+
+	private String encode(JwtClaimsSet.Builder claims) {
+		if (encoder == null) {
+			throw new IllegalStateException("Sessions are not configured");
 		}
 		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
 		return encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
@@ -123,6 +148,33 @@ public final class SessionTokenService {
 		return cookie.build();
 	}
 
+	/**
+	 * The office-hours session cookie: HttpOnly and Secure like the Menton one, but SameSite=None and Partitioned so
+	 * it works inside Moodle's iframe, where menton.com.tr is a third party; partitioned, it is kept for that
+	 * Moodle alone.
+	 */
+	public static ResponseCookie officeHoursCookie(String token) {
+		return ResponseCookie.from(OFFICE_HOURS_COOKIE_NAME, token)
+				.httpOnly(true)
+				.secure(true)
+				.sameSite("None")
+				.partitioned(true)
+				.path("/")
+				.maxAge(OFFICE_HOURS_TTL)
+				.build();
+	}
+
+	public static ResponseCookie clearedOfficeHoursCookie() {
+		return ResponseCookie.from(OFFICE_HOURS_COOKIE_NAME, "")
+				.httpOnly(true)
+				.secure(true)
+				.sameSite("None")
+				.partitioned(true)
+				.path("/")
+				.maxAge(Duration.ZERO)
+				.build();
+	}
+
 	/** Tells the browser to drop the session cookie. */
 	public static ResponseCookie clearedCookie() {
 		return ResponseCookie.from(COOKIE_NAME, "")
@@ -134,13 +186,27 @@ public final class SessionTokenService {
 				.build();
 	}
 
-	/** The session's claims, or empty for anything not signed with this key, expired, or malformed. */
+	/**
+	 * A Menton session's claims, or empty for anything not signed with this key, expired, malformed, or another kind.
+	 */
 	public Optional<SessionClaims> verify(@Nullable String token) {
+		return decode(token, APP_KIND);
+	}
+
+	/** The office-hours person a session names, or empty as {@link #verify} would be. */
+	public Optional<UUID> verifyOfficeHours(@Nullable String token) {
+		return decode(token, OFFICE_HOURS_KIND).map(SessionClaims::userId);
+	}
+
+	private Optional<SessionClaims> decode(@Nullable String token, String kind) {
 		if (decoder == null || token == null || token.isBlank()) {
 			return Optional.empty();
 		}
 		try {
 			Jwt jwt = decoder.decode(token);
+			if (!kind.equals(jwt.getClaims().get(KIND_CLAIM))) {
+				return Optional.empty();
+			}
 			Instant expiresAt = jwt.getExpiresAt();
 			String subject = jwt.getSubject();
 			if (expiresAt == null || subject == null) {

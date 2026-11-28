@@ -61,6 +61,27 @@ class SessionTokenServiceTest {
 		assertThat(at(NOW).verify(null)).isEmpty();
 	}
 
+	// An office-hours person has no Menton account, and a Menton session is no office-hours session.
+	@Test
+	void oneKindOfSessionNeverPassesForTheOther() {
+		String officeHours = at(NOW).issueOfficeHours(USER);
+		String menton = at(NOW).issue(USER, NOW);
+
+		assertThat(at(NOW).verifyOfficeHours(officeHours)).contains(USER);
+		assertThat(at(NOW).verify(officeHours)).isEmpty();
+		assertThat(at(NOW).verifyOfficeHours(menton)).isEmpty();
+		assertThat(at(NOW.plus(SessionTokenService.OFFICE_HOURS_TTL).plusSeconds(31)).verifyOfficeHours(officeHours))
+				.isEmpty();
+	}
+
+	@Test
+	void theOfficeHoursCookieWorksInsideMoodlesFrame() {
+		assertThat(SessionTokenService.officeHoursCookie("t").toString())
+				.startsWith("__Host-menton_office_hours=t;")
+				.contains("HttpOnly", "Secure", "SameSite=None", "Partitioned", "Path=/", "Max-Age=28800");
+		assertThat(SessionTokenService.clearedOfficeHoursCookie().toString()).contains("Max-Age=0", "Partitioned");
+	}
+
 	@Test
 	void withoutALongEnoughKeySessionsAreOff() {
 		for (SessionTokenService off : new SessionTokenService[] { SessionTokenService.disabled(),

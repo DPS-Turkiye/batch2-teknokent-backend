@@ -85,7 +85,28 @@ public class SecurityConfig {
 
 	private static final String[] SERVICE_ONLY_PATHS = {
 			"/api/lti/**",
-			"/api/office-hours/**"
+	};
+
+	/**
+	 * Moodle's two LTI steps, which the browser makes itself (the frontend's /lti/login and /lti/launch send it
+	 * on with a 307): the platform's signed id_token and the state it carries are the proof, not a session.
+	 */
+	private static final String[] LTI_BROWSER_PATHS = {
+			"/api/lti/login",
+			"/api/lti/launch",
+	};
+
+	/** Signing in through an institution happens before anyone is signed in (see InstitutionLoginController). */
+	private static final String[] INSTITUTION_LOGIN_PATHS = {
+			"/api/auth/institution/*/start",
+			"/api/auth/institution/*/complete",
+			"/api/auth/institution/*/dev-personas",
+	};
+
+	/** Office hours for people who came from Moodle, on the LTI launch's own session (ROLE_OFFICE_HOURS). */
+	private static final String[] OFFICE_HOURS_PATHS = {
+			"/api/office-hours/users/**",
+			"/api/office-hours/session",
 	};
 
 	private static final String NOTIFICATION_PATH = "/api/notifications/**";
@@ -100,6 +121,8 @@ public class SecurityConfig {
 			"/api/users/*/profile",
 			"/api/mentors/**",
 			"/api/student/profile-completion",
+			"/api/office-hours/**",
+			"/api/auth/institution/**",
 	};
 
 	/**
@@ -194,8 +217,11 @@ public class SecurityConfig {
 						.requestMatchers(PUBLIC_PATHS).permitAll()
 						// Signing out works with a session that has already ended.
 						.requestMatchers(HttpMethod.DELETE, "/api/auth/session").permitAll()
-						// Office hours trust only the frontend's server: the Basic service credential carries
-						// ROLE_SERVICE, which no Firebase-signed Menton account ever gets.
+						// Office hours run on the LTI launch's session (ROLE_OFFICE_HOURS), which no Menton account
+						// ever gets; /api/office-hours/me is a Menton account's own and needs only a sign-in.
+						.requestMatchers(LTI_BROWSER_PATHS).permitAll()
+						.requestMatchers(INSTITUTION_LOGIN_PATHS).permitAll()
+						.requestMatchers(OFFICE_HOURS_PATHS).hasRole("OFFICE_HOURS")
 						.requestMatchers(SERVICE_ONLY_PATHS).hasRole(SERVICE_ROLE)
 						.requestMatchers(PRE_ACCOUNT_PATHS).hasRole("REGISTERING")
 						.anyRequest().authenticated())
