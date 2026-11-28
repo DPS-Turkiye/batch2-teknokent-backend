@@ -108,7 +108,7 @@ class FirebaseBearerFilterErrorDispatchTest {
 						.header("Authorization", "Bearer " + TOKEN).GET().build(),
 				HttpResponse.BodyHandlers.ofString());
 
-		// A token only opens the paths the browser calls; /error is not one of them.
+		// The error page only renders after a failure; asked for directly it is refused, signed in or not.
 		assertThat(response.statusCode()).isEqualTo(403);
 	}
 

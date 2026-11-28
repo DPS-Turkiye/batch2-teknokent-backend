@@ -27,6 +27,7 @@ import com.dps.teknokent.filter.EditionPathFilter;
 import com.dps.teknokent.filter.RateLimitingFilter;
 import com.dps.teknokent.security.FirebaseBearerFilter;
 
+import jakarta.servlet.DispatcherType;
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
@@ -143,6 +144,12 @@ public class SecurityConfig {
 				.csrf(csrf -> csrf.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
+						// The container's error page renders after a failure (an ERROR dispatch); asked for directly it
+						// is
+						// refused, so nobody can make it say anything.
+						.requestMatchers(request -> request.getDispatcherType() == DispatcherType.REQUEST
+								&& "/error".equals(request.getRequestURI()))
+						.denyAll()
 						.requestMatchers(PUBLIC_PATHS).permitAll()
 						// Signing out works with a session that has already ended.
 						.requestMatchers(HttpMethod.DELETE, "/api/auth/session").permitAll()
