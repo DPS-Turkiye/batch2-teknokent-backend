@@ -57,6 +57,6 @@ npm run dev                                         # :3000, TEKNOKENT (APP_EDIT
 |---|---|---|
 | `GET /api/peer-mentoring/categories`, `GET /api/lti/jwks` | 404 | 401 / 200 |
 | `GET /api/assistant/bots`, `POST /api/auth/register/mentor` | 401 | 404 |
-| `GET /api/programs/names` (service login) | Teknokent programs only | ODTÜ programs only |
+| `GET /api/programs/names` (public) | Teknokent programs only | ODTÜ programs only |
 | `/student`, `/academician`, `/login/odtu/dev` | 404 | sign-in / persona picker |
 | `/m/login`, `/assistant` | phone login / sign-in | 404 |
