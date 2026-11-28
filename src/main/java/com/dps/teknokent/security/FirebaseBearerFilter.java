@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
@@ -60,6 +61,8 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 	private final SessionTokenService sessions;
 	/** The frontend's origins; a state-changing call on the session cookie must come from one of them. */
 	private final Set<String> allowedOrigins;
+	/** Whether the office-hours person a session names is still there; a removed person's session is over. */
+	private final Predicate<UUID> officeHoursPersonExists;
 	/**
 	 * Where the caller is kept for the rest of the request, as Spring's own authentication filters do. This filter
 	 * skips the error dispatch, so without it an unhandled exception's error page would run anonymous and answer
@@ -68,16 +71,17 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 	private final SecurityContextRepository contextRepository = new RequestAttributeSecurityContextRepository();
 
 	public FirebaseBearerFilter(FirebaseTokenVerifier firebaseTokenVerifier, AppUserRepository appUserRepository,
-			SessionTokenService sessions, Collection<String> allowedOrigins) {
+			SessionTokenService sessions, Collection<String> allowedOrigins, Predicate<UUID> officeHoursPersonExists) {
 		this.firebaseTokenVerifier = firebaseTokenVerifier;
 		this.appUserRepository = appUserRepository;
 		this.sessions = sessions;
 		this.allowedOrigins = Set.copyOf(allowedOrigins);
+		this.officeHoursPersonExists = officeHoursPersonExists;
 	}
 
 	/** Firebase tokens only, no session cookie. */
 	public FirebaseBearerFilter(FirebaseTokenVerifier firebaseTokenVerifier, AppUserRepository appUserRepository) {
-		this(firebaseTokenVerifier, appUserRepository, SessionTokenService.disabled(), List.of());
+		this(firebaseTokenVerifier, appUserRepository, SessionTokenService.disabled(), List.of(), person -> false);
 	}
 
 	@Override
@@ -123,6 +127,14 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 		}
 
 		if (isPreAccountPath(request.getRequestURI())) {
+			// No account is needed here, but one this login already has must not be a way around "end all
+			// sign-ins" or a deletion.
+			Optional<AppUser> existing = appUserRepository.findByFirebaseUid(identity.get().uid());
+			if (existing.isPresent() && (existing.get().getStatus() == UserAccountStatus.DELETED
+					|| signInsEndedSince(existing.get(), identity.get().signedInAt()))) {
+				write(response, HttpServletResponse.SC_UNAUTHORIZED, "This sign-in has been ended");
+				return;
+			}
 			authenticate(request, response, identity.get(), List.of(new SimpleGrantedAuthority("ROLE_REGISTERING")));
 			filterChain.doFilter(request, response);
 			return;
@@ -170,8 +182,10 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 
 	/**
 	 * The session cookie: the backend's own signed token, issued at {@link #SESSION_PATH} in exchange for a
-	 * Firebase sign-in. A bad, expired or ended one is refused and cleared, except on the way out (DELETE
-	 * {@link #SESSION_PATH}), which anyone may call.
+	 * Firebase sign-in. A bad, expired or ended one is cleared and the request goes on signed out: a public path
+	 * (finishing an institution sign-in, say) still works, and anything else gets the entry point's 401, which
+	 * the frontend reads as "start a session". On the way out (DELETE {@link #SESSION_PATH}) the sign-out
+	 * clears it itself.
 	 */
 	private void authenticateSession(HttpServletRequest request, HttpServletResponse response,
 			FilterChain filterChain, String token) throws IOException, ServletException {
@@ -183,12 +197,10 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 				.filter(user -> user.getStatus() != UserAccountStatus.DELETED);
 		if (claims.isEmpty() || account.isEmpty()
 				|| signInsEndedSince(account.get(), claims.get().signedInAt())) {
-			if (signingOut) {
-				filterChain.doFilter(request, response);
-				return;
+			if (!signingOut) {
+				response.addHeader(HttpHeaders.SET_COOKIE, SessionTokenService.clearedCookie().toString());
 			}
-			response.addHeader(HttpHeaders.SET_COOKIE, SessionTokenService.clearedCookie().toString());
-			write(response, HttpServletResponse.SC_UNAUTHORIZED, "Your session has ended");
+			filterChain.doFilter(request, response);
 			return;
 		}
 		if (!fromTheApp(request, response)) {
@@ -203,14 +215,15 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 
 	/**
 	 * The office-hours session from an LTI launch. It reaches the office-hours endpoints of the person it names and
-	 * nothing else, and stands for an office-hours person, not a Menton account.
+	 * nothing else, and stands for an office-hours person, not a Menton account. A bad or expired one, or one whose
+	 * person is gone, is cleared and the request goes on signed out, as for the Menton session.
 	 */
 	private void authenticateOfficeHours(HttpServletRequest request, HttpServletResponse response,
 			FilterChain filterChain, String token) throws IOException, ServletException {
-		Optional<UUID> person = sessions.verifyOfficeHours(token);
+		Optional<UUID> person = sessions.verifyOfficeHours(token).filter(officeHoursPersonExists);
 		if (person.isEmpty()) {
 			response.addHeader(HttpHeaders.SET_COOKIE, SessionTokenService.clearedOfficeHoursCookie().toString());
-			write(response, HttpServletResponse.SC_UNAUTHORIZED, "Your office-hours session has ended");
+			filterChain.doFilter(request, response);
 			return;
 		}
 		String uri = request.getRequestURI();
@@ -337,7 +350,7 @@ public class FirebaseBearerFilter extends OncePerRequestFilter {
 
 	/**
 	 * Founder onboarding runs after Firebase signup and before {@code app_user}
-	 * exists, so these paths authenticate the token alone — same carve-out as
+	 * exists, so these paths need no account — same carve-out as
 	 * {@code /api/auth/register}.
 	 */
 	private static boolean isPreAccountPath(String uri) {

@@ -93,6 +93,27 @@ class RateLimitingFilterTest {
 		}
 	}
 
+	// Both need no sign-in and store a state each time; together they share one budget per address.
+	@Test
+	void startingAMoodleLaunchOrAnInstitutionSignInAllowsAHundredAndTwentyAMinutePerAddress() throws Exception {
+		for (int i = 0; i < 60; i++) {
+			assertThat(call(from(i % 2 == 0 ? "GET" : "POST", "/api/lti/login", "198.51.100.20")).getStatus())
+					.isEqualTo(200);
+			assertThat(call(from("POST", "/api/auth/institution/odtu/start", "198.51.100.20")).getStatus())
+					.isEqualTo(200);
+		}
+
+		MockHttpServletResponse refused = call(from("POST", "/api/auth/institution/otg/start", "198.51.100.20"));
+
+		assertThat(refused.getStatus()).isEqualTo(429);
+		assertThat(Long.parseLong(refused.getHeader(RateLimitingFilter.RETRY_AFTER_HEADER))).isBetween(1L, 60L);
+		assertThat(call(from("GET", "/api/lti/login", "198.51.100.20")).getStatus()).isEqualTo(429);
+		assertThat(call(from("GET", "/api/lti/login", "198.51.100.21")).getStatus()).isEqualTo(200);
+		// Finishing a sign-in spends nothing: it uses up the state it was given.
+		assertThat(call(from("POST", "/api/auth/institution/odtu/complete", "198.51.100.20")).getStatus())
+				.isEqualTo(200);
+	}
+
 	@Test
 	void uploadingAndPreviewingACvSpendTheSameTenPerAccount() throws Exception {
 		signIn(new AppUserPrincipal(UUID.randomUUID(), "founder@dongu.co", UserRole.MENTEE,
