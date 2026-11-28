@@ -40,8 +40,7 @@ public class MeetingController {
 
 	/**
 	 * The caller's own meetings as a mentor ({@code mentorId}), or a startup's ({@code organizationId}) for its team
-	 * and staff. A bearer caller is always themselves; {@code actorId} names the caller only on the proxy's service
-	 * credentials.
+	 * and staff. The caller is always the signed-in account; {@code actorId} is ignored.
 	 */
 	@GetMapping
 	public List<MeetingResponse> findAll(
@@ -59,7 +58,7 @@ public class MeetingController {
 		return meetingService.create(CurrentActor.resolveOptional(actorId), request);
 	}
 
-	/** The author is the caller; {@code authorId} is read only on the proxy's service credentials. */
+	/** The author is the signed-in caller; {@code authorId} is ignored. */
 	@PostMapping("/{id}/feedback")
 	@ResponseStatus(HttpStatus.CREATED)
 	public MeetingFeedbackResponse submitFeedback(
@@ -88,7 +87,7 @@ public class MeetingController {
 
 	/**
 	 * The mentor confirms the meeting was held; only confirmed meetings count in the program's sessions report.
-	 * A bearer caller is always themselves; {@code mentorId} is read only on the proxy's service credentials.
+	 * The mentor is the signed-in caller; {@code mentorId} is ignored.
 	 */
 	@PostMapping("/{id}/held")
 	public MeetingResponse confirmHeld(@PathVariable UUID id, @RequestParam(required = false) UUID mentorId) {
@@ -115,8 +114,7 @@ public class MeetingController {
 	}
 
 	/**
-	 * A bearer caller is always themselves. On the proxy's service credentials {@code actorId} names the caller;
-	 * the proxy does not send it yet, and without it the service relies on the proxy's own check.
+	 * The caller is always the signed-in account; {@code actorId} is ignored.
 	 */
 	@PatchMapping("/{id}")
 	public MeetingResponse update(

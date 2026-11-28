@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -134,8 +135,7 @@ class ActionItemControllerTest {
 						null));
 
 		mockMvc.perform(post("/api/actions")
-				.with(user("test-user"))
-				.param("actorId", ownerId.toString())
+				.with(signedInAs(ownerId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{

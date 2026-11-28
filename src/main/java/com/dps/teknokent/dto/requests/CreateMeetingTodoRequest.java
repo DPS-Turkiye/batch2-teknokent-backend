@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 public record CreateMeetingTodoRequest(
 		// The meeting's startup; a signed-in caller may leave it out.
 		UUID organizationId,
-		// Names the caller only on the proxy's service credentials; a signed-in caller is always themselves.
+		// Ignored: the caller is always the signed-in account. Still accepted while clients send it.
 		UUID userId,
 		@NotBlank @Size(max = 1000) String title) {
 }

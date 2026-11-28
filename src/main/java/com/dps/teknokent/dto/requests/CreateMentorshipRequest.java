@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record CreateMentorshipRequest(
-		// The mentor is the caller; this names them only on the proxy's service credentials.
+		// The mentor is the caller; this is ignored and still accepted while clients send it.
 		UUID mentorId,
 		@NotNull UUID organizationId,
 		@NotNull MentorshipStatus status,

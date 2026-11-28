@@ -54,8 +54,7 @@ public class AssistantMeetingAccessService {
 	/**
 	 * Lets only an admin or a participant of the meeting (its mentor or a member of its team) use its assistant.
 	 *
-	 * @param callerId the signed-in user from a verified bearer token; null when the request came on the shared
-	 *                 service credentials, which name nobody and so are refused
+	 * @param callerId the signed-in user; null for a caller without an account session, which is refused
 	 * @return the platform and code as checked, for the provider call that follows
 	 */
 	@Transactional(readOnly = true)

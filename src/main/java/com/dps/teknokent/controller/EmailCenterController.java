@@ -111,7 +111,7 @@ public class EmailCenterController {
 		suppressionService.unsubscribe(request.token());
 	}
 
-	/** The browser sends these without a body; only the service credentials name the actor in one. */
+	/** The browser sends these without a body; an {@code actorId} in one is ignored. */
 	private static UUID actor(@Nullable ActorRequest request) {
 		return CurrentActor.resolve(request == null ? null : request.actorId());
 	}

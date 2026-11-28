@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -7,7 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -31,6 +31,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
@@ -77,7 +78,8 @@ class ProfileAnalysisControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000101");
 		UUID analysisId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 
-		when(profileAnalysisService.findLatest(organizationId, null)).thenReturn(new ProfileAnalysisResponse(
+		UUID caller = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		when(profileAnalysisService.findLatestForCaller(caller, null)).thenReturn(new ProfileAnalysisResponse(
 				analysisId,
 				organizationId,
 				null,
@@ -91,8 +93,7 @@ class ProfileAnalysisControllerTest {
 				Instant.parse("2026-08-20T08:55:00Z")));
 
 		mockMvc.perform(get("/api/profile-analyses/latest")
-				.param("organizationId", organizationId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(caller)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(analysisId.toString()))
 				.andExpect(jsonPath("$.sourceFilename").value("pitch.pdf"))
@@ -105,7 +106,8 @@ class ProfileAnalysisControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000102");
 		UUID analysisId = UUID.fromString("00000000-0000-0000-0000-000000000202");
 
-		when(profileAnalysisService.findLatestConfirmedStartup(organizationId))
+		UUID caller = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		when(profileAnalysisService.findLatestConfirmedStartupFor(caller, organizationId))
 				.thenReturn(new ProfileAnalysisResponse(
 						analysisId,
 						organizationId,
@@ -121,7 +123,7 @@ class ProfileAnalysisControllerTest {
 
 		mockMvc.perform(get("/api/profile-analyses/latest/confirmed")
 				.param("organizationId", organizationId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(caller)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(analysisId.toString()))
 				.andExpect(jsonPath("$.status").value("CONFIRMED"));
@@ -135,15 +137,15 @@ class ProfileAnalysisControllerTest {
 
 		mockMvc.perform(get("/api/profile-analyses/latest")
 				.param("organizationId", otherStartup.toString())
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn)))
 				.andExpect(status().isOk());
 		mockMvc.perform(get("/api/profile-analyses/latest/confirmed")
 				.param("organizationId", otherStartup.toString())
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn)))
 				.andExpect(status().isOk());
 		mockMvc.perform(post("/api/profile-analyses/manual")
 				.param("organizationId", otherStartup.toString())
-				.with(authentication(signedInAs(signedIn)))
+				.with(signedInAs(signedIn))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"profileType\":\"mentee\",\"profile\":{\"startup_name\":\"Döngü\"}}"))
 				.andExpect(status().isCreated());
@@ -153,6 +155,32 @@ class ProfileAnalysisControllerTest {
 		verify(profileAnalysisService).createManualForCaller(eq(signedIn), eq(null), any());
 		verify(profileAnalysisService, never()).findLatest(any(), any());
 		verify(profileAnalysisService, never()).createManual(any(), any(), any());
+	}
+
+	// The organization the request names is never trusted on its own: without an account there is no startup.
+	@Test
+	void aCallerWithoutAnAccountSessionNeitherReadsNorWritesAnyStartupsAnalysis() throws Exception {
+		UUID someStartup = UUID.fromString("00000000-0000-0000-0000-000000000999");
+
+		mockMvc.perform(get("/api/profile-analyses/latest").param("organizationId", someStartup.toString())
+				.with(user("test-user")))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/profile-analyses/latest/confirmed").param("organizationId", someStartup.toString())
+				.with(user("test-user")))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/api/profile-analyses/manual").param("organizationId", someStartup.toString())
+				.with(user("test-user"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"profileType\":\"mentee\",\"profile\":{\"startup_name\":\"Döngü\"}}"))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(multipart("/api/profile-analyses")
+				.file(new MockMultipartFile("file", "sample.pdf", "application/pdf",
+						"dummy pdf bytes".getBytes(StandardCharsets.UTF_8)))
+				.param("organizationId", someStartup.toString())
+				.with(user("test-user")))
+				.andExpect(status().isForbidden());
+
+		verifyNoInteractions(profileAnalysisService);
 	}
 
 	@Test
@@ -196,8 +224,9 @@ class ProfileAnalysisControllerTest {
 		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000103");
 		UUID analysisId = UUID.fromString("00000000-0000-0000-0000-000000000203");
 
-		when(profileAnalysisService.parse(
-				eq(organizationId),
+		UUID caller = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		when(profileAnalysisService.parseForCaller(
+				eq(caller),
 				eq((UUID) null),
 				eq(ProfileType.MENTEE),
 				eq(CONSENT),
@@ -221,12 +250,11 @@ class ProfileAnalysisControllerTest {
 						"sample.pdf",
 						"application/pdf",
 						"dummy pdf bytes".getBytes(StandardCharsets.UTF_8)))
-				.param("organizationId", organizationId.toString())
 				.param("profileType", "mentee")
 				.param("consentAccepted", "true")
 				.param("consentTextVersion", "cv-parsing-2026-11-13")
 				.param("ocrMode", "auto")
-				.with(user("test-user")))
+				.with(signedInAs(caller)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.id").value(analysisId.toString()))
 				.andExpect(jsonPath("$.sourceFilename").value("sample.pdf"));
@@ -249,7 +277,8 @@ class ProfileAnalysisControllerTest {
 						}
 						"""));
 
-		when(profileAnalysisService.createManual(eq(organizationId), eq((UUID) null),
+		UUID caller = UUID.fromString("00000000-0000-0000-0000-000000000003");
+		when(profileAnalysisService.createManualForCaller(eq(caller), eq((UUID) null),
 				any(CreateManualProfileRequest.class)))
 				.thenReturn(new ProfileAnalysisResponse(
 						analysisId,
@@ -264,11 +293,18 @@ class ProfileAnalysisControllerTest {
 						"No OCR",
 						Instant.parse("2026-08-20T10:58:00Z")));
 
-		ProfileAnalysisResponse response = new ProfileAnalysisController(profileAnalysisService)
-				.createManual(organizationId, null, request);
+		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+				new AppUserPrincipal(caller, "founder@dongu.co", UserRole.MENTEE, UserAccountStatus.APPROVED, "uid"),
+				null, List.of()));
+		try {
+			ProfileAnalysisResponse response = new ProfileAnalysisController(profileAnalysisService)
+					.createManual(null, request);
 
-		assertThat(response.id()).isEqualTo(analysisId);
-		assertThat(response.profileType()).isEqualTo(ProfileType.INDIVIDUAL_MENTEE);
+			assertThat(response.id()).isEqualTo(analysisId);
+			assertThat(response.profileType()).isEqualTo(ProfileType.INDIVIDUAL_MENTEE);
+		} finally {
+			SecurityContextHolder.clearContext();
+		}
 	}
 
 	@Test
@@ -301,8 +337,7 @@ class ProfileAnalysisControllerTest {
 				Instant.parse("2026-11-14T10:15:30Z"), List.of()));
 
 		mockMvc.perform(post("/api/profile-analyses/{id}/recommendations", analysisId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(actorId)))
 				.andExpect(status().isOk())
 				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
 				.andExpect(jsonPath("$.matchingMethod").value("PGVECTOR_SEMANTIC"))
@@ -312,17 +347,17 @@ class ProfileAnalysisControllerTest {
 	}
 
 	@Test
-	void theProxyMustNameWhoAsksForRecommendationsOrConfirms() throws Exception {
+	void recommendationsAndConfirmationNeedAnAccountSession() throws Exception {
 		UUID analysisId = UUID.fromString("00000000-0000-0000-0000-000000000207");
 
 		mockMvc.perform(post("/api/profile-analyses/{id}/recommendations", analysisId)
 				.with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 		mockMvc.perform(patch("/api/profile-analyses/{id}/confirmation", analysisId)
 				.with(user("test-user"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"profile\":{\"startup_name\":\"Acme\"}}"))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 		verifyNoInteractions(profileAnalysisService);
 	}
 
@@ -336,7 +371,7 @@ class ProfileAnalysisControllerTest {
 
 		mockMvc.perform(post("/api/profile-analyses/{id}/recommendations", analysisId)
 				.param("actorId", "00000000-0000-0000-0000-000000000999")
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.matchingMethod").value("DETERMINISTIC"));
 		verify(profileAnalysisService).recommendations(signedIn, analysisId);
@@ -350,8 +385,7 @@ class ProfileAnalysisControllerTest {
 				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Bu profil analizi sizin değil."));
 
 		mockMvc.perform(patch("/api/profile-analyses/{id}/confirmation", analysisId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user"))
+				.with(signedInAs(actorId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"profile\":{\"startup_name\":\"Acme\"}}"))
 				.andExpect(status().isForbidden());
@@ -379,8 +413,7 @@ class ProfileAnalysisControllerTest {
 						Instant.parse("2026-08-20T11:55:00Z")));
 
 		mockMvc.perform(patch("/api/profile-analyses/{id}/confirmation", analysisId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user"))
+				.with(signedInAs(actorId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -400,8 +433,7 @@ class ProfileAnalysisControllerTest {
 	@Test
 	void aConfirmationWithoutAProfileIsRefusedBeforeTheService() throws Exception {
 		mockMvc.perform(patch("/api/profile-analyses/{id}/confirmation", UUID.randomUUID())
-				.param("actorId", UUID.randomUUID().toString())
-				.with(user("test-user"))
+				.with(signedInAs(UUID.randomUUID()))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"startup_name\":\"Acme\"}"))
 				.andExpect(status().isBadRequest());
@@ -441,11 +473,5 @@ class ProfileAnalysisControllerTest {
 				.content("{\"profileType\":\"investor\",\"profile\":{\"startup_name\":\"Acme\"}}"))
 				.andExpect(status().isBadRequest());
 		verifyNoInteractions(profileAnalysisService);
-	}
-
-	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
-		return new UsernamePasswordAuthenticationToken(
-				new AppUserPrincipal(userId, "founder@dongu.co", UserRole.MENTEE, UserAccountStatus.APPROVED, "uid"),
-				null, List.of());
 	}
 }

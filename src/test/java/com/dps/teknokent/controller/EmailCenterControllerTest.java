@@ -54,8 +54,6 @@ class EmailCenterControllerTest {
 	@Test
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/api/email-center/campaigns")).andExpect(status().isUnauthorized());
-		mockMvc.perform(post("/api/email-center/unsubscribe").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"token\":\"t\"}")).andExpect(status().isUnauthorized());
 		verifyNoInteractions(campaignService, suppressionService);
 	}
 

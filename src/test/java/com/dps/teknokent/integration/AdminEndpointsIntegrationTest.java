@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -127,8 +128,8 @@ class AdminEndpointsIntegrationTest {
 	}
 
 	/**
-	 * Every admin endpoint of this edition, each naming the real admin as its actor the way the proxy did. The ODTÜ
-	 * ones (/api/admin/academics, /api/admin/students) check the same AdminAccess in their service tests.
+	 * Every admin endpoint of this edition, each naming the real admin as its actor, which the session ignores. The
+	 * ODTÜ ones (/api/admin/academics, /api/admin/students) check the same AdminAccess in their service tests.
 	 */
 	private List<MockHttpServletRequestBuilder> adminCalls() {
 		String actorId = admin.getId().toString();
@@ -184,6 +185,7 @@ class AdminEndpointsIntegrationTest {
 
 	private static UsernamePasswordAuthenticationToken signedIn(AppUser user) {
 		return new UsernamePasswordAuthenticationToken(new AppUserPrincipal(
-				user.getId(), user.getEmail(), user.getRole(), user.getStatus(), "admin-test-uid"), null, List.of());
+				user.getId(), user.getEmail(), user.getRole(), user.getStatus(), "admin-test-uid"), null,
+				List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
 	}
 }

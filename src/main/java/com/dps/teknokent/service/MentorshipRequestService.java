@@ -92,8 +92,8 @@ public class MentorshipRequestService {
 	private final StartupAccessService startupAccessService;
 
 	/**
-	 * The proxy calls this on the service login with the caller's own scope. A missing scope is refused rather than
-	 * read as "everyone": a blank organization from a session without a startup arrives here as null.
+	 * The caller names one of their own scopes. A missing scope is refused rather than read as "everyone": a blank
+	 * organization from a session without a startup arrives here as null.
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorshipRequestResponse> findAll(@Nullable UUID actorId, @Nullable UUID requesterId,
@@ -185,7 +185,7 @@ public class MentorshipRequestService {
 	/**
 	 * One request, for its mentor, its startup's team and staff; anyone else is told it does not exist.
 	 *
-	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public MentorshipRequestResponse findById(UUID id, @Nullable UUID actorId) {
@@ -455,7 +455,7 @@ public class MentorshipRequestService {
 	/**
 	 * Under the same rule as {@link #findById(UUID, UUID)}.
 	 *
-	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorAvailabilitySlotResponse> findAvailability(UUID id, @Nullable UUID actorId) {
@@ -513,7 +513,7 @@ public class MentorshipRequestService {
 	/**
 	 * Under the same rule as {@link #findById(UUID, UUID)}.
 	 *
-	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorProfileResponse> findAlternatives(UUID id, @Nullable UUID actorId) {

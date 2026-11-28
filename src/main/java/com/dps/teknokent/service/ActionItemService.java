@@ -52,7 +52,7 @@ public class ActionItemService {
 	/**
 	 * A startup's items, for its team and staff (admins, its program's coordinators).
 	 *
-	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<ActionItemResponse> findByOrganization(@Nullable UUID organizationId, @Nullable UUID actorId) {
@@ -172,7 +172,7 @@ public class ActionItemService {
 	/**
 	 * The startup's team (or an admin) works its items off.
 	 *
-	 * @param actorId who changes it; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who changes it; null only for a caller without an account session
 	 */
 	@Transactional
 	public ActionItemResponse update(UUID id, UUID organizationId, UUID mentorshipRequestId,

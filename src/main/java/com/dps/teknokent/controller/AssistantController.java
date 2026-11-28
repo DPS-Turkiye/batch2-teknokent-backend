@@ -26,7 +26,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Each call acts for the user behind the verified bearer token and only on a meeting they take part in (or as an
- * admin); the proxy's shared credentials name nobody and are refused. The checks live in {@link AssistantService}.
+ * admin); a request without an account session is refused. The checks live in {@link AssistantService}.
  * A failing meeting provider is a 502 with a fixed text (see {@code GlobalExceptionHandler}).
  */
 @RestController

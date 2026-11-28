@@ -25,7 +25,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A bearer caller is always themselves; {@code actorId} names the caller only on the proxy's service credentials.
+ * The caller is always the signed-in account; {@code actorId} is ignored.
  * The organizationId and mentorId say which of the caller's own scopes is meant, and the service refuses others.
  */
 @RestController

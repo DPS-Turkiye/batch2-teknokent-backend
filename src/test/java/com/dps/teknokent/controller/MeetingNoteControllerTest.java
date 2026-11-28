@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -104,7 +105,7 @@ class MeetingNoteControllerTest {
 						Instant.parse("2026-09-15T16:05:00Z")));
 
 		mockMvc.perform(put("/api/meetings/{meetingId}/note", MEETING_ID)
-				.with(user("test-user"))
+				.with(signedInAs(USER_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -166,7 +167,7 @@ class MeetingNoteControllerTest {
 				.thenReturn(MeetingAssistantShareResponse.empty(MEETING_ID));
 
 		mockMvc.perform(post("/api/meetings/{meetingId}/assistant-share", MEETING_ID)
-				.with(user("test-user"))
+				.with(signedInAs(USER_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"actorId":"%s","kind":"TRANSCRIPT","transcript":[{"speaker":"Elif","text":"Merhaba"}]}
@@ -264,12 +265,12 @@ class MeetingNoteControllerTest {
 	}
 
 	@Test
-	void anUploadLinkOnServiceCredentialsNeedsTheActor() throws Exception {
+	void anUploadLinkNeedsAnAccountSession() throws Exception {
 		mockMvc.perform(post("/api/meetings/{meetingId}/assistant-share/report-upload", MEETING_ID)
 				.with(user("test-user"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{}"))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 	}
 
 	private static RequestPostProcessor signedIn() {

@@ -43,8 +43,8 @@ public class MentorshipController {
 
 	/**
 	 * A mentor's own running mentorships ({@code mentorId}), a startup's for its team and staff
-	 * ({@code organizationId}), or every one for an admin. A bearer caller is always themselves; {@code actorId}
-	 * names the caller only on the proxy's service credentials.
+	 * ({@code organizationId}), or every one for an admin. The caller is always the signed-in account;
+	 * {@code actorId} is ignored.
 	 */
 	@GetMapping
 	public List<MentorshipResponse> findAll(
@@ -59,7 +59,7 @@ public class MentorshipController {
 		return mentorshipService.findAll(caller);
 	}
 
-	/** The caller's own week; {@code mentorId} is read only on the proxy's service credentials. */
+	/** The caller's own week; {@code mentorId} is ignored. */
 	@GetMapping("/week-checks")
 	public List<MentorshipWeekCheckResponse> listWeekChecks(
 			@RequestParam(required = false) UUID mentorId,

@@ -126,8 +126,7 @@ public class MentorProfileController {
 	}
 
 	/**
-	 * A signed-in mentor may only act on their own id. On the proxy's service credentials the id is the one the
-	 * proxy took from its session, which {@link CurrentActor#resolve} returns as is.
+	 * A signed-in mentor may only act on their own id.
 	 */
 	private static void requireOwn(UUID id, String message) {
 		if (!CurrentActor.resolve(id).equals(id)) {

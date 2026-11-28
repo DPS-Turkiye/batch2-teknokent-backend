@@ -73,7 +73,7 @@ public class DocumentRequestService {
 
 	/**
 	 * The checklist of one request, meeting or mentorship, for its mentor, the startup's team and its staff. A null
-	 * actor is the proxy's service credentials, which do not name the caller here.
+	 * actor is a caller without an account session.
 	 */
 	@Transactional(readOnly = true)
 	public List<DocumentRequestItemResponse> list(

@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record AcceptProposedSlotRequest(
-		// The caller; named only on the proxy's service credentials.
+		// Ignored: the caller is always the signed-in account. Still accepted while clients send it.
 		UUID requesterId,
 		@NotBlank @Size(max = 32) String selectedSlot) {
 }

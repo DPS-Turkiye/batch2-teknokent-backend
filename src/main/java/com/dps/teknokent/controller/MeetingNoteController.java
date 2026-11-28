@@ -34,10 +34,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A bearer caller is always themselves. On the proxy's service credentials the ids in the request name the caller:
- * {@code userId} on the writes that carry it, the optional {@code actorId} elsewhere, and {@code viewerId} on the
- * mentor's notebook. The organizationId is the team's startup, which a signed-in caller may leave out; the service
- * checks a named caller takes part in the meeting.
+ * The caller is always the signed-in account: {@code userId}, {@code actorId} and {@code viewerId} in a request are
+ * ignored. The organizationId is the team's startup, which a caller may leave out; the service checks the caller
+ * takes part in the meeting.
  */
 @RestController
 @RequestMapping("/api/meetings/{meetingId}")

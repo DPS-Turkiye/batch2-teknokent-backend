@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -63,12 +64,11 @@ class MentorLabelControllerTest {
 	}
 
 	@Test
-	void readsTheBoardForTheActorTheProxyNames() throws Exception {
+	void readsTheBoardForTheSignedInCoordinator() throws Exception {
 		when(mentorLabelService.board(ACTOR_ID, PROGRAM_ID)).thenReturn(BOARD);
 
 		mockMvc.perform(get("/api/coordinator/programs/{id}/mentor-labels", PROGRAM_ID)
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.enabled").value(true))
 				.andExpect(jsonPath("$.labels[0].color").value("GREEN"))
@@ -112,7 +112,7 @@ class MentorLabelControllerTest {
 				.thenReturn(BOARD);
 
 		mockMvc.perform(put("/api/coordinator/programs/{id}/mentors/{mentorId}/labels", PROGRAM_ID, MENTOR_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + ACTOR_ID + "\",\"labelIds\":[\"" + LABEL_ID + "\"]}"))
 				.andExpect(status().isOk());
@@ -120,12 +120,12 @@ class MentorLabelControllerTest {
 		String six = String.join(",", java.util.stream.IntStream.range(0, 6)
 				.mapToObj(index -> "\"" + UUID.randomUUID() + "\"").toList());
 		mockMvc.perform(put("/api/coordinator/programs/{id}/mentors/{mentorId}/labels", PROGRAM_ID, MENTOR_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + ACTOR_ID + "\",\"labelIds\":[" + six + "]}"))
 				.andExpect(status().isBadRequest());
 		mockMvc.perform(put("/api/coordinator/programs/{id}/mentors/{mentorId}/labels", PROGRAM_ID, MENTOR_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + ACTOR_ID + "\"}"))
 				.andExpect(status().isBadRequest());
@@ -136,8 +136,7 @@ class MentorLabelControllerTest {
 		when(mentorLabelService.delete(ACTOR_ID, PROGRAM_ID, LABEL_ID)).thenReturn(BOARD);
 
 		mockMvc.perform(delete("/api/coordinator/programs/{id}/mentor-labels/{labelId}", PROGRAM_ID, LABEL_ID)
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk());
 	}
 

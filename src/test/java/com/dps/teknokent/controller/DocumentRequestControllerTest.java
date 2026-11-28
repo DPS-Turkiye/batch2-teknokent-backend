@@ -1,9 +1,9 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,17 +22,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.dps.teknokent.config.SecurityConfig;
-import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.AttachDocumentRequestUploadRequest;
 import com.dps.teknokent.dto.responses.DocumentRequestItemResponse;
 import com.dps.teknokent.dto.responses.DocumentRequestUploadResponse;
-import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.DocumentRequestService;
 
 @WebMvcTest(DocumentRequestController.class)
@@ -75,7 +72,7 @@ class DocumentRequestControllerTest {
 
 		mockMvc.perform(put("/api/document-requests")
 				.param("programId", PROGRAM_ID.toString())
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -93,7 +90,7 @@ class DocumentRequestControllerTest {
 	@Test
 	void rejectsAReplaceWithoutATarget() throws Exception {
 		mockMvc.perform(put("/api/document-requests")
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"titles\": [\"CV\"]}"))
 				.andExpect(status().isBadRequest());
@@ -144,7 +141,7 @@ class DocumentRequestControllerTest {
 		mockMvc.perform(get("/api/document-requests")
 				.param("meetingId", MEETING_ID.toString())
 				.param("actorId", ACTOR_ID.toString())
-				.with(authentication(signedInAs(SIGNED_IN_ID))))
+				.with(signedInAs(SIGNED_IN_ID, UserRole.MENTOR)))
 				.andExpect(status().isOk());
 
 		verify(documentRequestService).list(SIGNED_IN_ID, null, MEETING_ID, null);
@@ -160,7 +157,7 @@ class DocumentRequestControllerTest {
 
 		mockMvc.perform(put("/api/document-requests")
 				.param("mentorshipRequestId", REQUEST_ID.toString())
-				.with(authentication(signedInAs(SIGNED_IN_ID)))
+				.with(signedInAs(SIGNED_IN_ID, UserRole.MENTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{ "actorId": "%s", "titles": ["Pitch deck"], "dueDate": "2026-09-30" }
@@ -174,7 +171,7 @@ class DocumentRequestControllerTest {
 	void replacesAMeetingsChecklist() throws Exception {
 		mockMvc.perform(put("/api/document-requests")
 				.param("meetingId", MEETING_ID.toString())
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"titles\": [\"Kullanıcı akışı\"]}"))
 				.andExpect(status().isOk());
@@ -186,7 +183,7 @@ class DocumentRequestControllerTest {
 	void replacesAMentorshipsChecklist() throws Exception {
 		mockMvc.perform(put("/api/document-requests")
 				.param("mentorshipId", MENTORSHIP_ID.toString())
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"titles\": [], \"dueDate\": \"2026-10-15\"}"))
 				.andExpect(status().isOk());
@@ -210,13 +207,13 @@ class DocumentRequestControllerTest {
 	}
 
 	@Test
-	void rejectsAReplaceThatNamesNoActor() throws Exception {
+	void refusesAReplaceWithoutAnAccountSession() throws Exception {
 		mockMvc.perform(put("/api/document-requests")
 				.param("programId", PROGRAM_ID.toString())
 				.with(user("test-user"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"titles\": [\"CV\"]}"))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(documentRequestService);
 	}
@@ -237,7 +234,7 @@ class DocumentRequestControllerTest {
 				new AttachDocumentRequestUploadRequest(ACTOR_ID, DOCUMENT_ID))).thenReturn(upload());
 
 		mockMvc.perform(post("/api/document-requests/{itemId}/uploads", ITEM_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"storedDocumentId\": \"" + DOCUMENT_ID + "\"}"))
 				.andExpect(status().isCreated())
@@ -249,16 +246,17 @@ class DocumentRequestControllerTest {
 	}
 
 	@Test
-	void rejectsAnAttachThatNamesNoFileOrNoActor() throws Exception {
-		for (String body : List.of(
-				"{\"actorId\": \"" + ACTOR_ID + "\"}",
-				"{\"storedDocumentId\": \"" + DOCUMENT_ID + "\"}")) {
-			mockMvc.perform(post("/api/document-requests/{itemId}/uploads", ITEM_ID)
-					.with(user("test-user"))
-					.contentType(MediaType.APPLICATION_JSON)
-					.content(body))
-					.andExpect(status().isBadRequest());
-		}
+	void rejectsAnAttachThatNamesNoFileOrHasNoAccountSession() throws Exception {
+		mockMvc.perform(post("/api/document-requests/{itemId}/uploads", ITEM_ID)
+				.with(signedInAs(ACTOR_ID))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\": \"" + ACTOR_ID + "\"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/document-requests/{itemId}/uploads", ITEM_ID)
+				.with(user("test-user"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"storedDocumentId\": \"" + DOCUMENT_ID + "\"}"))
+				.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(documentRequestService);
 	}
@@ -275,17 +273,16 @@ class DocumentRequestControllerTest {
 	@Test
 	void removesAnUpload() throws Exception {
 		mockMvc.perform(delete("/api/document-requests/uploads/{uploadId}", UPLOAD_ID)
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID, UserRole.MENTOR)))
 				.andExpect(status().isNoContent());
 
 		verify(documentRequestService).deleteUpload(UPLOAD_ID, ACTOR_ID);
 	}
 
 	@Test
-	void rejectsRemovingAnUploadWithoutAnActor() throws Exception {
+	void refusesRemovingAnUploadWithoutAnAccountSession() throws Exception {
 		mockMvc.perform(delete("/api/document-requests/uploads/{uploadId}", UPLOAD_ID).with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(documentRequestService);
 	}
@@ -296,7 +293,7 @@ class DocumentRequestControllerTest {
 				new AttachDocumentRequestUploadRequest(SIGNED_IN_ID, DOCUMENT_ID))).thenReturn(upload());
 
 		mockMvc.perform(post("/api/document-requests/{itemId}/uploads", ITEM_ID)
-				.with(authentication(signedInAs(SIGNED_IN_ID)))
+				.with(signedInAs(SIGNED_IN_ID, UserRole.MENTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\": \"" + ACTOR_ID + "\", \"storedDocumentId\": \"" + DOCUMENT_ID + "\"}"))
 				.andExpect(status().isCreated());
@@ -309,7 +306,7 @@ class DocumentRequestControllerTest {
 	void removesAnUploadAsTheSignedInUserWhateverActorIdIsSent() throws Exception {
 		mockMvc.perform(delete("/api/document-requests/uploads/{uploadId}", UPLOAD_ID)
 				.param("actorId", ACTOR_ID.toString())
-				.with(authentication(signedInAs(SIGNED_IN_ID))))
+				.with(signedInAs(SIGNED_IN_ID, UserRole.MENTOR)))
 				.andExpect(status().isNoContent());
 
 		verify(documentRequestService).deleteUpload(UPLOAD_ID, SIGNED_IN_ID);
@@ -318,11 +315,5 @@ class DocumentRequestControllerTest {
 	private static DocumentRequestUploadResponse upload() {
 		return new DocumentRequestUploadResponse(UPLOAD_ID, DOCUMENT_ID, "kullanici-akisi.pdf", "application/pdf",
 				2048, ACTOR_ID, "Gülse Buran", Instant.parse("2026-09-15T09:30:00Z"));
-	}
-
-	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
-		return new UsernamePasswordAuthenticationToken(
-				new AppUserPrincipal(userId, "nihan@mentor.test", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"),
-				null, List.of());
 	}
 }

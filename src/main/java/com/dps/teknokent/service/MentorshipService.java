@@ -61,7 +61,7 @@ public class MentorshipService {
 	/**
 	 * Every mentorship on the platform, for admins.
 	 *
-	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who asks; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorshipResponse> findAll(@Nullable UUID actorId) {
@@ -89,7 +89,7 @@ public class MentorshipService {
 	/**
 	 * A mentor's running mentorships, for that mentor or an admin; a startup's, for its team and staff.
 	 *
-	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who asks; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorshipResponse> findActive(@Nullable UUID actorId, UUID mentorId, UUID requestedOrganizationId) {
@@ -127,7 +127,7 @@ public class MentorshipService {
 
 	/**
 	 * One mentorship, for its mentor, the startup's team, admins and the coordinators of the startup's program;
-	 * anyone else gets "not found". The proxy filters the same way and, until it names the caller, sends none.
+	 * anyone else gets "not found".
 	 */
 	@Transactional(readOnly = true)
 	public MentorshipResponse findById(UUID id, @Nullable UUID actorId) {

@@ -1,7 +1,6 @@
 package com.dps.teknokent.integration;
 
 import static org.hamcrest.Matchers.aMapWithSize;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -137,11 +136,11 @@ class InviteCodeCheckIntegrationTest {
 	}
 
 	@Test
-	void isClosedToCallersWithoutTheProxyLogin() throws Exception {
+	void isOpenToSignedOutVisitors() throws Exception {
 		mockMvc.perform(post(CHECK)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\": \"YLDZ2345\"}"))
-				.andExpect(status().isUnauthorized());
+				.andExpect(status().isOk());
 	}
 
 	// The browser calls the check directly now: the visitor is the address the ALB saw (the last
@@ -158,7 +157,6 @@ class InviteCodeCheckIntegrationTest {
 
 	private ResultActions check(String code) throws Exception {
 		return mockMvc.perform(post(CHECK)
-				.with(httpBasic("test", "test"))
 				.header("X-Forwarded-For", "10.1.0." + ++visitor)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\": \"" + code + "\"}"));
@@ -166,7 +164,6 @@ class InviteCodeCheckIntegrationTest {
 
 	private ResultActions checkFrom(String forwardedFor, String claimedAddress) throws Exception {
 		return mockMvc.perform(post(CHECK)
-				.with(httpBasic("test", "test"))
 				.header("X-Forwarded-For", forwardedFor)
 				.header(ClientAddressKey.HEADER, claimedAddress)
 				.contentType(MediaType.APPLICATION_JSON)

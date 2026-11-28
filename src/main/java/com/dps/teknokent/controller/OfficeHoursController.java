@@ -34,7 +34,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-/** Office-hours data for people who came in through an LTI launch; only the frontend's server calls it. */
+/** Office-hours data for people who came in through an LTI launch, on that launch's office-hours session. */
 @RestController
 @RequestMapping("/api/office-hours")
 @RequiredArgsConstructor

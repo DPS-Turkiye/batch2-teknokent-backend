@@ -17,7 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
  */
 public final class ClientAddressKey {
 
-	/** Set by the frontend's server to the visitor's address. */
+	/** The frontend's server once set this to the visitor's address; nothing reads it any more. */
 	public static final String HEADER = "X-Menton-Client-Address";
 	public static final String UNKNOWN = "unknown";
 

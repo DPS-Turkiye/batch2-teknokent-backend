@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 public record UpdateMeetingNoteRequest(
 		// The meeting's startup; a signed-in caller may leave it out.
 		UUID organizationId,
-		// Names the caller only on the proxy's service credentials; a signed-in caller is always themselves.
+		// Ignored: the caller is always the signed-in account. Still accepted while clients send it.
 		UUID userId,
 		@NotNull @Size(max = 200000) String content) {
 }

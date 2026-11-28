@@ -208,7 +208,7 @@ class AssistantControllerTest {
 	}
 
 	@Test
-	void theSharedServiceCredentialsNameNobody() throws Exception {
+	void aCallerWithoutAnAccountSessionNamesNobodyWhateverActorItSends() throws Exception {
 		when(assistantService.getTranscript(isNull(), eq("google_meet"), eq("abc-defg-hij")))
 				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "A signed-in user is required."));
 

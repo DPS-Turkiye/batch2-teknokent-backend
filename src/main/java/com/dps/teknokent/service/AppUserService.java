@@ -120,7 +120,10 @@ public class AppUserService {
 		return UserProfileResponse.fromEntity(appUserRepository.save(user));
 	}
 
-	/** The team list, with e-mails: same audience as the startup's profile. A null actor is the proxy's credentials. */
+	/**
+	 * The team list, with e-mails: same audience as the startup's profile. A null actor is a caller without an account
+	 * session.
+	 */
 	@Transactional(readOnly = true)
 	public List<OrganizationMemberResponse> findByOrganization(@Nullable UUID actorId, UUID organizationId) {
 		Organization organization = domainLookupService.requireOrganization(organizationId);

@@ -73,9 +73,9 @@ class RealtimeTokenControllerTest {
 	}
 
 	@Test
-	void issuesNothingOnTheServiceCredentials() throws Exception {
+	void issuesNothingWithoutAnAccountSession() throws Exception {
 		mockMvc.perform(post("/api/realtime/token")
-				.with(user("proxy"))
+				.with(user("someone"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"userId": "%s", "organizationId": "%s"}

@@ -26,7 +26,7 @@ public class MeetingNoteDocumentService {
 	/**
 	 * The collaborative note's stored state, and whether this reader should seed it from the last snapshot.
 	 *
-	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param callerId who reads; null only for a caller without an account session
 	 */
 	public MeetingNoteDocumentResponse findDocument(UUID meetingId, @Nullable UUID organizationId,
 			@Nullable UUID callerId) {

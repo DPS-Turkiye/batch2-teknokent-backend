@@ -57,7 +57,7 @@ import com.dps.teknokent.security.AppUserPrincipal;
  * The browser reaches every coordinator path with the caller's own session, so each one that names a program, or
  * something in one, must refuse a signed-in caller who does not run that program: a coordinator of another program,
  * the program's own mentor, or a student on one of its teams. Each call names the program's real coordinator as its
- * actor, the way the proxy did; the session must win.
+ * actor; the session must win.
  */
 @SpringBootTest
 @AutoConfigureMockMvc

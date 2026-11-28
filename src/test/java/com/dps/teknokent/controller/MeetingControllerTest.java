@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -232,13 +233,11 @@ class MeetingControllerTest {
 		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000021");
 
 		mockMvc.perform(patch("/api/meetings/" + meetingId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user"))
+				.with(signedInAs(actorId, UserRole.MENTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"notes\":\"Not\"}"))
 				.andExpect(status().isOk());
-		mockMvc.perform(delete("/api/meetings/" + meetingId).param("actorId", actorId.toString())
-				.with(user("test-user")))
+		mockMvc.perform(delete("/api/meetings/" + meetingId).with(signedInAs(actorId, UserRole.MENTOR)))
 				.andExpect(status().isNoContent());
 
 		verify(meetingService).update(eq(meetingId), eq(actorId), any(UpdateMeetingRequest.class));
@@ -261,17 +260,17 @@ class MeetingControllerTest {
 	}
 
 	@Test
-	void confirmsAndUndoesAHeldMeetingForTheNamedMentorOnServiceCredentials() throws Exception {
+	void confirmsAndUndoesAHeldMeetingForTheSignedInMentor() throws Exception {
 		UUID meetingId = UUID.randomUUID();
 		UUID mentorId = UUID.randomUUID();
 
 		mockMvc.perform(post("/api/meetings/" + meetingId + "/held")
 				.param("mentorId", mentorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(mentorId)))
 				.andExpect(status().isOk());
 		mockMvc.perform(delete("/api/meetings/" + meetingId + "/held")
 				.param("mentorId", mentorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(mentorId)))
 				.andExpect(status().isOk());
 
 		verify(meetingService).confirmHeld(meetingId, mentorId, true);
@@ -279,7 +278,7 @@ class MeetingControllerTest {
 	}
 
 	@Test
-	void marksAndUndoesANoShowForTheNamedMentorOnServiceCredentials() throws Exception {
+	void marksAndUndoesANoShowForTheSignedInMentor() throws Exception {
 		UUID meetingId = UUID.randomUUID();
 		UUID mentorId = UUID.randomUUID();
 
@@ -287,11 +286,11 @@ class MeetingControllerTest {
 				.param("mentorId", mentorId.toString())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"note\":\"Haber vermeden gelmedi\"}")
-				.with(user("test-user")))
+				.with(signedInAs(mentorId)))
 				.andExpect(status().isOk());
 		mockMvc.perform(delete("/api/meetings/" + meetingId + "/no-show")
 				.param("mentorId", mentorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(mentorId)))
 				.andExpect(status().isOk());
 
 		verify(meetingService).markNoShow(meetingId, mentorId, "Haber vermeden gelmedi");
@@ -335,7 +334,7 @@ class MeetingControllerTest {
 
 		mockMvc.perform(get("/api/meetings/" + meetingId + "/feedback")
 				.param("authorId", authorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(authorId)))
 				.andExpect(status().isNoContent());
 
 		when(meetingService.findFeedback(meetingId, authorId)).thenReturn(Optional.of(
@@ -344,7 +343,7 @@ class MeetingControllerTest {
 
 		mockMvc.perform(get("/api/meetings/" + meetingId + "/feedback")
 				.param("authorId", authorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(authorId)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.ratings[0]").value(5));
 	}
@@ -359,16 +358,10 @@ class MeetingControllerTest {
 		mockMvc.perform(get("/api/meetings/feedback")
 				.param("meetingIds", rated.toString(), unrated.toString())
 				.param("authorId", authorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(authorId)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0]").value(rated.toString()));
-	}
-
-	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
-		return new UsernamePasswordAuthenticationToken(
-				new AppUserPrincipal(userId, "mentor@looply.co", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"),
-				null, List.of());
 	}
 
 	// With the browser calling directly, the author in the query names nobody: the feedback is the caller's own.
@@ -382,16 +375,16 @@ class MeetingControllerTest {
 
 		mockMvc.perform(get("/api/meetings/" + meetingId + "/feedback")
 				.param("authorId", someoneElse.toString())
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
 				.andExpect(status().isNoContent());
 		mockMvc.perform(get("/api/meetings/feedback")
 				.param("meetingIds", meetingId.toString())
 				.param("authorId", someoneElse.toString())
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
 				.andExpect(status().isOk());
 		mockMvc.perform(post("/api/meetings/" + meetingId + "/feedback")
 				.param("authorId", someoneElse.toString())
-				.with(authentication(signedInAs(signedIn)))
+				.with(signedInAs(signedIn, UserRole.MENTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"ratings": [5, 4, 5], "benefits": ["Yol haritası"]}"""));
@@ -411,10 +404,10 @@ class MeetingControllerTest {
 		mockMvc.perform(get("/api/meetings")
 				.param("organizationId", organizationId.toString())
 				.param("actorId", UUID.randomUUID().toString())
-				.with(authentication(signedInAs(signedIn))))
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
 				.andExpect(status().isOk());
 		mockMvc.perform(post("/api/meetings")
-				.with(authentication(signedInAs(signedIn)))
+				.with(signedInAs(signedIn, UserRole.MENTOR))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"mentorId": "%s", "organizationId": "%s", "scheduledAt": "2099-01-05T10:00:00Z",

@@ -12,8 +12,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * A startup member's request to a mentor. The requester is the caller and the startup is theirs: both are named
- * only on the proxy's service credentials, and a signed-in caller may leave them out.
+ * A startup member's request to a mentor. The requester is the caller and the startup is theirs, so a client may
+ * leave both out.
  */
 public record CreateMentorshipRequestSubmission(
 		UUID requesterId,

@@ -43,8 +43,8 @@ public class OrganizationService {
 	private final StartupAccessService startupAccessService;
 
 	/**
-	 * Every startup's profile, for mentors and staff. A null actor is the proxy's service credentials, which checked
-	 * the caller itself.
+	 * Every startup's profile, for mentors and staff. A null actor (a caller without an account
+	 * session) is not checked.
 	 */
 	@Transactional(readOnly = true)
 	public List<OrganizationResponse> findAll(@Nullable UUID actorId) {
@@ -65,7 +65,7 @@ public class OrganizationService {
 
 	/**
 	 * A student's personal team is no startup page anyone can open, its owner included. Otherwise the startup's
-	 * team, its staff and the mentors working with it; a null actor is the proxy's service credentials.
+	 * team, its staff and the mentors working with it; a null actor is a caller without an account session.
 	 */
 	@Transactional(readOnly = true)
 	public OrganizationResponse findById(@Nullable UUID actorId, UUID id) {

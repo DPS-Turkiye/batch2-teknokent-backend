@@ -42,8 +42,8 @@ public class DashboardService {
 	private final StartupAccessService startupAccessService;
 
 	/**
-	 * The startup's home page counts, for its team and staff. The proxy sends only the session's own startup and,
-	 * before it names the caller too, no actor; a named caller (or a signed-in one) is checked.
+	 * The startup's home page counts, for its team and staff. The caller is checked; a null actor (only a caller
+	 * without an account session) is not.
 	 */
 	@Transactional(readOnly = true)
 	public DashboardSummaryResponse getSummary(UUID organizationId, @Nullable UUID actorId) {

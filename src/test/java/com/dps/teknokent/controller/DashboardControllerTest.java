@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -78,8 +79,7 @@ class DashboardControllerTest {
 
 		mockMvc.perform(get("/api/dashboard/summary")
 				.param("organizationId", organizationId.toString())
-				.param("actorId", actorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(actorId)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.activeMentorships").value(1));
 	}

@@ -92,7 +92,7 @@ public class MeetingService {
 	/**
 	 * A mentor's own meetings, or a startup's for its team and staff (admins, its program's coordinators).
 	 *
-	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who asks; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MeetingResponse> findAll(@Nullable UUID actorId, @Nullable UUID organizationId,
@@ -142,7 +142,7 @@ public class MeetingService {
 	 * the caller's own team without a mentor. A program meeting is copied onto the calendar of each other mentor of
 	 * the program; a copy that finds no free recording bot is left out rather than failing the meeting.
 	 *
-	 * @param actorId who plans it; null only on the proxy's service credentials, which name the parties themselves
+	 * @param actorId who plans it; null only for a caller without an account session, which no signed-in path has
 	 */
 	@Transactional
 	public MeetingResponse create(@Nullable UUID actorId, CreateMeetingRequest request) {
@@ -267,8 +267,8 @@ public class MeetingService {
 	/**
 	 * Every copy of the meeting's session, for its mentor or an admin.
 	 *
-	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody, which the proxy
-	 *                has already checked to be the meeting's mentor
+	 * @param actorId who asks; null only for a caller without an account session, which no
+	 *                signed-in path has
 	 */
 	@Transactional(readOnly = true)
 	public List<MeetingResponse> findRoom(UUID meetingId, @Nullable UUID actorId) {
@@ -330,7 +330,7 @@ public class MeetingService {
 	/**
 	 * The meetings of a request's mentor and startup, for the mentor, the startup's team and staff.
 	 *
-	 * @param actorId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param actorId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MeetingResponse> findTimelineForRequest(UUID mentorshipRequestId, @Nullable UUID actorId) {
@@ -425,8 +425,8 @@ public class MeetingService {
 	 * mark the bot sent and close the meeting, which is what the team's assistant and summary pages send; the link,
 	 * the recording choice and any other status stay the mentor's.
 	 *
-	 * @param actorId who asks; null only on the proxy's service credentials when it names nobody, which the proxy
-	 *                has already checked to be the meeting's mentor or a member of its team
+	 * @param actorId who asks; null only for a caller without an account session, which no
+	 *                signed-in path has
 	 */
 	@Transactional
 	public MeetingResponse update(UUID meetingId, @Nullable UUID actorId, UpdateMeetingRequest request) {

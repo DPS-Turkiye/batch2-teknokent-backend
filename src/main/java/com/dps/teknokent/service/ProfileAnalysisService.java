@@ -68,10 +68,8 @@ public class ProfileAnalysisService {
 	 * Same as {@link #parse} but with the organization taken from the signed-in
 	 * account rather than a request parameter.
 	 *
-	 * <p>The browser now posts here directly, because the frontend's own edge
-	 * blocks bodies over ~8KB on its proxy routes. That turns {@code
-	 * organizationId} from a value the proxy injected out of the session cookie
-	 * into one the caller sets freely, and {@link #parse} falls back to a real
+	 * <p>The browser posts here directly, so {@code organizationId} would be a
+	 * value the caller sets freely, and {@link #parse} falls back to a real
 	 * seeded organization when it is absent — so a signed-in user could file a CV
 	 * under someone else's startup and feed it into their matching. Resolving it
 	 * from the principal closes that. {@code appUserId} stays a parameter because

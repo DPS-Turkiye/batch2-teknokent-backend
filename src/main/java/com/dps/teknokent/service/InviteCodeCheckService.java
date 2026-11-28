@@ -24,8 +24,7 @@ import com.dps.teknokent.util.Texts;
  * or the team invite of a launched program whose lead has not joined yet.
  * <p>
  * A program's team codes are its prefix plus four random letters, so guessing is bounded by two budgets: one per
- * visitor address, which the frontend's server forwards (all calls arrive on its one service login, so the
- * backend's own view of the caller is that server), and one shared by everyone, which caps the total whatever
+ * visitor address (where the caller connected from), and one shared by everyone, which caps the total whatever
  * addresses a caller uses. The frontend treats a refusal as "not checked" and lets registration decide, so
  * spending the budgets cannot stop anyone joining.
  */
@@ -58,7 +57,7 @@ public class InviteCodeCheckService {
 	}
 
 	/**
-	 * {@code clientAddress} is the visitor's address as the frontend's server saw it, or null when it sent none.
+	 * {@code clientAddress} is the address the caller connected from, or null when it is unknown.
 	 * Not transactional: the reads are single lookups, and a refused caller should not hold a connection.
 	 */
 	public InviteCodeCheckResponse check(String rawCode, @Nullable String clientAddress) {

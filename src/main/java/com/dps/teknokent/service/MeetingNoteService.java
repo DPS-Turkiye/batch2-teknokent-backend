@@ -30,9 +30,9 @@ import com.dps.teknokent.util.TextUtils;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A meeting's shared note and to-do list. The organizationId every call names is the team's startup: on the proxy's
- * service credentials it comes from the session and is all the proxy sends, while a caller who is named (always, on a
- * bearer token) must also take part in the meeting, so nobody reaches another team's notes by naming its startup.
+ * A meeting's shared note and to-do list. The organizationId every call names is the team's startup; the caller
+ * (null only without an account session) must also take part in the meeting, so nobody reaches another team's notes by
+ * naming its startup.
  */
 @Service
 @RequiredArgsConstructor
@@ -48,7 +48,7 @@ public class MeetingNoteService {
 	/**
 	 * The note's last saved snapshot.
 	 *
-	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param callerId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public MeetingNoteResponse findNote(UUID meetingId, @Nullable UUID organizationId, @Nullable UUID callerId) {
@@ -77,7 +77,7 @@ public class MeetingNoteService {
 	/**
 	 * The meeting's to-do list in order.
 	 *
-	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
+	 * @param callerId who reads; null only for a caller without an account session
 	 */
 	@Transactional(readOnly = true)
 	public List<MeetingTodoResponse> findTodos(UUID meetingId, @Nullable UUID organizationId,
@@ -102,7 +102,7 @@ public class MeetingNoteService {
 	/**
 	 * Renames a to-do or ticks it off.
 	 *
-	 * @param callerId who changes it; null only on the proxy's service credentials when it names nobody
+	 * @param callerId who changes it; null only for a caller without an account session
 	 */
 	@Transactional
 	public List<MeetingTodoResponse> updateTodo(
@@ -125,7 +125,7 @@ public class MeetingNoteService {
 	/**
 	 * Removes a to-do.
 	 *
-	 * @param callerId who deletes it; null only on the proxy's service credentials when it names nobody
+	 * @param callerId who deletes it; null only for a caller without an account session
 	 */
 	@Transactional
 	public List<MeetingTodoResponse> deleteTodo(UUID meetingId, UUID todoId, @Nullable UUID organizationId,

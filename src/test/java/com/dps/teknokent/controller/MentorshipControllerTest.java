@@ -1,5 +1,6 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,8 +67,7 @@ class MentorshipControllerTest {
 		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000201");
 
 		mockMvc.perform(get("/api/mentorships/{id}", mentorshipId)
-				.param("actorId", actorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(actorId)))
 				.andExpect(status().isOk());
 
 		verify(mentorshipService).findById(mentorshipId, actorId);
@@ -129,7 +129,7 @@ class MentorshipControllerTest {
 				0, null, null));
 
 		mockMvc.perform(post("/api/mentorships")
-				.with(user("test-user"))
+				.with(signedInAs(mentorId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{

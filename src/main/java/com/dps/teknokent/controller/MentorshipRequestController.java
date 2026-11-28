@@ -42,9 +42,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A bearer caller is always themselves: the ids in a body or query that name the requester, the mentor or the
- * {@code actorId} are read only on the proxy's service credentials, and a signed-in caller may leave them out. The
- * service checks that the caller takes part in the request (or is its startup's staff).
+ * The caller is always the signed-in account: the ids in a body or query that name the requester, the mentor or the
+ * {@code actorId} are ignored, and a client may leave them out. The service checks that the caller takes part in the
+ * request (or is its startup's staff).
  */
 @RestController
 @RequestMapping("/api/mentorship-requests")
@@ -132,7 +132,7 @@ public class MentorshipRequestController {
 				CurrentActor.resolve(request.mentorId()), request.plannedSessionCount()));
 	}
 
-	/** The body may be left out: only the proxy's service credentials name the reader in it. */
+	/** The body may be left out: the reader is the signed-in caller. */
 	@PostMapping("/{id}/read")
 	public MentorshipRequestResponse markRead(
 			@PathVariable UUID id,

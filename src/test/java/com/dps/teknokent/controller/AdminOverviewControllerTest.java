@@ -1,9 +1,9 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -32,10 +31,8 @@ import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
-import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.AdminOverviewResponse;
-import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AdminOverviewService;
 
 @WebMvcTest(AdminOverviewController.class)
@@ -76,7 +73,7 @@ class AdminOverviewControllerTest {
 						"Vega", MentorshipStatus.ACTIVE, LocalDate.parse("2026-09-10"), null, 0, null, 0, 0,
 						PROGRAM_ID, MentorshipSource.ACCEPTED_REQUEST))));
 
-		mockMvc.perform(get("/api/admin/overview").param("actorId", ACTOR_ID.toString()).with(user("test-user")))
+		mockMvc.perform(get("/api/admin/overview").with(signedInAs(ACTOR_ID, UserRole.ADMIN)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.programs[0].status").value("ACTIVE"))
 				.andExpect(jsonPath("$.programs[0].type").value("STARTUP_MENTORING"))
@@ -96,17 +93,17 @@ class AdminOverviewControllerTest {
 		UUID signedIn = UUID.fromString("20000000-0000-0000-0000-000000000002");
 
 		mockMvc.perform(get("/api/admin/overview").param("actorId", ACTOR_ID.toString())
-				.with(authentication(new UsernamePasswordAuthenticationToken(new AppUserPrincipal(signedIn,
-						"mentor@tekno.test", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"), null, List.of()))))
+				.with(signedInAs(signedIn, UserRole.ADMIN)))
 				.andExpect(status().isOk());
 
 		verify(adminOverviewService).overview(signedIn);
 	}
 
 	@Test
-	void refusesTheServiceCredentialsWhenTheyNameNobody() throws Exception {
-		mockMvc.perform(get("/api/admin/overview").with(user("test-user")))
-				.andExpect(status().isBadRequest());
+	void refusesACallerWithoutAnAccountSessionWhateverActorItNames() throws Exception {
+		mockMvc.perform(get("/api/admin/overview").param("actorId", ACTOR_ID.toString())
+				.with(user("test-user").roles("ADMIN")))
+				.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(adminOverviewService);
 	}

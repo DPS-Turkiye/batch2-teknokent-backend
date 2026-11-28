@@ -57,8 +57,8 @@ public class MeetingAssistantShareService {
 	 * The meeting's notebook: everything stored for its mentor, only what was published for its team.
 	 *
 	 * @param organizationId the team side's startup; trusted as it is only when {@code viewerId} is null, which only
-	 *                       the proxy's service credentials can send
-	 * @param viewerId       who is looking: a bearer caller always, or the mentor the proxy names
+	 *                       a caller without an account session gives
+	 * @param viewerId       who is looking: the signed-in caller
 	 */
 	@Transactional(readOnly = true)
 	public MeetingAssistantShareResponse find(UUID meetingId, @Nullable UUID organizationId,

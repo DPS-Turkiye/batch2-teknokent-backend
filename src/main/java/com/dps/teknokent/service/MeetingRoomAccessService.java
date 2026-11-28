@@ -27,7 +27,7 @@ public class MeetingRoomAccessService {
 
 	/**
 	 * Like {@link #isMeetingVisibleTo(UUID, UUID)}, and when a caller is named, that caller must also take part in
-	 * the meeting: a member of its team or its mentor. Null is only the proxy's service credentials naming nobody.
+	 * the meeting: a member of its team or its mentor. Null is only a caller without an account session.
 	 */
 	@Transactional(readOnly = true)
 	public boolean isMeetingVisibleTo(UUID meetingId, UUID organizationId, @Nullable UUID callerId) {

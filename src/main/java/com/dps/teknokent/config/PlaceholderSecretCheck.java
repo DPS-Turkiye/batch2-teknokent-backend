@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Refuses to start a released build while a secret still holds the {@code change-me} placeholder that
- * {@code .env.example} and {@code application.yml} ship with: on the shared Basic credential that would let anyone
- * act as the frontend, and on the realtime secret anyone could mint room tokens.
+ * {@code .env.example} and {@code application.yml} ship with: with it, anyone could read the database, mint
+ * realtime room tokens or sign their own API sessions.
  *
  * <p>A released build is told apart by {@code APP_VERSION}: only the deploy workflow builds the image with it set (to
  * the release tag); the Dockerfile's default is {@code local}, and {@code docker compose up}, {@code dev/}, the tests

@@ -1,7 +1,7 @@
 package com.dps.teknokent.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The edition filter in the real security chain: the other edition's endpoints are a 404 before authentication,
- * for anonymous callers and for the frontend's service credential alike.
+ * for anonymous and signed-in callers alike.
  */
 class EditionSecurityTest {
 
@@ -41,10 +41,10 @@ class EditionSecurityTest {
 		}
 
 		@Test
-		void closesTheOdtuEndpointsToTheServiceCredential() throws Exception {
-			mockMvc.perform(get("/api/office-hours/requests").with(httpBasic("test", "test")))
+		void closesTheOdtuEndpointsEvenToASignedInCaller() throws Exception {
+			mockMvc.perform(get("/api/office-hours/requests").with(user("someone")))
 					.andExpect(status().isNotFound());
-			mockMvc.perform(post("/api/auth/institution/odtu/start").with(httpBasic("test", "test")))
+			mockMvc.perform(post("/api/auth/institution/odtu/start").with(user("someone")))
 					.andExpect(status().isNotFound());
 		}
 
@@ -69,7 +69,7 @@ class EditionSecurityTest {
 		void closesTheTeknokentEndpoints() throws Exception {
 			mockMvc.perform(get("/api/assistant/bots")).andExpect(status().isNotFound());
 			mockMvc.perform(post("/api/auth/register/mentor")).andExpect(status().isNotFound());
-			mockMvc.perform(post("/api/auth/institution/otg/start").with(httpBasic("test", "test")))
+			mockMvc.perform(post("/api/auth/institution/otg/start").with(user("someone")))
 					.andExpect(status().isNotFound());
 		}
 
@@ -80,7 +80,7 @@ class EditionSecurityTest {
 			mockMvc.perform(
 					post(path).contentType(MediaType.APPLICATION_JSON).content("{\"confirmEmail\":\"a@b.test\"}"))
 					.andExpect(status().isNotFound());
-			mockMvc.perform(post(path).with(httpBasic("test", "test"))
+			mockMvc.perform(post(path).with(user("someone"))
 					.contentType(MediaType.APPLICATION_JSON).content("{\"confirmEmail\":\"a@b.test\"}"))
 					.andExpect(status().isNotFound());
 		}

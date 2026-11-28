@@ -56,7 +56,7 @@ public class OrganizationController {
 	private final CodeJoinService codeJoinService;
 	private final TeamChangeService teamChangeService;
 
-	/** Mentors and staff; on the proxy's credentials without an actorId, as the proxy checked. */
+	/** Mentors and staff. */
 	@GetMapping
 	public List<OrganizationResponse> findAll(@RequestParam(required = false) UUID actorId) {
 		return organizationService.findAll(CurrentActor.resolveOptional(actorId));

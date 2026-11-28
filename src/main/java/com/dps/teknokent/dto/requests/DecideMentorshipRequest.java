@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record DecideMentorshipRequest(
-		// The caller; named only on the proxy's service credentials.
+		// Ignored: the caller is always the signed-in account. Still accepted while clients send it.
 		UUID mentorId,
 		@NotNull MentorshipRequestStatus status,
 		@NotBlank @Size(max = 5000) String message,
