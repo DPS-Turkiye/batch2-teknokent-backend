@@ -8,9 +8,12 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
- * The visitor's address as the frontend's server saw it, turned into a rate-limit key. The backend only sees that
- * server, so the server names the visitor in {@link #HEADER}.
+ * The visitor's address, turned into a rate-limit key. A browser calling the API directly is read from the request
+ * itself ({@link #callerAddress}); the frontend's server, which once called on everyone's behalf, named the visitor
+ * in {@link #HEADER} instead.
  */
 public final class ClientAddressKey {
 
@@ -24,6 +27,21 @@ public final class ClientAddressKey {
 	private static final int IPV6_PREFIX_BYTES = 8;
 
 	private ClientAddressKey() {
+	}
+
+	/**
+	 * The address the caller connected from. The ALB appends the address it saw to whatever X-Forwarded-For the
+	 * caller sent, so only the last entry is ours; the first, and X-Real-IP, are whatever the caller chose to write.
+	 */
+	// ponytail: trusts exactly one proxy hop (the ALB, xff_header_processing_mode = append; 8080 accepts only
+	// the ALB's security group). If another proxy is added in front, skip that many trailing entries.
+	public static String callerAddress(HttpServletRequest request) {
+		String forwardedFor = request.getHeader("X-Forwarded-For");
+		if (forwardedFor != null && !forwardedFor.isBlank()) {
+			String[] hops = forwardedFor.split(",");
+			return hops[hops.length - 1].trim();
+		}
+		return request.getRemoteAddr();
 	}
 
 	/** The key for {@code clientAddress}, or {@link #UNKNOWN} when it is missing or not an IP literal. */

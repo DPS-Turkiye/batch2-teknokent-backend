@@ -8,7 +8,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -28,6 +27,7 @@ import com.dps.teknokent.util.ClientAddressKey;
 import com.dps.teknokent.util.Texts;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -71,15 +71,18 @@ public class AuthRegistrationController {
 		return registrationService.registerMentor(request);
 	}
 
-	/** Guarded against guessing team codes: only this path and "Kodum var" turn a code into a membership. */
+	/**
+	 * Guarded against guessing team codes: only this path and "Kodum var" turn a code into a membership. The
+	 * browser calls it directly, so the visitor's budget keys on the address the ALB saw, never on a header the
+	 * caller could write (a forged one could lock someone else out).
+	 */
 	@PostMapping("/member")
 	@ResponseStatus(HttpStatus.CREATED)
 	public UserResponse registerMember(@Valid @RequestBody RegisterMemberRequest request,
-			@AuthenticationPrincipal @Nullable FirebaseIdentity identity,
-			@RequestHeader(name = ClientAddressKey.HEADER, required = false) @Nullable String clientAddress) {
+			@AuthenticationPrincipal @Nullable FirebaseIdentity identity, HttpServletRequest servletRequest) {
 		if (identity == null) {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A Firebase sign-in is required.");
 		}
-		return codeJoinService.registerMember(request, identity, clientAddress);
+		return codeJoinService.registerMember(request, identity, ClientAddressKey.callerAddress(servletRequest));
 	}
 }

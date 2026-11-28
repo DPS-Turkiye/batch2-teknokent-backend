@@ -3,6 +3,7 @@ package com.dps.teknokent.util;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 class ClientAddressKeyTest {
 
@@ -22,5 +23,16 @@ class ClientAddressKeyTest {
 		assertThat(ClientAddressKey.of("evil.example.com")).isEqualTo(ClientAddressKey.UNKNOWN);
 		assertThat(ClientAddressKey.of("1.2.3.4, 5.6.7.8")).isEqualTo(ClientAddressKey.UNKNOWN);
 		assertThat(ClientAddressKey.of("999.1.1.1")).isEqualTo(ClientAddressKey.UNKNOWN);
+	}
+
+	@Test
+	void theCallerIsTheAddressTheAlbAppendedNotOneTheCallerWrote() {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.setRemoteAddr("10.0.0.5");
+		assertThat(ClientAddressKey.callerAddress(request)).isEqualTo("10.0.0.5");
+
+		request.addHeader("X-Forwarded-For", "203.0.113.9, 198.51.100.7 ");
+		request.addHeader(ClientAddressKey.HEADER, "203.0.113.10");
+		assertThat(ClientAddressKey.callerAddress(request)).isEqualTo("198.51.100.7");
 	}
 }
