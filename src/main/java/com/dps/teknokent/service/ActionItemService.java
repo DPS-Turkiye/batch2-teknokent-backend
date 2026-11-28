@@ -177,7 +177,11 @@ public class ActionItemService {
 	@Transactional
 	public ActionItemResponse update(UUID id, UUID organizationId, UUID mentorshipRequestId,
 			@Nullable UUID actorId, UpdateActionItemRequest request) {
-		UUID scope = resolveOrganizationId(organizationId, mentorshipRequestId);
+		// A signed-in caller naming no scope means their own startup's item.
+		UUID own = organizationId == null && mentorshipRequestId == null && actorId != null
+				? ownOrganizationId(actorId)
+				: null;
+		UUID scope = own != null ? own : resolveOrganizationId(organizationId, mentorshipRequestId);
 		if (actorId != null) {
 			AppUser actor = domainLookupService.requireUser(actorId);
 			boolean teamMember = actor.getOrganization() != null && actor.getOrganization().getId().equals(scope);

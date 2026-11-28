@@ -450,4 +450,22 @@ class ActionItemServiceTest {
 
 		verifyNoInteractions(actionItemRepository);
 	}
+
+	@Test
+	void aTeamMemberWorksOffTheirOwnStartupsItemWithoutNamingIt() {
+		UUID organizationId = UUID.randomUUID();
+		Organization team = organization(organizationId, "Teknokent");
+		AppUser member = new AppUser();
+		member.setId(UUID.randomUUID());
+		member.setOrganization(team);
+		UUID itemId = UUID.randomUUID();
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		when(actionItemRepository.findByIdAndOrganizationId(itemId, organizationId)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> actionItemService.update(itemId, null, null, member.getId(),
+				new UpdateActionItemRequest(null, null, null, ActionItemStatus.COMPLETED, null, null)))
+				.isInstanceOf(ResourceNotFoundException.class);
+
+		verify(actionItemRepository).findByIdAndOrganizationId(itemId, organizationId);
+	}
 }
