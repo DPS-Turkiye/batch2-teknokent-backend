@@ -18,19 +18,6 @@ public final class CurrentActor {
 	}
 
 	/**
-	 * Like {@link #resolve}, but null instead of a 401 when the caller has no account session: for reads that only
-	 * narrow what a known caller sees. The id the request names is never used; it is still accepted so the endpoints
-	 * that send it keep working.
-	 */
-	public static @Nullable UUID resolveOptional(@Nullable UUID requestedActorId) {
-		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-		if (authentication != null && authentication.getPrincipal() instanceof AppUserPrincipal principal) {
-			return principal.id();
-		}
-		return null;
-	}
-
-	/**
 	 * The Firebase uid behind a bearer token, for /api/onboarding paths that run before the account is approved
 	 * (or exists). Only a Firebase login or an account signed in through one carries it.
 	 */

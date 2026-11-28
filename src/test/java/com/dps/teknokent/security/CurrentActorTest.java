@@ -52,26 +52,6 @@ class CurrentActorTest {
 		assertUnauthorized(() -> CurrentActor.resolve(CLAIMED));
 	}
 
-	@Test
-	void anOptionalActorIsTheSignedInUserWhateverTheRequestNames() {
-		signIn(account("uid"));
-
-		assertThat(CurrentActor.resolveOptional(CLAIMED)).isEqualTo(SIGNED_IN);
-		assertThat(CurrentActor.resolveOptional(null)).isEqualTo(SIGNED_IN);
-	}
-
-	@Test
-	void anOptionalActorWithoutAnAccountSessionIsNobodyWhateverTheRequestNames() {
-		assertThat(CurrentActor.resolveOptional(CLAIMED)).isNull();
-
-		signIn("anonymousUser");
-		assertThat(CurrentActor.resolveOptional(CLAIMED)).isNull();
-
-		signIn(new FirebaseIdentity("uid-new", "yeni@dongu.co", true));
-		assertThat(CurrentActor.resolveOptional(CLAIMED)).isNull();
-		assertThat(CurrentActor.resolveOptional(null)).isNull();
-	}
-
 	// Before the account exists the bearer filter leaves only the Firebase login as the principal.
 	@Test
 	void theFirebaseUidComesFromTheLoginItselfDuringOnboarding() {
