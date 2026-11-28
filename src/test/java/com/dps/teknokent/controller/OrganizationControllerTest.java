@@ -40,6 +40,7 @@ import com.dps.teknokent.dto.requests.UpdateOrganizationStatusRequest;
 import com.dps.teknokent.dto.responses.OrganizationInviteResponse;
 import com.dps.teknokent.dto.responses.OrganizationMemberResponse;
 import com.dps.teknokent.dto.responses.OrganizationResponse;
+import com.dps.teknokent.exception.InvalidTeamCodeException;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AppUserService;
 import com.dps.teknokent.service.CodeJoinService;
@@ -47,6 +48,7 @@ import com.dps.teknokent.service.JoinCodeAttemptLimiter;
 import com.dps.teknokent.service.OrganizationService;
 import com.dps.teknokent.service.RegistrationService;
 import com.dps.teknokent.service.TeamChangeService;
+import com.dps.teknokent.util.ClientAddressKey;
 
 @WebMvcTest(OrganizationController.class)
 @Import({ SecurityConfig.class, CodeJoinService.class, JoinCodeAttemptLimiter.class, RateLimitingConfig.class })
@@ -486,5 +488,32 @@ class OrganizationControllerTest {
 		verify(organizationService).regenerateInviteCode(organizationId, signedIn);
 		verify(appUserService).addOrganizationMember(eq(organizationId),
 				argThat(request -> signedIn.equals(request.actorId())));
+	}
+
+	// The browser calls join directly: the visitor is the address the ALB appended (the last X-Forwarded-For
+	// entry), and an address the visitor writes in a header names nobody.
+	@Test
+	void aVisitorCannotEscapeItsWrongCodeBudgetByNamingAnotherAddress() throws Exception {
+		when(registrationService.joinStartup(any(), eq("YANLIS1")))
+				.thenThrow(new InvalidTeamCodeException("Wrong code"));
+
+		// 20 wrong codes per visitor address (JoinCodeAttemptLimiter.PER_ADDRESS), each from another account.
+		for (int i = 0; i < 20; i++) {
+			joinFrom(UUID.randomUUID(), "203.0.113.1, 198.51.100.40", "10.3.0." + i)
+					.andExpect(status().isBadRequest());
+		}
+
+		joinFrom(UUID.randomUUID(), "203.0.113.2, 198.51.100.40", "10.3.1.1")
+				.andExpect(status().isTooManyRequests());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions joinFrom(UUID actorId, String forwardedFor,
+			String claimedAddress) throws Exception {
+		return mockMvc.perform(post("/api/organizations/join")
+				.with(authentication(signedInAs(actorId)))
+				.header("X-Forwarded-For", forwardedFor)
+				.header(ClientAddressKey.HEADER, claimedAddress)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"inviteCode\":\"YANLIS1\"}"));
 	}
 }
