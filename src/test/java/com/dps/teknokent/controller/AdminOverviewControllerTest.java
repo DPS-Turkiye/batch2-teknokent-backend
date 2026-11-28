@@ -1,6 +1,9 @@
 package com.dps.teknokent.controller;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -28,7 +32,10 @@ import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
+import com.dps.teknokent.domain.UserAccountStatus;
+import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.AdminOverviewResponse;
+import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AdminOverviewService;
 
 @WebMvcTest(AdminOverviewController.class)
@@ -81,5 +88,26 @@ class AdminOverviewControllerTest {
 				.andExpect(jsonPath("$.meetings[0].status").value("COMPLETED"))
 				.andExpect(jsonPath("$.mentorships[0].source").value("MENTORSHIP"))
 				.andExpect(jsonPath("$.acceptedRequests[0].source").value("ACCEPTED_REQUEST"));
+	}
+
+	// The browser calls this with its own session: the admin is the principal, whatever actorId it sends.
+	@Test
+	void readsTheOverviewAsTheSignedInPersonNotTheActorIdSent() throws Exception {
+		UUID signedIn = UUID.fromString("20000000-0000-0000-0000-000000000002");
+
+		mockMvc.perform(get("/api/admin/overview").param("actorId", ACTOR_ID.toString())
+				.with(authentication(new UsernamePasswordAuthenticationToken(new AppUserPrincipal(signedIn,
+						"mentor@tekno.test", UserRole.MENTOR, UserAccountStatus.APPROVED, "uid"), null, List.of()))))
+				.andExpect(status().isOk());
+
+		verify(adminOverviewService).overview(signedIn);
+	}
+
+	@Test
+	void refusesTheServiceCredentialsWhenTheyNameNobody() throws Exception {
+		mockMvc.perform(get("/api/admin/overview").with(user("test-user")))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(adminOverviewService);
 	}
 }

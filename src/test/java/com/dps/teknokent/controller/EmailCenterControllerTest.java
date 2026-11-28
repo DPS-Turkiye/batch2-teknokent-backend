@@ -97,6 +97,19 @@ class EmailCenterControllerTest {
 		verify(campaignService).send(eq(SIGNED_IN), eq(ID), any(SendEmailCampaignRequest.class));
 	}
 
+	// The browser never names the caller, so these steps arrive without a body.
+	@Test
+	void theStepsWithoutABodyActAsTheSignedInPerson() throws Exception {
+		for (String step : List.of("test", "review", "stop")) {
+			mockMvc.perform(post("/api/email-center/campaigns/{id}/" + step, ID).with(authentication(signedIn())))
+					.andExpect(status().isOk());
+		}
+
+		verify(campaignService).sendTest(SIGNED_IN, ID);
+		verify(campaignService).review(SIGNED_IN, ID);
+		verify(campaignService).stop(SIGNED_IN, ID);
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 			"{\"programId\":\"30000000-0000-0000-0000-000000000001\",\"audience\":\"MENTORS\",\"subject\":\" \",\"bodyHtml\":\"a\"}",
