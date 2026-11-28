@@ -30,6 +30,8 @@ class MeetingNoteDocumentServiceTest {
 	@Mock
 	private MeetingRoomAccessService meetingRoomAccessService;
 	@Mock
+	private DomainLookupService domainLookupService;
+	@Mock
 	private MeetingNoteDocumentStore documentStore;
 	@Mock
 	private MeetingRealtimePublisher realtimePublisher;
@@ -38,7 +40,8 @@ class MeetingNoteDocumentServiceTest {
 	private final UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000101");
 
 	private MeetingNoteDocumentService service() {
-		return new MeetingNoteDocumentService(meetingRoomAccessService, documentStore, realtimePublisher);
+		return new MeetingNoteDocumentService(meetingRoomAccessService, domainLookupService, documentStore,
+				realtimePublisher);
 	}
 
 	@Test

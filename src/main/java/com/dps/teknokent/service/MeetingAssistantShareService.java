@@ -477,8 +477,10 @@ public class MeetingAssistantShareService {
 		return actor;
 	}
 
-	private Meeting requireVisibleMeeting(UUID meetingId, @Nullable UUID organizationId, @Nullable UUID viewerId) {
+	private Meeting requireVisibleMeeting(UUID meetingId, @Nullable UUID scope, @Nullable UUID viewerId) {
 		Meeting meeting = domainLookupService.requireMeeting(meetingId);
+		// A named viewer may leave the startup out: then it is the meeting's, and the viewer must be on its team.
+		UUID organizationId = scope == null && viewerId != null ? meeting.getOrganization().getId() : scope;
 		boolean meetingMentor = isMeetingMentor(meeting, viewerId);
 		boolean inOrganization = organizationId != null
 				&& meeting.getOrganization().getId().equals(organizationId)

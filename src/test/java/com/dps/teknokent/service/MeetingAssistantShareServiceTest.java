@@ -104,11 +104,27 @@ class MeetingAssistantShareServiceTest {
 		assertThat(response.transcript()).isNull();
 	}
 
+	// The browser does not name the startup: a member of the meeting's own team still reads its share.
+	@Test
+	void aTeamMemberReadsTheShareWithoutNamingTheStartup() {
+		Meeting meeting = meeting();
+		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
+		AppUser member = new AppUser();
+		member.setId(UUID.randomUUID());
+		member.setOrganization(meeting.getOrganization());
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+
+		assertThat(service().find(meetingId, null, member.getId()).meetingId()).isEqualTo(meetingId);
+	}
+
 	@Test
 	void hidesSharesFromAnUnrelatedViewer() {
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting());
+		AppUser unrelated = new AppUser();
+		unrelated.setId(UUID.randomUUID());
+		when(domainLookupService.requireUser(unrelated.getId())).thenReturn(unrelated);
 
-		assertThatThrownBy(() -> service().find(meetingId, null, UUID.randomUUID()))
+		assertThatThrownBy(() -> service().find(meetingId, null, unrelated.getId()))
 				.isInstanceOf(ResourceNotFoundException.class);
 	}
 
@@ -1075,6 +1091,9 @@ class MeetingAssistantShareServiceTest {
 		Meeting meeting = meeting();
 		meeting.setMentor(null);
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
+		AppUser formerMentor = new AppUser();
+		formerMentor.setId(mentorId);
+		when(domainLookupService.requireUser(mentorId)).thenReturn(formerMentor);
 
 		assertThatThrownBy(() -> service().find(meetingId, null, mentorId))
 				.isInstanceOf(ResourceNotFoundException.class);

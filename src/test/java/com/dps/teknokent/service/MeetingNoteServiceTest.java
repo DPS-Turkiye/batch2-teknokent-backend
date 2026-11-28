@@ -35,6 +35,7 @@ import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MeetingNote;
 import com.dps.teknokent.entity.MeetingTodo;
 import com.dps.teknokent.entity.Organization;
+import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MeetingTodoRepository;
@@ -175,6 +176,28 @@ class MeetingNoteServiceTest {
 		assertThatThrownBy(() -> service().deleteTodo(meetingId, todoId, organizationId, outsider.getId()))
 				.isInstanceOf(ResourceNotFoundException.class);
 		verifyNoInteractions(meetingNoteRepository, meetingTodoRepository, realtimePublisher);
+	}
+
+	// The browser does not name the startup: the meeting's own is meant, and the caller must still be in it.
+	@Test
+	void aSignedInCallerMayLeaveTheStartupOutButMustTakePartInTheMeeting() {
+		AppUser outsider = outsider();
+		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting());
+		when(domainLookupService.requireUser(outsider.getId())).thenReturn(outsider);
+
+		assertThatThrownBy(() -> service().findNote(meetingId, null, outsider.getId()))
+				.isInstanceOf(ResourceNotFoundException.class);
+		assertThatThrownBy(() -> service().createTodo(meetingId, outsider.getId(),
+				new CreateMeetingTodoRequest(null, null, "Sahte görev")))
+				.isInstanceOf(ResourceNotFoundException.class);
+		assertThatThrownBy(() -> service().findTodos(meetingId, null, null))
+				.isInstanceOf(InvalidRequestException.class);
+
+		Meeting meeting = meeting();
+		meeting.setMentor(outsider);
+		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
+		when(meetingTodoRepository.findByMeetingIdOrderByDisplayOrderAsc(meetingId)).thenReturn(List.of());
+		assertThat(service().findTodos(meetingId, null, outsider.getId())).isEmpty();
 	}
 
 	@Test

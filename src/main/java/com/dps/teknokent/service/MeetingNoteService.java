@@ -21,6 +21,7 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MeetingNote;
 import com.dps.teknokent.entity.MeetingTodo;
+import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MeetingTodoRepository;
@@ -50,7 +51,7 @@ public class MeetingNoteService {
 	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
 	 */
 	@Transactional(readOnly = true)
-	public MeetingNoteResponse findNote(UUID meetingId, UUID organizationId, @Nullable UUID callerId) {
+	public MeetingNoteResponse findNote(UUID meetingId, @Nullable UUID organizationId, @Nullable UUID callerId) {
 		Meeting meeting = requireMeetingInOrganization(meetingId, organizationId, callerId);
 		return MeetingNoteResponse.fromEntity(meetingNoteRepository.findByMeetingId(meeting.getId())
 				.orElseGet(() -> MeetingNote.emptyFor(meeting)));
@@ -62,7 +63,7 @@ public class MeetingNoteService {
 	 */
 	@Transactional
 	public MeetingNoteResponse updateNote(UUID meetingId, UUID authorId, UpdateMeetingNoteRequest request) {
-		Meeting meeting = requireMeetingInOrganization(meetingId, request.organizationId(), null);
+		Meeting meeting = requireMeetingInOrganization(meetingId, request.organizationId(), authorId);
 		AppUser author = requireParticipant(meeting, authorId);
 		MeetingNote note = requireNote(meeting);
 
@@ -79,14 +80,15 @@ public class MeetingNoteService {
 	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
 	 */
 	@Transactional(readOnly = true)
-	public List<MeetingTodoResponse> findTodos(UUID meetingId, UUID organizationId, @Nullable UUID callerId) {
+	public List<MeetingTodoResponse> findTodos(UUID meetingId, @Nullable UUID organizationId,
+			@Nullable UUID callerId) {
 		requireMeetingInOrganization(meetingId, organizationId, callerId);
 		return todoResponses(meetingId);
 	}
 
 	@Transactional
 	public List<MeetingTodoResponse> createTodo(UUID meetingId, UUID authorId, CreateMeetingTodoRequest request) {
-		Meeting meeting = requireMeetingInOrganization(meetingId, request.organizationId(), null);
+		Meeting meeting = requireMeetingInOrganization(meetingId, request.organizationId(), authorId);
 		AppUser author = requireParticipant(meeting, authorId);
 		int displayOrder = (int) meetingTodoRepository.countByMeetingId(meetingId);
 		meetingTodoRepository.saveAndFlush(MeetingTodo.of(
@@ -126,7 +128,7 @@ public class MeetingNoteService {
 	 * @param callerId who deletes it; null only on the proxy's service credentials when it names nobody
 	 */
 	@Transactional
-	public List<MeetingTodoResponse> deleteTodo(UUID meetingId, UUID todoId, UUID organizationId,
+	public List<MeetingTodoResponse> deleteTodo(UUID meetingId, UUID todoId, @Nullable UUID organizationId,
 			@Nullable UUID callerId) {
 		requireMeetingInOrganization(meetingId, organizationId, callerId);
 		meetingTodoRepository.delete(requireTodo(meetingId, todoId));
@@ -208,9 +210,15 @@ public class MeetingNoteService {
 				.orElseThrow(() -> new ResourceNotFoundException("Meeting todo not found: " + todoId));
 	}
 
-	private Meeting requireMeetingInOrganization(UUID meetingId, UUID organizationId, @Nullable UUID callerId) {
+	// A signed-in caller may leave the startup out: being in the meeting is what lets them in.
+	private Meeting requireMeetingInOrganization(UUID meetingId, @Nullable UUID organizationId,
+			@Nullable UUID callerId) {
 		Meeting meeting = domainLookupService.requireMeeting(meetingId);
-		if (!meeting.getOrganization().getId().equals(organizationId)) {
+		if (organizationId == null) {
+			if (callerId == null) {
+				throw new InvalidRequestException("organizationId is required");
+			}
+		} else if (!meeting.getOrganization().getId().equals(organizationId)) {
 			throw new ResourceNotFoundException("Meeting not found: " + meetingId);
 		}
 		if (callerId != null) {

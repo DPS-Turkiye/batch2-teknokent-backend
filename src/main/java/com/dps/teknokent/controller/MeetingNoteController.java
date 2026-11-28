@@ -36,7 +36,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * A bearer caller is always themselves. On the proxy's service credentials the ids in the request name the caller:
  * {@code userId} on the writes that carry it, the optional {@code actorId} elsewhere, and {@code viewerId} on the
- * mentor's notebook. The organizationId is the team's startup; the service checks a named caller takes part in it.
+ * mentor's notebook. The organizationId is the team's startup, which a signed-in caller may leave out; the service
+ * checks a named caller takes part in the meeting.
  */
 @RestController
 @RequestMapping("/api/meetings/{meetingId}")
@@ -51,7 +52,7 @@ public class MeetingNoteController {
 	@GetMapping("/note")
 	public MeetingNoteResponse findNote(
 			@PathVariable UUID meetingId,
-			@RequestParam UUID organizationId,
+			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
 		return meetingNoteService.findNote(meetingId, organizationId, CurrentActor.resolveOptional(actorId));
 	}
@@ -59,7 +60,7 @@ public class MeetingNoteController {
 	@GetMapping("/note/document")
 	public MeetingNoteDocumentResponse findNoteDocument(
 			@PathVariable UUID meetingId,
-			@RequestParam UUID organizationId,
+			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
 		return meetingNoteDocumentService.findDocument(meetingId, organizationId,
 				CurrentActor.resolveOptional(actorId));
@@ -75,7 +76,7 @@ public class MeetingNoteController {
 	@GetMapping("/todos")
 	public List<MeetingTodoResponse> findTodos(
 			@PathVariable UUID meetingId,
-			@RequestParam UUID organizationId,
+			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
 		return meetingNoteService.findTodos(meetingId, organizationId, CurrentActor.resolveOptional(actorId));
 	}
@@ -100,7 +101,7 @@ public class MeetingNoteController {
 	public List<MeetingTodoResponse> deleteTodo(
 			@PathVariable UUID meetingId,
 			@PathVariable UUID todoId,
-			@RequestParam UUID organizationId,
+			@RequestParam(required = false) UUID organizationId,
 			@RequestParam(required = false) UUID actorId) {
 		return meetingNoteService.deleteTodo(meetingId, todoId, organizationId, CurrentActor.resolveOptional(actorId));
 	}

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import com.dps.teknokent.dto.requests.MeetingNoteDocumentMessage;
 import com.dps.teknokent.dto.responses.MeetingNoteDocumentResponse;
 import com.dps.teknokent.dto.responses.MeetingRoomEvent;
+import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 public class MeetingNoteDocumentService {
 
 	private final MeetingRoomAccessService meetingRoomAccessService;
+	private final DomainLookupService domainLookupService;
 	private final MeetingNoteDocumentStore documentStore;
 	private final MeetingRealtimePublisher realtimePublisher;
 
@@ -26,8 +28,16 @@ public class MeetingNoteDocumentService {
 	 *
 	 * @param callerId who reads; null only on the proxy's service credentials when it names nobody
 	 */
-	public MeetingNoteDocumentResponse findDocument(UUID meetingId, UUID organizationId, @Nullable UUID callerId) {
-		if (!meetingRoomAccessService.isMeetingVisibleTo(meetingId, organizationId, callerId)) {
+	public MeetingNoteDocumentResponse findDocument(UUID meetingId, @Nullable UUID organizationId,
+			@Nullable UUID callerId) {
+		// A signed-in caller may leave the startup out; they must still be in the meeting.
+		if (organizationId == null && callerId == null) {
+			throw new InvalidRequestException("organizationId is required");
+		}
+		UUID scope = organizationId != null
+				? organizationId
+				: domainLookupService.requireMeeting(meetingId).getOrganization().getId();
+		if (!meetingRoomAccessService.isMeetingVisibleTo(meetingId, scope, callerId)) {
 			throw new ResourceNotFoundException("Meeting not found: " + meetingId);
 		}
 
