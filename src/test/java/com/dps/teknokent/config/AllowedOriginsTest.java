@@ -38,6 +38,6 @@ class AllowedOriginsTest {
 		assertThat(documents).hasSize(2);
 		assertThat(documents[0]).contains("allowed-origins: ${BROWSER_ALLOWED_ORIGINS:}\n");
 		assertThat(documents[1]).contains("on-profile: dev | local")
-				.contains("allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}");
+				.contains("allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000}");
 	}
 }

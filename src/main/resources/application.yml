@@ -219,11 +219,12 @@ meeting:
     max-concurrent: ${MEETING_TRANSCRIPT_BOT_MAX_CONCURRENT:3}
 
 ---
-# Local development: the frontend on localhost.
+# Local development: the frontend on localhost. Only localhost: a page opened on 127.0.0.1 is another site than
+# the API on localhost, so its session cookie would never be sent; refused by CORS here, it fails loudly instead.
 spring:
   config:
     activate:
       on-profile: dev | local
 app:
   browser:
-    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000}
