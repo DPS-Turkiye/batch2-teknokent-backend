@@ -192,9 +192,10 @@ app:
   session:
     signing-key: ${SESSION_SIGNING_KEY:}
     ttl: ${SESSION_TTL:12h}
-  # The frontend's own origins, exactly: CORS with credentials, and the CSRF check on the session cookie.
+  # The frontend's own origins, exactly: CORS with credentials, and the CSRF check on the session cookie. No
+  # default outside the dev and local profiles (below): a server without it refuses to start.
   browser:
-    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,https://menton.com.tr,https://www.menton.com.tr}
+    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:}
 
 profile-parsing:
   ocr:
@@ -216,3 +217,13 @@ meeting:
     enabled: ${MEETING_TRANSCRIPT_BOT_ENABLED:true}
     interval-ms: ${MEETING_TRANSCRIPT_BOT_INTERVAL_MS:30000}
     max-concurrent: ${MEETING_TRANSCRIPT_BOT_MAX_CONCURRENT:3}
+
+---
+# Local development: the frontend on localhost.
+spring:
+  config:
+    activate:
+      on-profile: dev | local
+app:
+  browser:
+    allowed-origins: ${BROWSER_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}

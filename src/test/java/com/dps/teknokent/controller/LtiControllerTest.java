@@ -35,6 +35,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -54,6 +56,8 @@ import com.dps.teknokent.service.LtiLaunchService;
 import com.dps.teknokent.service.OfficeHoursAvailabilityService;
 import com.dps.teknokent.service.OfficeHoursBookingService;
 import com.dps.teknokent.service.OfficeHoursCourseService;
+
+import jakarta.servlet.http.Cookie;
 
 @WebMvcTest({ LtiController.class, OfficeHoursController.class })
 @Import({ SecurityConfig.class, LtiControllerTest.Sessions.class })
@@ -102,18 +106,28 @@ class LtiControllerTest {
 				List.of(new SimpleGrantedAuthority("ROLE_MENTEE")));
 	}
 
+	/** The browser that started the launch, holding its state. */
+	private static Cookie startedHere(String state) {
+		return new Cookie(LtiController.STATE_COOKIE, state);
+	}
+
 	@Test
 	void sendsTheBrowserOnToMoodlesAuthorizationForALoginInitiation() throws Exception {
-		when(launchService.startLogin(any())).thenReturn(new LtiLoginResponse("http://moodle/auth?state=s"));
+		when(launchService.startLogin(any())).thenReturn(new LtiLoginResponse("http://moodle/auth?state=s", "s"));
 
-		mockMvc.perform(get("/api/lti/login").param("iss", "http://moodle").param("login_hint", "2")
+		String cookie = mockMvc.perform(get("/api/lti/login").param("iss", "http://moodle").param("login_hint", "2")
 				.param("target_link_uri", "http://x").param("lti_message_hint", "m").param("client_id", "c")
 				.param("lti_deployment_id", "d"))
 				.andExpect(status().isFound())
-				.andExpect(header().string("Location", "http://moodle/auth?state=s"));
+				.andExpect(header().string("Location", "http://moodle/auth?state=s"))
+				.andReturn().getResponse().getHeader("Set-Cookie");
 		mockMvc.perform(post("/api/lti/login").contentType(MediaType.APPLICATION_FORM_URLENCODED)
 				.param("iss", "http://moodle").param("login_hint", "2").param("target_link_uri", "http://x"))
 				.andExpect(status().isFound());
+
+		// The launch comes back inside Moodle's iframe, where only a SameSite=None, partitioned cookie is sent.
+		assertThat(cookie).startsWith(LtiController.STATE_COOKIE + "=s;")
+				.contains("HttpOnly", "Secure", "SameSite=None", "Partitioned", "Path=/", "Max-Age=600");
 
 		verify(launchService).startLogin(new LtiLoginRequest("http://moodle", "2", "http://x", "m", "c", "d"));
 	}
@@ -124,9 +138,10 @@ class LtiControllerTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").value("Missing LTI fields: iss, login_hint"));
 		mockMvc.perform(post("/api/lti/launch").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-				.param("state", "s"))
+				.param("state", "s").cookie(startedHere("s")))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.message").value("Missing LTI fields: id_token"));
+				.andExpect(jsonPath("$.message").value("Missing LTI fields: id_token"))
+				.andExpect(onlyClearsTheState());
 		verifyNoInteractions(launchService);
 	}
 
@@ -135,11 +150,16 @@ class LtiControllerTest {
 		when(launchService.completeLaunch(new LtiLaunchRequest("t", "s"))).thenReturn(new LtiLaunchResponse(USER_ID,
 				"Ayşe Yılmaz", COURSE_ID, "Introduction to Computing", OfficeHoursRole.STUDENT));
 
-		String cookie = mockMvc.perform(post("/api/lti/launch").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-				.param("id_token", "t").param("state", "s"))
+		List<String> cookies = mockMvc.perform(post("/api/lti/launch")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.param("id_token", "t").param("state", "s").cookie(startedHere("s")))
 				.andExpect(status().isSeeOther())
 				.andExpect(header().string("Location", "https://menton.com.tr/office-hours/courses/" + COURSE_ID))
-				.andReturn().getResponse().getHeader("Set-Cookie");
+				.andReturn().getResponse().getHeaders("Set-Cookie");
+
+		assertThat(cookies).hasSize(2);
+		assertCleared(cookies.get(1));
+		String cookie = cookies.get(0);
 
 		assertThat(cookie).startsWith(SessionTokenService.OFFICE_HOURS_COOKIE_NAME + "=")
 				.contains("HttpOnly", "Secure", "SameSite=None", "Partitioned", "Path=/", "Max-Age=28800");
@@ -157,12 +177,42 @@ class LtiControllerTest {
 
 		for (String reason : List.of("no-role", "rejected", "unavailable")) {
 			mockMvc.perform(post("/api/lti/launch").contentType(MediaType.APPLICATION_FORM_URLENCODED)
-					.param("id_token", "t").param("state", "s"))
+					.param("id_token", "t").param("state", "s").cookie(startedHere("s")))
 					.andExpect(status().isSeeOther())
 					.andExpect(header().string("Location",
 							"https://menton.com.tr/office-hours/launch-error?reason=" + reason))
-					.andExpect(header().doesNotExist("Set-Cookie"));
+					.andExpect(onlyClearsTheState());
 		}
+	}
+
+	// A launch form from someone else's login must not open their office-hours session in this browser.
+	@Test
+	void aLaunchFromABrowserThatDidNotStartItIsRejected() throws Exception {
+		for (Cookie[] cookies : List.of(new Cookie[] { startedHere("another-state") }, new Cookie[0])) {
+			MockHttpServletRequestBuilder launch = post("/api/lti/launch")
+					.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+					.param("id_token", "t").param("state", "s");
+			if (cookies.length > 0) {
+				launch.cookie(cookies);
+			}
+			mockMvc.perform(launch)
+					.andExpect(status().isSeeOther())
+					.andExpect(header().string("Location",
+							"https://menton.com.tr/office-hours/launch-error?reason=rejected"))
+					.andExpect(onlyClearsTheState());
+		}
+		verifyNoInteractions(launchService);
+	}
+
+	/** The state works once: whatever the outcome, the launch clears it and sets no other cookie. */
+	private static ResultMatcher onlyClearsTheState() {
+		return result -> assertThat(result.getResponse().getHeaders("Set-Cookie"))
+				.singleElement().satisfies(LtiControllerTest::assertCleared);
+	}
+
+	private static void assertCleared(String cookie) {
+		assertThat(cookie).startsWith(LtiController.STATE_COOKIE + "=;")
+				.contains("Max-Age=0", "Secure", "SameSite=None", "Partitioned", "Path=/");
 	}
 
 	@Test

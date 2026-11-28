@@ -1,6 +1,7 @@
 package com.dps.teknokent.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
@@ -60,6 +61,19 @@ class SecurityConfigTest {
 					"X-Matching-Model", "X-Recommendation-Generated-At");
 		}
 		assertThat(source.getCorsConfiguration(request("/ws"))).isNull();
+	}
+
+	// Without them no browser could call the API, and a localhost default would let any local page in.
+	@Test
+	void outsideDevItRefusesToStartWithoutTheFrontendsOrigins() {
+		for (String[] origins : List.of(new String[0], new String[] { "", " " })) {
+			ReflectionTestUtils.setField(config, "browserAllowedOrigins", origins);
+
+			assertThatThrownBy(() -> corsFor("prod")).isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("BROWSER_ALLOWED_ORIGINS");
+			assertThat(corsFor("dev").getCorsConfiguration(request("/api/programs"))
+					.checkOrigin("http://localhost:3000")).isEqualTo("http://localhost:3000");
+		}
 	}
 
 	private CorsConfigurationSource corsFor(String profile) {

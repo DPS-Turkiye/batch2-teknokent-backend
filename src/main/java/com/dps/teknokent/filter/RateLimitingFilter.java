@@ -44,6 +44,17 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	private static final UrlPathHelper URL_PATH_HELPER = new UrlPathHelper();
 	private static final Pattern WEEKLY_PROGRAM_READ_PATH = Pattern
 			.compile("/api/coordinator/programs/[^/]+/weekly-program/read");
+	private static final String LTI_LOGIN_PATH = "/api/lti/login";
+	private static final Pattern INSTITUTION_LOGIN_START_PATH = Pattern
+			.compile("/api/auth/institution/[^/]+/start");
+
+	/**
+	 * Starting a Moodle launch or an institution sign-in needs no sign-in and stores a state each time, so a script
+	 * could fill the store. Per address, and generous enough for a lecture hall opening office hours at once behind
+	 * one campus address.
+	 */
+	private static final long SIGN_IN_START_PER_ADDRESS_CAPACITY = 120;
+	private static final long SIGN_IN_START_WINDOW_MS = 60_000;
 
 	/**
 	 * Each CV, syllabus or weekly program parse runs OCR and a paid LLM call, so it gets a far tighter budget than the
@@ -101,6 +112,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 			return List.of(rateLimitingConfig.resolveBucket(
 					"cv_parse:" + getCallerIdentifier(request), CV_PARSE_CAPACITY, CV_PARSE_WINDOW_MS));
 		}
+		if (isSignInStart(path)) {
+			return List.of(rateLimitingConfig.resolveBucket(
+					"sign_in_start_ip:" + clientAddress(request), SIGN_IN_START_PER_ADDRESS_CAPACITY,
+					SIGN_IN_START_WINDOW_MS));
+		}
 		if (shouldApplyRateLimit(request.getRequestURI())) {
 			return List.of(rateLimitingConfig.resolveBucket(clientAddress(request)));
 		}
@@ -109,6 +125,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
 	private static boolean isCvPreview(String path) {
 		return CV_PREVIEW_PATH.equals(path) || path.startsWith(CV_PREVIEW_PATH + "/documents/");
+	}
+
+	private static boolean isSignInStart(String path) {
+		return LTI_LOGIN_PATH.equals(path) || INSTITUTION_LOGIN_START_PATH.matcher(path).matches();
 	}
 
 	private static boolean isCvParse(String path) {

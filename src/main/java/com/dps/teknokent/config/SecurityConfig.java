@@ -64,7 +64,8 @@ public class SecurityConfig {
 
 	/**
 	 * The frontend's own origins, exactly: the only pages whose calls may carry the session cookie (CORS with
-	 * credentials). The bearer filter's CSRF check uses the same list.
+	 * credentials). The bearer filter's CSRF check uses the same list. Only the dev and local profiles have a
+	 * default (localhost); anywhere else it must be set, or the application does not start.
 	 */
 	@Value("${app.browser.allowed-origins}")
 	private String[] browserAllowedOrigins;
@@ -93,7 +94,8 @@ public class SecurityConfig {
 
 	/**
 	 * Sign-up and onboarding bind the new account to the caller's Firebase login, before any account or session
-	 * exists. FirebaseBearerFilter grants REGISTERING here to any valid Firebase token.
+	 * exists. FirebaseBearerFilter grants REGISTERING here to a valid Firebase token whose sign-in has not been
+	 * ended.
 	 */
 	private static final String[] PRE_ACCOUNT_PATHS = {
 			"/api/auth/register/**",
@@ -112,7 +114,13 @@ public class SecurityConfig {
 		if (environment.matchesProfiles("dev | local")) {
 			browser.setAllowedOriginPatterns(DEV_CORS_ORIGIN_PATTERNS);
 		} else {
-			browser.setAllowedOrigins(Arrays.asList(browserAllowedOrigins));
+			List<String> origins = Arrays.stream(browserAllowedOrigins).map(String::trim)
+					.filter(origin -> !origin.isEmpty()).toList();
+			if (origins.isEmpty()) {
+				throw new IllegalStateException(
+						"Set BROWSER_ALLOWED_ORIGINS (app.browser.allowed-origins) to the frontend's exact origins.");
+			}
+			browser.setAllowedOrigins(origins);
 		}
 		browser.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		browser.setAllowedHeaders(List.of("Authorization", "Content-Type"));
