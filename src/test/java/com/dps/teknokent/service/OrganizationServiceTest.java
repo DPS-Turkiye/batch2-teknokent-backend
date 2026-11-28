@@ -375,6 +375,54 @@ class OrganizationServiceTest {
 		verify(organizationRepository, never()).save(any(Organization.class));
 	}
 
+	@Test
+	void resubmit_sendsARejectedStartupBackForApproval() {
+		Organization organization = organizationWithFounder("ABC123");
+		organization.setApprovalStatus(UserAccountStatus.REJECTED);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+		when(organizationRepository.save(organization)).thenReturn(organization);
+
+		organizationService.resubmit(ORGANIZATION_ID, FOUNDER_ID);
+
+		assertThat(organization.getApprovalStatus()).isEqualTo(UserAccountStatus.PENDING);
+	}
+
+	@Test
+	void resubmit_isTheFoundersAlone() {
+		Organization organization = organizationWithFounder("ABC123");
+		organization.setApprovalStatus(UserAccountStatus.REJECTED);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+
+		assertThatThrownBy(() -> organizationService.resubmit(ORGANIZATION_ID, OTHER_ID))
+				.isInstanceOf(InvalidRequestException.class);
+
+		assertThat(organization.getApprovalStatus()).isEqualTo(UserAccountStatus.REJECTED);
+		verify(organizationRepository, never()).save(any(Organization.class));
+	}
+
+	@Test
+	void resubmit_onlyTakesBackARejectedStartup() {
+		Organization organization = organizationWithFounder("ABC123");
+		organization.setApprovalStatus(UserAccountStatus.APPROVED);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+
+		assertThatThrownBy(() -> organizationService.resubmit(ORGANIZATION_ID, FOUNDER_ID))
+				.isInstanceOf(InvalidRequestException.class);
+
+		assertThat(organization.getApprovalStatus()).isEqualTo(UserAccountStatus.APPROVED);
+	}
+
+	@Test
+	void resubmit_aStartupWithoutAFounderCannotBeSentBack() {
+		Organization organization = organizationWithFounder("ABC123");
+		organization.setFounder(null);
+		organization.setApprovalStatus(UserAccountStatus.REJECTED);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+
+		assertThatThrownBy(() -> organizationService.resubmit(ORGANIZATION_ID, FOUNDER_ID))
+				.isInstanceOf(InvalidRequestException.class);
+	}
+
 	private static Organization organizationWithFounder(String inviteCode) {
 		AppUser founder = user(FOUNDER_ID, UserRole.MENTEE, UserAccountStatus.APPROVED);
 		Organization organization = new Organization();

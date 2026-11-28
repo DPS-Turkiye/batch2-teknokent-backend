@@ -3,7 +3,9 @@ package com.dps.teknokent.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -96,6 +98,47 @@ class CurrentActorTest {
 
 		signIn(account("uid"));
 		assertThat(CurrentActor.requireSignedIn()).isEqualTo(SIGNED_IN);
+	}
+
+	@Test
+	void theSignInTimeComesOnlyFromAnAccountSession() {
+		assertThat(CurrentActor.signedInAt()).isNull();
+
+		signIn(new FirebaseIdentity("uid-new", "yeni@dongu.co", true));
+		assertThat(CurrentActor.signedInAt()).isNull();
+
+		Instant at = Instant.parse("2026-11-28T09:00:00Z");
+		signIn(new AppUserPrincipal(SIGNED_IN, "founder@dongu.co", UserRole.MENTEE, Set.of(UserRole.MENTEE),
+				UserAccountStatus.APPROVED, "uid", at));
+		assertThat(CurrentActor.signedInAt()).isEqualTo(at);
+	}
+
+	@Test
+	void theOfficeHoursPersonComesOnlyFromAnOfficeHoursSession() {
+		assertForbidden(CurrentActor::officeHoursUser);
+
+		signIn(account("uid"));
+		assertForbidden(CurrentActor::officeHoursUser);
+
+		signIn(new OfficeHoursPrincipal(CLAIMED));
+		assertThat(CurrentActor.officeHoursUser()).isEqualTo(CLAIMED);
+	}
+
+	@Test
+	void anOfficeHoursEndpointServesOnlyTheSessionsOwnPerson() {
+		assertForbidden(() -> CurrentActor.requireOfficeHoursUser(CLAIMED));
+
+		signIn(account("uid"));
+		assertForbidden(() -> CurrentActor.requireOfficeHoursUser(SIGNED_IN));
+
+		signIn(new OfficeHoursPrincipal(CLAIMED));
+		assertForbidden(() -> CurrentActor.requireOfficeHoursUser(SIGNED_IN));
+		assertThat(CurrentActor.requireOfficeHoursUser(CLAIMED)).isEqualTo(CLAIMED);
+	}
+
+	private static void assertForbidden(ThrowingCallable call) {
+		assertThatThrownBy(call).isInstanceOfSatisfying(ResponseStatusException.class,
+				exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 	}
 
 	private static void assertUnauthorized(ThrowingCallable call) {
