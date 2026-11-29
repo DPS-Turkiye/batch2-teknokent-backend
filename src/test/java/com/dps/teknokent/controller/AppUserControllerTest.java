@@ -6,12 +6,14 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -387,5 +389,50 @@ class AppUserControllerTest {
 		mockMvc.perform(get("/api/users/{id}/summary", userId)
 				.with(signedInAs(actorId)))
 				.andExpect(status().isNotFound());
+	}
+
+	// The browser calls the API directly and sends no actorId; the caller comes from the session.
+	@Test
+	void savesTheirOwnProfileWithoutAnActorIdInTheBody() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-0000000000e4");
+
+		mockMvc.perform(put("/api/users/{id}/profile", signedIn)
+				.with(signedInAs(signedIn))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{ "fullName": "Ayşe Demir", "jobTitle": "Kurucu" }
+						"""))
+				.andExpect(status().isOk());
+
+		verify(appUserService).updateProfile(eq(signedIn),
+				argThat(request -> signedIn.equals(request.actorId()) && "Ayşe Demir".equals(request.fullName())));
+	}
+
+	@Test
+	void passesTheSignedInCallerWhenSavingSomeoneElsesProfile() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-0000000000e4");
+		UUID someoneElse = UUID.fromString("00000000-0000-0000-0000-0000000000e5");
+
+		mockMvc.perform(put("/api/users/{id}/profile", someoneElse)
+				.with(signedInAs(signedIn))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{ "fullName": "Başka Biri" }
+						"""))
+				.andExpect(status().isOk());
+
+		verify(appUserService).updateProfile(eq(someoneElse), argThat(request -> signedIn.equals(request.actorId())));
+	}
+
+	@Test
+	void requiresAuthenticationToSaveAProfile() throws Exception {
+		mockMvc.perform(put("/api/users/{id}/profile", ADMIN_ID)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{ "fullName": "Ayşe Demir" }
+						"""))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(appUserService);
 	}
 }
