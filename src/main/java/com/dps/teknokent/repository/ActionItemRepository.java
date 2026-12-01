@@ -27,6 +27,8 @@ public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 
 	Optional<ActionItem> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
+	boolean existsBySubmissionDocumentId(UUID submissionDocumentId);
+
 	List<ActionItem> findByOrganizationIdAndOwnerIdAndStatusIn(
 			UUID organizationId, UUID ownerId, Collection<ActionItemStatus> statuses);
 
@@ -53,7 +55,7 @@ public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 			LocalDate from,
 			LocalDate to);
 
-	@EntityGraph(attributePaths = "organization")
+	@EntityGraph(attributePaths = { "organization", "owner" })
 	List<ActionItem> findByProgramAssignmentIdIn(Collection<UUID> programAssignmentIds);
 
 	/** The program Ödevler the team already holds a copy of. */

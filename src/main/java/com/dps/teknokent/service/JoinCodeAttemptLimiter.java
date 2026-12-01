@@ -29,9 +29,9 @@ import lombok.extern.slf4j.Slf4j;
  * Each attempt takes its token before it runs and gives it back unless it failed on the code, so parallel
  * attempts cannot all slip past a budget that has one token left.
  * <p>
- * Three budgets: per login (a Firebase login or an account), per visitor address when the frontend's server names
- * one, and one shared by everyone. The address comes from a header any direct caller could write, so it only
- * separates honest visitors; the shared budget caps a caller who rotates logins and addresses. Each new login needs
+ * Three budgets: per login (a Firebase login or an account), per visitor address, and one shared by everyone. A
+ * caller can change address cheaply, so that budget only separates honest visitors; the shared budget caps a caller who
+ * rotates logins and addresses. Each new login needs
  * a verified address first, but a determined caller can still spend the shared budget and hold every join off until
  * its window ends; that trip is logged.
  */

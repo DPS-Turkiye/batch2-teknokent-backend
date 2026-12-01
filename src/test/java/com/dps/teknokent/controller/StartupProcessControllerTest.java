@@ -1,12 +1,13 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -23,7 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -31,8 +31,6 @@ import com.dps.teknokent.config.SecurityConfig;
 import com.dps.teknokent.domain.ActionItemStatus;
 import com.dps.teknokent.domain.StartupStage;
 import com.dps.teknokent.domain.StartupStageState;
-import com.dps.teknokent.domain.UserAccountStatus;
-import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateStartupRoundRequest;
 import com.dps.teknokent.dto.requests.SubmitProcessAssignmentRequest;
 import com.dps.teknokent.dto.requests.UpdateStartupStageRequest;
@@ -41,7 +39,6 @@ import com.dps.teknokent.dto.responses.ProcessPhaseResponse;
 import com.dps.teknokent.dto.responses.StartupProcessResponse;
 import com.dps.teknokent.dto.responses.StartupRoundResponse;
 import com.dps.teknokent.dto.responses.StartupStageResponse;
-import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.StartupProcessService;
 
 @WebMvcTest(StartupProcessController.class)
@@ -65,7 +62,7 @@ class StartupProcessControllerTest {
 				"MVP test turu", StartupStage.MVP, LocalDate.of(2026, 8, 2), LocalDate.of(2026, 8, 31), PHASE_ID);
 		ProcessAssignmentResponse assignment = new ProcessAssignmentResponse(ASSIGNMENT_ID, ROUND_ID,
 				StartupStage.FINANCE, "Finansal model", null, ActionItemStatus.OPEN, null, null, null, null, null,
-				Instant.parse("2026-08-10T09:00:00Z"), PHASE_ID, null, true);
+				Instant.parse("2026-08-10T09:00:00Z"), PHASE_ID, null, true, false);
 		ProcessPhaseResponse phase = new ProcessPhaseResponse(PHASE_ID, "Çözüm", 1, LocalDate.of(2026, 8, 1),
 				LocalDate.of(2026, 8, 31), "MVP", StartupStageState.CURRENT);
 		return new StartupProcessResponse(ORG_ID, currentStage,
@@ -85,8 +82,7 @@ class StartupProcessControllerTest {
 		when(startupProcessService.get(ORG_ID, ACTOR_ID)).thenReturn(process(StartupStage.MVP));
 
 		mockMvc.perform(get("/api/organizations/{id}/process", ORG_ID)
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.currentStage").value("MVP"))
 				.andExpect(jsonPath("$.stages[1].state").value("CURRENT"))
@@ -105,7 +101,7 @@ class StartupProcessControllerTest {
 				.thenReturn(process(StartupStage.BUSINESS_MODEL));
 
 		mockMvc.perform(put("/api/organizations/{id}/process/stage", ORG_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{ "actorId": "%s", "stage": "BUSINESS_MODEL" }
@@ -133,7 +129,7 @@ class StartupProcessControllerTest {
 				.thenReturn(process(StartupStage.MVP));
 
 		mockMvc.perform(post("/api/organizations/{id}/process/rounds", ORG_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -150,6 +146,19 @@ class StartupProcessControllerTest {
 	}
 
 	@Test
+	void withdrawsAHandedInFileForTheNamedActor() throws Exception {
+		when(startupProcessService.withdrawSubmission(ORG_ID, ASSIGNMENT_ID, ACTOR_ID))
+				.thenReturn(process(StartupStage.MVP));
+
+		mockMvc.perform(delete("/api/organizations/{id}/process/assignments/{assignmentId}/submission",
+				ORG_ID, ASSIGNMENT_ID)
+				.with(signedInAs(ACTOR_ID)))
+				.andExpect(status().isOk());
+
+		verify(startupProcessService).withdrawSubmission(ORG_ID, ASSIGNMENT_ID, ACTOR_ID);
+	}
+
+	@Test
 	void submitsAnAssignment() throws Exception {
 		when(startupProcessService.submitAssignment(eq(ORG_ID), eq(ASSIGNMENT_ID),
 				any(SubmitProcessAssignmentRequest.class)))
@@ -157,7 +166,7 @@ class StartupProcessControllerTest {
 
 		mockMvc.perform(put("/api/organizations/{id}/process/assignments/{assignmentId}/submission",
 				ORG_ID, ASSIGNMENT_ID)
-				.with(user("test-user"))
+				.with(signedInAs(ACTOR_ID))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -168,12 +177,6 @@ class StartupProcessControllerTest {
 				.andExpect(status().isOk());
 	}
 
-	private static UsernamePasswordAuthenticationToken signedInAs(UUID userId) {
-		return new UsernamePasswordAuthenticationToken(
-				new AppUserPrincipal(userId, "founder@dongu.co", UserRole.MENTEE, UserAccountStatus.APPROVED, "uid"),
-				null, List.of());
-	}
-
 	@Test
 	void actsAsTheSignedInUserWhateverActorIdIsSent() throws Exception {
 		UUID signedIn = UUID.fromString("20000000-0000-0000-0000-000000000099");
@@ -181,7 +184,7 @@ class StartupProcessControllerTest {
 				.thenReturn(process(StartupStage.MVP));
 
 		mockMvc.perform(put("/api/organizations/{id}/process/stage", ORG_ID)
-				.with(authentication(signedInAs(signedIn)))
+				.with(signedInAs(signedIn))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{ "actorId": "%s", "stage": "MVP" }
@@ -189,5 +192,19 @@ class StartupProcessControllerTest {
 				.andExpect(status().isOk());
 
 		verify(startupProcessService).updateStage(ORG_ID, new UpdateStartupStageRequest(signedIn, StartupStage.MVP));
+	}
+
+	// The browser calls the API directly and sends no actorId; the caller comes from the session.
+	@Test
+	void updatesTheStageWithoutAnActorIdInTheBody() throws Exception {
+		mockMvc.perform(put("/api/organizations/{id}/process/stage", ORG_ID)
+				.with(signedInAs(ACTOR_ID))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{ "stage": "MVP" }
+						"""))
+				.andExpect(status().isOk());
+
+		verify(startupProcessService).updateStage(ORG_ID, new UpdateStartupStageRequest(ACTOR_ID, StartupStage.MVP));
 	}
 }

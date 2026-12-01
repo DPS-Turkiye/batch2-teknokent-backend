@@ -1,7 +1,7 @@
 package com.dps.teknokent.integration;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -21,7 +21,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.IdentityKind;
@@ -93,30 +92,25 @@ class OfficeHoursStudentMeIntegrationTest {
 		return account;
 	}
 
-	private static RequestPostProcessor frontendServer() {
-		return user("frontend").roles("SERVICE");
-	}
-
 	private void putAs(AppUser account, String path, String body) throws Exception {
-		mockMvc.perform(put(path).param("actorId", account.getId().toString()).with(frontendServer())
+		mockMvc.perform(put(path).with(signedInAs(account))
 				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
 	}
 
 	private String getAs(AppUser account, String path) throws Exception {
-		return mockMvc.perform(get(path).param("actorId", account.getId().toString()).with(frontendServer()))
+		return mockMvc.perform(get(path).with(signedInAs(account)))
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 	}
 
 	private ResultActions postAs(AppUser account, String path, String body) throws Exception {
-		return mockMvc.perform(post(path).param("actorId", account.getId().toString()).with(frontendServer())
+		return mockMvc.perform(post(path).with(signedInAs(account))
 				.contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
 	@Test
 	void aStudentBooksAListedAcademicianAndTakesAnOfferedTime() throws Exception {
 		String listedId = officeHoursUsers.findByAppUserId(academician.getId()).orElseThrow().getId().toString();
-		mockMvc.perform(get("/api/office-hours/me/academicians").param("actorId", student.getId().toString())
-				.with(frontendServer()))
+		mockMvc.perform(get("/api/office-hours/me/academicians").with(signedInAs(student)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].id").value(listedId))
@@ -160,8 +154,7 @@ class OfficeHoursStudentMeIntegrationTest {
 				.andExpect(jsonPath("$.place").value("A-204"))
 				.andExpect(jsonPath("$.allowedActions.length()").value(0));
 		assertThat(meetings.findAll()).hasSize(1);
-		mockMvc.perform(get("/api/office-hours/me/meetings").param("actorId", academician.getId().toString())
-				.with(frontendServer()))
+		mockMvc.perform(get("/api/office-hours/me/meetings").with(signedInAs(academician)))
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].student.fullName").value("Ali Kaya"));
 	}
@@ -216,8 +209,7 @@ class OfficeHoursStudentMeIntegrationTest {
 	void anAcademicianWhoDidNotOptInCannotBeFoundOrAsked() throws Exception {
 		String hiddenId = officeHoursUsers.findByAppUserId(hidden.getId()).orElseThrow().getId().toString();
 
-		mockMvc.perform(get("/api/office-hours/me/academicians/" + hiddenId).param("actorId",
-				student.getId().toString()).with(frontendServer()))
+		mockMvc.perform(get("/api/office-hours/me/academicians/" + hiddenId).with(signedInAs(student)))
 				.andExpect(status().isNotFound());
 		postAs(student, "/api/office-hours/me/requests", "{\"academicianId\":\"" + hiddenId
 				+ "\",\"startsAt\":\"2030-01-07T09:00:00Z\",\"title\":\"Staj\"}")
@@ -236,11 +228,9 @@ class OfficeHoursStudentMeIntegrationTest {
 
 	@Test
 	void onlyAStudentSeesTheStudentSide() throws Exception {
-		mockMvc.perform(get("/api/office-hours/me/academicians").param("actorId", academician.getId().toString())
-				.with(frontendServer()))
+		mockMvc.perform(get("/api/office-hours/me/academicians").with(signedInAs(academician)))
 				.andExpect(status().isNotFound());
-		mockMvc.perform(get("/api/office-hours/me/appointments").param("actorId", student.getId().toString())
-				.with(frontendServer()))
+		mockMvc.perform(get("/api/office-hours/me/appointments").with(signedInAs(student)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(0));
 	}

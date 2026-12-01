@@ -1,7 +1,6 @@
 package com.dps.teknokent.integration;
 
 import static org.hamcrest.Matchers.aMapWithSize;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -137,19 +136,38 @@ class InviteCodeCheckIntegrationTest {
 	}
 
 	@Test
-	void isClosedToCallersWithoutTheProxyLogin() throws Exception {
+	void isOpenToSignedOutVisitors() throws Exception {
 		mockMvc.perform(post(CHECK)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\": \"YLDZ2345\"}"))
-				.andExpect(status().isUnauthorized());
+				.andExpect(status().isOk());
+	}
+
+	// The browser calls the check directly now: the visitor is the address the ALB saw (the last
+	// X-Forwarded-For entry), and a header the visitor writes names nobody.
+	@Test
+	void aVisitorCannotEscapeItsBudgetByNamingAnotherAddress() throws Exception {
+		// 30 checks per visitor address (InviteCodeCheckService.PER_ADDRESS).
+		for (int i = 0; i < 30; i++) {
+			checkFrom("198.51.100.1, 10.9.9.9", "10.2.0." + i).andExpect(status().isOk());
+		}
+
+		checkFrom("198.51.100.2, 10.9.9.9", "10.2.1.1").andExpect(status().isTooManyRequests());
 	}
 
 	private ResultActions check(String code) throws Exception {
 		return mockMvc.perform(post(CHECK)
-				.with(httpBasic("test", "test"))
-				.header(ClientAddressKey.HEADER, "10.1.0." + ++visitor)
+				.header("X-Forwarded-For", "10.1.0." + ++visitor)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\": \"" + code + "\"}"));
+	}
+
+	private ResultActions checkFrom(String forwardedFor, String claimedAddress) throws Exception {
+		return mockMvc.perform(post(CHECK)
+				.header("X-Forwarded-For", forwardedFor)
+				.header(ClientAddressKey.HEADER, claimedAddress)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"code\": \"YLDZ2345\"}"));
 	}
 
 	private Organization team(String name, String code) {

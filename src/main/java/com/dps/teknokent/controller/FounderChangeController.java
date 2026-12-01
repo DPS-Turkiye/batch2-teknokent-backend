@@ -22,7 +22,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * An admin, or a coordinator of one of the startup's programs, makes another member its founder. Taken on the
- * caller's own verified sign-in only, never on the shared service credentials.
+ * caller's own sign-in only.
  */
 @RestController
 @RequestMapping("/api/organizations/{organizationId}/founder")

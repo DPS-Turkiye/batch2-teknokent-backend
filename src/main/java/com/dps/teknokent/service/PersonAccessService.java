@@ -71,11 +71,6 @@ public class PersonAccessService {
 	static final Set<MentorshipStatus> ONGOING_MENTORSHIPS = EnumSet.of(MentorshipStatus.PLANNED,
 			MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
 
-	/** How much of a startup's member list the caller gets. */
-	public enum MemberListReach {
-		WITH_EMAILS, WITHOUT_EMAILS
-	}
-
 	/** The public profile (no e-mail, phone or contact preferences): everyone related to the person. */
 	@Transactional(readOnly = true)
 	public AppUser requireVisible(UUID actorId, UUID personId) {
@@ -86,30 +81,6 @@ public class PersonAccessService {
 	@Transactional(readOnly = true)
 	public AppUser requireAccountVisible(UUID actorId, UUID personId) {
 		return require(actorId, personId, false);
-	}
-
-	/**
-	 * A startup's members: the team itself (even while pending, as onboarding shows it; never once rejected),
-	 * approved admins and the coordinators of its programs with e-mails; a mentor with a live request or a
-	 * mentorship with the startup without them. Everyone else gets "not found".
-	 */
-	@Transactional(readOnly = true)
-	public MemberListReach requireMemberList(UUID actorId, UUID organizationId) {
-		AppUser actor = domainLookupService.requireUser(actorId);
-		Organization own = actor.getOrganization();
-		if (own != null && own.getId().equals(organizationId) && actor.getStatus() != UserAccountStatus.REJECTED
-				&& actor.getStatus() != UserAccountStatus.DELETED) {
-			return MemberListReach.WITH_EMAILS;
-		}
-		if (actor.getStatus() == UserAccountStatus.APPROVED) {
-			if (actor.has(UserRole.ADMIN) || coordinatesStartup(actor, organizationId)) {
-				return MemberListReach.WITH_EMAILS;
-			}
-			if (mentorsStartup(actor, organizationId)) {
-				return MemberListReach.WITHOUT_EMAILS;
-			}
-		}
-		throw new ResourceNotFoundException("Organization not found: " + organizationId);
 	}
 
 	private AppUser require(UUID actorId, UUID personId, boolean throughMentoring) {
@@ -157,22 +128,12 @@ public class PersonAccessService {
 	/** A live request the person's startup (or personal team) sent the mentor, or a mentorship between them. */
 	private boolean mentorOf(AppUser mentor, AppUser person) {
 		Organization organization = person.getOrganization();
-		return organization != null && mentorsStartup(mentor, organization.getId());
-	}
-
-	private boolean mentorsStartup(AppUser mentor, UUID organizationId) {
-		if (!mentor.has(UserRole.MENTOR)) {
+		if (!mentor.has(UserRole.MENTOR) || organization == null) {
 			return false;
 		}
 		return mentorshipRequestRepository.existsByMentorIdAndOrganizationIdAndStatusIn(mentor.getId(),
-				organizationId, LIVE_REQUESTS)
-				|| mentorshipRepository.existsByMentorIdAndOrganizationId(mentor.getId(), organizationId);
-	}
-
-	/** As {@link StartupAccessService#coordinates}: any program the startup is in that the caller runs. */
-	private boolean coordinatesStartup(AppUser coordinator, UUID organizationId) {
-		return coordinator.has(UserRole.COORDINATOR) && ProgramCoordination.coordinatesStartup(organizationId,
-				coordinator.getId(), programStartupRepository, programRepository, programCoordinatorRepository);
+				organization.getId(), LIVE_REQUESTS)
+				|| mentorshipRepository.existsByMentorIdAndOrganizationId(mentor.getId(), organization.getId());
 	}
 
 	/**

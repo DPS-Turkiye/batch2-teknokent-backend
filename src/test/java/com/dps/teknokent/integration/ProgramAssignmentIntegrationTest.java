@@ -1,7 +1,8 @@
 package com.dps.teknokent.integration;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -10,7 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +64,7 @@ class ProgramAssignmentIntegrationTest {
 
 	private static final String ASSIGNMENTS = "/api/coordinator/programs/{programId}/assignments";
 	private static final String PROCESS = "/api/organizations/{organizationId}/process";
+	private static final DateTimeFormatter DUE = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT);
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -190,8 +194,7 @@ class ProgramAssignmentIntegrationTest {
 		Organization late = team("Geç Gelen", program);
 		AppUser lateFounder = founderOf(late, "Deniz İnanç");
 		mockMvc.perform(get(PROCESS, late.getId())
-				.param("actorId", lateFounder.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(lateFounder)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.assignments.length()").value(2));
 
@@ -200,8 +203,7 @@ class ProgramAssignmentIntegrationTest {
 		assertThat(copiesOf(late)).noneMatch(item -> item.getProgramAssignment().getId().equals(past.getId()));
 		// Reading again hands out nothing twice.
 		mockMvc.perform(get(PROCESS, late.getId())
-				.param("actorId", lateFounder.getId().toString())
-				.with(httpBasic("test", "test")))
+				.with(signedInAs(lateFounder)))
 				.andExpect(jsonPath("$.assignments.length()").value(2));
 	}
 
@@ -271,24 +273,283 @@ class ProgramAssignmentIntegrationTest {
 				.andExpect(jsonPath("$[0].teams[1].state").value("OVERDUE"));
 	}
 
+	@Test
+	void editingChangesTheOdevAndEveryTeamsCopyAndTellsOnlyOpenTeamsAboutTheNewDate() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		submit(dongu, donguFounder, copiesOf(dongu).getFirst(), null).andExpect(status().isOk());
+		LocalDate later = today().plusDays(7);
+
+		update(coordinator, id, editBody("Pazar analizi", "Rakipleri de ekle.", later))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.title").value("Pazar analizi"))
+				.andExpect(jsonPath("$.description").value("Rakipleri de ekle."))
+				.andExpect(jsonPath("$.dueDate").value(later.toString()))
+				.andExpect(jsonPath("$.submittedCount").value(1))
+				.andExpect(jsonPath("$.openCount").value(1));
+
+		for (Organization team : List.of(dongu, kume)) {
+			assertThat(copiesOf(team)).singleElement().satisfies(item -> {
+				assertThat(item.getTitle()).isEqualTo("Pazar analizi");
+				assertThat(item.getDescription()).isEqualTo("Rakipleri de ekle.");
+				assertThat(item.getDueDate()).isEqualTo(later);
+			});
+		}
+		ActionItem kumeCopy = copiesOf(kume).getFirst();
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId()))
+				.anySatisfy(notification -> {
+					assertThat(notification.getTitle()).isEqualTo("Ödev teslim tarihi değişti");
+					assertThat(notification.getBody()).contains("Pazar analizi").contains(DUE.format(later));
+					assertThat(notification.getHref()).isEqualTo("/startup/process?assignment=" + kumeCopy.getId());
+				});
+		// Döngü already handed in: only the first "new Ödev" notice.
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId())).hasSize(1);
+	}
+
+	@Test
+	void editingOnlyTheTextTellsNobodyAndKeepsAnOverdueDate() throws Exception {
+		ProgramAssignment past = pastAssignment("Geçmiş ödev");
+		copy(past, kume, kumeFounder);
+
+		update(coordinator, past.getId(), editBody("Geçmiş ödev (düzeltildi)", null, past.getDueDate()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.title").value("Geçmiş ödev (düzeltildi)"))
+				.andExpect(jsonPath("$.overdueCount").value(1));
+
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId())).isEmpty();
+	}
+
+	@Test
+	void clearingTheDueDateTellsOpenTeamsAndExtendingAClosedOdevHandsItToTeamsThatJoinedSince() throws Exception {
+		ProgramAssignment past = pastAssignment("Geçmiş ödev");
+		copy(past, kume, kumeFounder);
+
+		update(coordinator, past.getId(), editBody("Geçmiş ödev", null, null))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.dueDate").doesNotExist())
+				.andExpect(jsonPath("$.openCount").value(2));
+
+		assertThat(copiesOf(dongu)).singleElement()
+				.satisfies(item -> assertThat(item.getDueDate()).isNull());
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId()))
+				.singleElement()
+				.satisfies(notification -> assertThat(notification.getBody()).contains("artık bir teslim tarihi yok"));
+	}
+
+	@Test
+	void aCopyMarkedDoneElsewhereKeepsItsHandInTimeThroughAnEdit() throws Exception {
+		ProgramAssignment past = pastAssignment("Geçmiş ödev");
+		ActionItem done = copy(past, dongu, donguFounder);
+		done.setStatus(ActionItemStatus.COMPLETED);
+		actionItemRepository.saveAndFlush(done);
+		Instant markedAt = actionItemRepository.findById(done.getId()).orElseThrow().getUpdatedAt();
+
+		update(coordinator, past.getId(), editBody("Geçmiş ödev v2", null, past.getDueDate()))
+				.andExpect(status().isOk());
+
+		assertThat(actionItemRepository.findById(done.getId()).orElseThrow().getSubmittedAt()).isEqualTo(markedAt);
+	}
+
+	@Test
+	void anAdminMayEditButOthersMayNotAndTheRulesOfCreateHold() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
+		acceptedMentorship(mentor, dongu);
+
+		update(otherCoordinator, id, editBody("X", null, null)).andExpect(status().is4xxClientError());
+		update(mentor, id, editBody("X", null, null)).andExpect(status().is4xxClientError());
+		update(donguFounder, id, editBody("X", null, null)).andExpect(status().is4xxClientError());
+		update(coordinator, id, editBody(" ", null, null)).andExpect(status().isBadRequest());
+		update(coordinator, id, editBody("X", null, today().minusDays(1))).andExpect(status().isBadRequest());
+		update(coordinator, UUID.randomUUID(), editBody("X", null, null)).andExpect(status().isNotFound());
+		assertThat(programAssignmentRepository.findById(id).orElseThrow().getTitle())
+				.isEqualTo("Pazar araştırması");
+
+		update(admin, id, editBody("Admin düzenledi", null, tomorrow())).andExpect(status().isOk());
+
+		program.setStatus(ProgramStatus.COMPLETED);
+		programRepository.saveAndFlush(program);
+		update(coordinator, id, editBody("Arşivde", null, tomorrow())).andExpect(status().isBadRequest());
+		assertThat(programAssignmentRepository.findById(id).orElseThrow().getTitle()).isEqualTo("Admin düzenledi");
+	}
+
+	@Test
+	void anOdevOfAnotherProgramIsNotFoundThroughThisOne() throws Exception {
+		ProgramAssignment elsewhere = pastAssignment("Başka program");
+		elsewhere.setProgramId(otherProgram.getId());
+		programAssignmentRepository.saveAndFlush(elsewhere);
+
+		update(coordinator, elsewhere.getId(), editBody("X", null, null)).andExpect(status().isNotFound());
+	}
+
 	private ResultActions create(AppUser actor, String body) throws Exception {
 		return mockMvc.perform(post(ASSIGNMENTS, program.getId())
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\"," + body + "}"));
 	}
 
+	private UUID createdId(String body) throws Exception {
+		create(coordinator, body).andExpect(status().isCreated());
+		return programAssignmentRepository.findByProgramIdOrderByCreatedAtDesc(program.getId()).getFirst().getId();
+	}
+
+	@Test
+	void aFileOdevTickedDoneWithoutItsFileIsStillOpenSoItIsToldAndNotPinned() throws Exception {
+		UUID id = createdId(body("Finansal model", tomorrow(), true));
+		ActionItem ticked = copiesOf(kume).getFirst();
+		ticked.setStatus(ActionItemStatus.COMPLETED);
+		actionItemRepository.saveAndFlush(ticked);
+
+		update(coordinator, id, editBody("Finansal model", null, today().plusDays(3))).andExpect(status().isOk());
+
+		assertThat(actionItemRepository.findById(ticked.getId()).orElseThrow().getSubmittedAt()).isNull();
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId()))
+				.anySatisfy(
+						notification -> assertThat(notification.getTitle()).isEqualTo("Ödev teslim tarihi değişti"));
+	}
+
+	@Test
+	void aTeamThatLeftTheProgramKeepsItsCopyInStepButIsNotTold() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		programStartupRepository.findByOrganizationIdOrderByCreatedAtAsc(kume.getId())
+				.forEach(programStartupRepository::delete);
+		programStartupRepository.flush();
+		LocalDate later = today().plusDays(5);
+
+		update(coordinator, id, editBody("Pazar analizi", null, later))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teams.length()").value(1));
+
+		assertThat(copiesOf(kume)).singleElement().satisfies(item -> {
+			assertThat(item.getTitle()).isEqualTo("Pazar analizi");
+			assertThat(item.getDueDate()).isEqualTo(later);
+		});
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId())).hasSize(1);
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId())).hasSize(2);
+	}
+
+	@Test
+	void todayIsAcceptedAnUnchangedSaveTellsNobodyAndTheEditorIsNeverTold() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		ActionItem kumeCopy = copiesOf(kume).getFirst();
+		kumeCopy.setOwner(coordinator);
+		actionItemRepository.saveAndFlush(kumeCopy);
+
+		update(coordinator, id, editBody("Pazar araştırması", "Hedef pazarı anlat.", tomorrow()))
+				.andExpect(status().isOk());
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId())).hasSize(1);
+
+		update(coordinator, id, editBody("Pazar araştırması", null, today())).andExpect(status().isOk());
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId())).hasSize(2);
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(coordinator.getId())).isEmpty();
+	}
+
+	@Test
+	void anOverdueDateCannotMoveToAnotherPastDay() throws Exception {
+		ProgramAssignment past = pastAssignment("Geçmiş ödev");
+
+		update(coordinator, past.getId(), editBody("Geçmiş ödev", null, past.getDueDate().minusDays(1)))
+				.andExpect(status().isBadRequest());
+		update(coordinator, past.getId(), editBody("Geçmiş ödev", null, today().minusDays(1)))
+				.andExpect(status().isBadRequest());
+
+		assertThat(programAssignmentRepository.findById(past.getId()).orElseThrow().getDueDate())
+				.isEqualTo(today().minusDays(3));
+	}
+
+	@Test
+	void deletingTakesTheOdevEveryCopyAndTheUploadedFilesButLeavesAFilePickedFromDosyalar() throws Exception {
+		UUID id = createdId(body("Finansal model", tomorrow(), true));
+		StoredDocument uploaded = document(dongu, donguFounder);
+		submit(dongu, donguFounder, copiesOf(dongu).getFirst(), uploaded.getId()).andExpect(status().isOk());
+		StoredDocument deck = document(kume, kumeFounder);
+		deck.setKind(DocumentKind.PITCH_DECK);
+		storedDocumentRepository.saveAndFlush(deck);
+		submit(kume, kumeFounder, copiesOf(kume).getFirst(), deck.getId()).andExpect(status().isOk());
+
+		remove(coordinator, id).andExpect(status().isNoContent());
+
+		assertThat(programAssignmentRepository.findById(id)).isEmpty();
+		assertThat(copiesOf(dongu)).isEmpty();
+		assertThat(copiesOf(kume)).isEmpty();
+		assertThat(storedDocumentRepository.findById(uploaded.getId())).isEmpty();
+		assertThat(storedDocumentRepository.findById(deck.getId())).isPresent();
+		list(coordinator).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void aDeletedOdevIsNotHandedToATeamThatJoinsLater() throws Exception {
+		UUID id = createdId(body("Süresiz ödev", null, false));
+		remove(coordinator, id).andExpect(status().isNoContent());
+
+		Organization late = team("Geç Gelen", program);
+		AppUser lateFounder = founderOf(late, "Deniz İnanç");
+		mockMvc.perform(get(PROCESS, late.getId())
+				.with(signedInAs(lateFounder)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignments.length()").value(0));
+		assertThat(copiesOf(late)).isEmpty();
+	}
+
+	@Test
+	void onlyTheProgramsCoordinatorOrAnAdminMayDeleteAndNotInAnArchivedProgram() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
+		acceptedMentorship(mentor, dongu);
+
+		remove(otherCoordinator, id).andExpect(status().is4xxClientError());
+		remove(mentor, id).andExpect(status().is4xxClientError());
+		remove(donguFounder, id).andExpect(status().is4xxClientError());
+		program.setStatus(ProgramStatus.COMPLETED);
+		programRepository.saveAndFlush(program);
+		remove(coordinator, id).andExpect(status().isBadRequest());
+		assertThat(programAssignmentRepository.findById(id)).isPresent();
+		assertThat(copiesOf(dongu)).hasSize(1);
+
+		program.setStatus(ProgramStatus.ACTIVE);
+		programRepository.saveAndFlush(program);
+		remove(admin, id).andExpect(status().isNoContent());
+		assertThat(programAssignmentRepository.findById(id)).isEmpty();
+	}
+
+	@Test
+	void anOdevOfAnotherProgramCannotBeDeletedThroughThisOne() throws Exception {
+		ProgramAssignment elsewhere = pastAssignment("Başka program");
+		elsewhere.setProgramId(otherProgram.getId());
+		programAssignmentRepository.saveAndFlush(elsewhere);
+
+		remove(coordinator, elsewhere.getId()).andExpect(status().isNotFound());
+		assertThat(programAssignmentRepository.findById(elsewhere.getId())).isPresent();
+	}
+
+	private ResultActions remove(AppUser actor, UUID assignmentId) throws Exception {
+		return mockMvc.perform(delete(ASSIGNMENTS + "/{assignmentId}", program.getId(), assignmentId)
+				.with(signedInAs(actor)));
+	}
+
+	private ResultActions update(AppUser actor, UUID assignmentId, String body) throws Exception {
+		return mockMvc.perform(put(ASSIGNMENTS + "/{assignmentId}", program.getId(), assignmentId)
+				.with(signedInAs(actor))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\":\"" + actor.getId() + "\"," + body + "}"));
+	}
+
+	private static String editBody(String title, String description, LocalDate dueDate) {
+		return "\"title\":\"" + title + "\""
+				+ (description == null ? "" : ",\"description\":\"" + description + "\"")
+				+ (dueDate == null ? "" : ",\"dueDate\":\"" + dueDate + "\"");
+	}
+
 	private ResultActions list(AppUser actor) throws Exception {
 		return mockMvc.perform(get(ASSIGNMENTS, program.getId())
-				.param("actorId", actor.getId().toString())
-				.with(httpBasic("test", "test")));
+				.with(signedInAs(actor)));
 	}
 
 	private ResultActions submit(Organization team, AppUser actor, ActionItem item, UUID documentId)
 			throws Exception {
 		String document = documentId == null ? "" : ",\"documentId\":\"" + documentId + "\"";
 		return mockMvc.perform(put(PROCESS + "/assignments/{assignmentId}/submission", team.getId(), item.getId())
-				.with(httpBasic("test", "test"))
+				.with(signedInAs(actor))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"actorId\":\"" + actor.getId() + "\"" + document + "}"));
 	}

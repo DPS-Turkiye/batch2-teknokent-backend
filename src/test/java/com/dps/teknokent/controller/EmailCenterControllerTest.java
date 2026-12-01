@@ -54,8 +54,6 @@ class EmailCenterControllerTest {
 	@Test
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/api/email-center/campaigns")).andExpect(status().isUnauthorized());
-		mockMvc.perform(post("/api/email-center/unsubscribe").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"token\":\"t\"}")).andExpect(status().isUnauthorized());
 		verifyNoInteractions(campaignService, suppressionService);
 	}
 
@@ -95,6 +93,19 @@ class EmailCenterControllerTest {
 		verify(campaignService).review(SIGNED_IN, ID);
 		verify(campaignService).stop(SIGNED_IN, ID);
 		verify(campaignService).send(eq(SIGNED_IN), eq(ID), any(SendEmailCampaignRequest.class));
+	}
+
+	// The browser never names the caller, so these steps arrive without a body.
+	@Test
+	void theStepsWithoutABodyActAsTheSignedInPerson() throws Exception {
+		for (String step : List.of("test", "review", "stop")) {
+			mockMvc.perform(post("/api/email-center/campaigns/{id}/" + step, ID).with(authentication(signedIn())))
+					.andExpect(status().isOk());
+		}
+
+		verify(campaignService).sendTest(SIGNED_IN, ID);
+		verify(campaignService).review(SIGNED_IN, ID);
+		verify(campaignService).stop(SIGNED_IN, ID);
 	}
 
 	@ParameterizedTest

@@ -145,12 +145,12 @@ class MeetingProposalServiceTest {
 		MeetingProposal proposal = pending(null);
 		when(proposalRepository.findById(proposal.getId())).thenReturn(Optional.of(proposal));
 		MeetingResponse created = meetingResponse(UUID.randomUUID());
-		when(meetingService.create(any())).thenReturn(created);
+		when(meetingService.createSettled(any())).thenReturn(created);
 
 		MeetingProposalResponse afterMentor = service.accept(mentor.getId(), proposal.getId());
 		assertThat(afterMentor.status()).isEqualTo(MeetingProposalStatus.PENDING);
 		assertThat(afterMentor.canRespond()).isFalse();
-		verify(meetingService, never()).create(any());
+		verify(meetingService, never()).createSettled(any());
 
 		MeetingProposalResponse afterLead = service.accept(lead.getId(), proposal.getId());
 
@@ -158,7 +158,7 @@ class MeetingProposalServiceTest {
 		assertThat(afterLead.teamResponderName()).isEqualTo("Deniz Ak");
 		assertThat(afterLead.meetingId()).isNotNull();
 		ArgumentCaptor<CreateMeetingRequest> booked = ArgumentCaptor.forClass(CreateMeetingRequest.class);
-		verify(meetingService).create(booked.capture());
+		verify(meetingService).createSettled(booked.capture());
 		assertThat(booked.getValue().scheduledAt()).isEqualTo(nextWeek);
 		assertThat(booked.getValue().mentorId()).isEqualTo(mentor.getId());
 		assertThat(booked.getValue().status()).isEqualTo(MeetingStatus.SCHEDULED);
@@ -198,7 +198,7 @@ class MeetingProposalServiceTest {
 		assertThat(existing.getReminderSentAt()).isNull();
 		assertThat(existing.didNotTakePlace()).isFalse();
 		assertThat(existing.getNoShowNote()).isNull();
-		verify(meetingService, never()).create(any());
+		verify(meetingService, never()).createSettled(any());
 	}
 
 	@Test
@@ -529,7 +529,7 @@ class MeetingProposalServiceTest {
 		assertThat(firstYes).isNotNull();
 		assertThat(second.teamAcceptedAt()).isEqualTo(firstYes);
 		assertThat(second.status()).isEqualTo(MeetingProposalStatus.PENDING);
-		verify(meetingService, never()).create(any());
+		verify(meetingService, never()).createSettled(any());
 	}
 
 	@Test
@@ -673,7 +673,7 @@ class MeetingProposalServiceTest {
 		when(meetingRepository.findById(cancelled.getId())).thenReturn(Optional.of(cancelled));
 		UUID bookedId = UUID.randomUUID();
 		MeetingResponse created = meetingResponse(bookedId);
-		when(meetingService.create(any())).thenReturn(created);
+		when(meetingService.createSettled(any())).thenReturn(created);
 
 		MeetingProposalResponse response = service.accept(lead.getId(), proposal.getId());
 
@@ -681,7 +681,7 @@ class MeetingProposalServiceTest {
 		assertThat(response.meetingId()).isEqualTo(bookedId);
 		assertThat(cancelled.getScheduledAt()).isEqualTo(original);
 		ArgumentCaptor<CreateMeetingRequest> booked = ArgumentCaptor.forClass(CreateMeetingRequest.class);
-		verify(meetingService).create(booked.capture());
+		verify(meetingService).createSettled(booked.capture());
 		assertThat(booked.getValue().agenda()).isEqualTo("Finansal model");
 		assertThat(booked.getValue().organizationId()).isEqualTo(lumen.getId());
 		assertThat(booked.getValue().durationMinutes()).isEqualTo(45);

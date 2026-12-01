@@ -1,7 +1,9 @@
 package com.dps.teknokent.controller;
 
+import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -55,6 +57,7 @@ class ProgramControllerTest {
 	private ProgramWeekService programWeekService;
 
 	private static final UUID ACTOR_ID = UUID.fromString("00000000-0000-0000-0000-0000000000c1");
+	private static final UUID FORGED = UUID.fromString("00000000-0000-0000-0000-000000000999");
 	private static final UUID PROGRAM_ID = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
 
 	@Test
@@ -68,8 +71,7 @@ class ProgramControllerTest {
 		when(programService.list(ACTOR_ID)).thenReturn(List.of(program()));
 
 		mockMvc.perform(get("/api/programs")
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].name").value("Seed 2026"));
 	}
@@ -80,8 +82,7 @@ class ProgramControllerTest {
 				null, null, 3, 12, null, null, false, false, true, null, List.of(), List.of(), true));
 
 		mockMvc.perform(get("/api/programs/mine/this-week")
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.week").value(3))
 				.andExpect(jsonPath("$.hasSyllabus").value(true))
@@ -89,9 +90,11 @@ class ProgramControllerTest {
 	}
 
 	@Test
-	void theWeekNeedsSomeoneToAskFor() throws Exception {
-		mockMvc.perform(get("/api/programs/mine/this-week").with(user("test-user")))
-				.andExpect(status().isBadRequest());
+	void theWeekIsOnlyForASignedInAccountWhateverActorTheRequestNames() throws Exception {
+		mockMvc.perform(get("/api/programs/mine/this-week").param("actorId", ACTOR_ID.toString())
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(programWeekService);
 	}
 
 	@Test
@@ -103,8 +106,7 @@ class ProgramControllerTest {
 
 		mockMvc.perform(get("/api/programs/mine/weeks")
 				.param("programId", PROGRAM_ID.toString())
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.currentWeek").value(1))
 				.andExpect(jsonPath("$.weeks[0].current").value(true))
@@ -121,15 +123,16 @@ class ProgramControllerTest {
 
 		mockMvc.perform(get("/api/programs/mine/weeks")
 				.param("programId", PROGRAM_ID.toString())
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isForbidden());
 	}
 
 	@Test
-	void theWeeksSoFarNeedSomeoneToAskForAndASignedInCaller() throws Exception {
-		mockMvc.perform(get("/api/programs/mine/weeks").with(user("test-user")))
-				.andExpect(status().isBadRequest());
+	void theWeeksSoFarNeedASignedInAccount() throws Exception {
+		mockMvc.perform(get("/api/programs/mine/weeks").param("programId", PROGRAM_ID.toString())
+				.param("actorId", ACTOR_ID.toString())
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/api/programs/mine/weeks").param("actorId", ACTOR_ID.toString()))
 				.andExpect(status().isUnauthorized());
 	}
@@ -140,8 +143,8 @@ class ProgramControllerTest {
 
 		mockMvc.perform(post("/api/programs")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"name\":\"Seed 2026\",\"actorId\":\"" + ACTOR_ID + "\"}")
-				.with(user("test-user")))
+				.content("{\"name\":\"Seed 2026\",\"actorId\":\"" + FORGED + "\"}")
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.name").value("Seed 2026"));
 
@@ -154,8 +157,8 @@ class ProgramControllerTest {
 
 		mockMvc.perform(put("/api/programs/" + PROGRAM_ID + "/status")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"status\":\"COMPLETED\",\"actorId\":\"" + ACTOR_ID + "\"}")
-				.with(user("test-user")))
+				.content("{\"status\":\"COMPLETED\",\"actorId\":\"" + FORGED + "\"}")
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("ACTIVE"));
 
@@ -166,8 +169,7 @@ class ProgramControllerTest {
 	void rejectsAStatusChangeWithoutAStatus() throws Exception {
 		mockMvc.perform(put("/api/programs/" + PROGRAM_ID + "/status")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"actorId\":\"" + ACTOR_ID + "\"}")
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -182,8 +184,7 @@ class ProgramControllerTest {
 				Instant.parse("2026-09-01T09:00:00Z"))));
 
 		mockMvc.perform(get("/api/programs/invitations")
-				.param("actorId", mentorId.toString())
-				.with(user("test-user")))
+				.with(signedInAs(mentorId)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].programName").value("Seed 2026"));
 	}
@@ -202,8 +203,7 @@ class ProgramControllerTest {
 		mockMvc.perform(get("/api/programs/events")
 				.param("from", from.toString())
 				.param("to", to.toString())
-				.param("actorId", ACTOR_ID.toString())
-				.with(user("test-user")))
+				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].programName").value("Seed 2026"))
 				.andExpect(jsonPath("$[0].kind").value("DEADLINE"))
@@ -216,12 +216,46 @@ class ProgramControllerTest {
 	}
 
 	@Test
-	void requiresAnActorForProgramEvents() throws Exception {
+	void programEventsAreOnlyForASignedInAccount() throws Exception {
 		mockMvc.perform(get("/api/programs/events")
 				.param("from", "2026-09-21T00:00:00Z")
 				.param("to", "2026-09-28T00:00:00Z")
+				.param("actorId", ACTOR_ID.toString())
 				.with(user("test-user")))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(programCalendarService);
+	}
+
+	// The program endpoints once took the actor from the request when the caller was not an account.
+	@Test
+	void neverActsAsTheActorARequestWithoutAnAccountSessionNames() throws Exception {
+		mockMvc.perform(post("/api/programs/{id}/mentor-requests", PROGRAM_ID).param("actorId", ACTOR_ID.toString())
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/api/programs/{id}/invitations/decide", PROGRAM_ID)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\":\"" + ACTOR_ID + "\",\"accepted\":true}")
+				.with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/programs").param("actorId", ACTOR_ID.toString()).with(user("test-user")))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(programService);
+	}
+
+	@Test
+	void joinsAndDecidesAsTheSignedInAccountWhateverActorTheRequestNames() throws Exception {
+		mockMvc.perform(post("/api/programs/{id}/mentor-requests", PROGRAM_ID).param("actorId", FORGED.toString())
+				.with(signedInAs(ACTOR_ID)))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/programs/{id}/invitations/decide", PROGRAM_ID)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\":\"" + FORGED + "\",\"accepted\":true}")
+				.with(signedInAs(ACTOR_ID)))
+				.andExpect(status().isOk());
+
+		verify(programService).requestToJoin(ACTOR_ID, PROGRAM_ID);
+		verify(programService).decideInvitation(ACTOR_ID, PROGRAM_ID, true);
 	}
 
 	private static ProgramResponse program() {

@@ -226,11 +226,10 @@ class AppUserServiceTest {
 		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(member));
 
-		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000503");
-		when(personAccessService.requireMemberList(actorId, organizationId))
-				.thenReturn(PersonAccessService.MemberListReach.WITH_EMAILS);
+		when(startupAccessService.requireTeamStaffOrMentor(member.getId(), organizationId)).thenReturn(member);
+		when(startupAccessService.isTeamOrStaff(member, organizationId)).thenReturn(true);
 
-		var result = appUserService.findByOrganization(actorId, organizationId);
+		var result = appUserService.findByOrganization(member.getId(), organizationId);
 
 		assertThat(result).hasSize(1);
 		assertThat(result.get(0).fullName()).isEqualTo("Ekip Üyesi");
@@ -249,8 +248,9 @@ class AppUserServiceTest {
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000506");
 		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(member));
-		when(personAccessService.requireMemberList(mentorId, organizationId))
-				.thenReturn(PersonAccessService.MemberListReach.WITHOUT_EMAILS);
+		AppUser mentor = user(mentorId, "mentor@example.test", "Mentor", UserRole.MENTOR, null, null);
+		when(startupAccessService.requireTeamStaffOrMentor(mentorId, organizationId)).thenReturn(mentor);
+		when(startupAccessService.isTeamOrStaff(mentor, organizationId)).thenReturn(false);
 
 		var result = appUserService.findByOrganization(mentorId, organizationId);
 
@@ -262,16 +262,16 @@ class AppUserServiceTest {
 	}
 
 	@Test
-	void findByOrganization_refusesWhomTheAccessCheckRefuses() {
-		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000507");
-		UUID strangerId = UUID.fromString("00000000-0000-0000-0000-000000000508");
+	void findByOrganization_refusesSomeoneOutsideTheStartupItsStaffAndItsMentors() {
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000501");
+		UUID outsider = UUID.fromString("00000000-0000-0000-0000-000000000599");
 		when(domainLookupService.requireOrganization(organizationId))
 				.thenReturn(organization(organizationId, "GreenLoop"));
-		when(personAccessService.requireMemberList(strangerId, organizationId))
-				.thenThrow(new ResourceNotFoundException("Organization not found: " + organizationId));
+		when(startupAccessService.requireTeamStaffOrMentor(outsider, organizationId))
+				.thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
 
-		assertThatThrownBy(() -> appUserService.findByOrganization(strangerId, organizationId))
-				.isInstanceOf(ResourceNotFoundException.class);
+		assertThatThrownBy(() -> appUserService.findByOrganization(outsider, organizationId))
+				.isInstanceOf(ResponseStatusException.class);
 		verify(appUserRepository, never()).findByOrganizationIdOrderByFullNameAsc(organizationId);
 	}
 

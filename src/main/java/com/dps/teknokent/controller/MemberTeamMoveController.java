@@ -22,7 +22,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * An admin, or a coordinator of both teams' programs, moves a team member to another team. Changing who is in a
- * team is taken on the caller's own verified sign-in only, never on the shared service credentials.
+ * team is taken on the caller's own sign-in only.
  */
 @RestController
 @RequestMapping("/api/users/{userId}/team-move")

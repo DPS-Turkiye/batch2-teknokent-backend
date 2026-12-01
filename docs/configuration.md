@@ -11,9 +11,11 @@ Never commit `.env`: it holds real keys.
 | Variable | Purpose |
 |---|---|
 | `APP_EDITION` | `TEKNOKENT` (default) or `ODTU`. Leave it out rather than blank; blank stops the app. |
-| `SPRING_PROFILES_ACTIVE` | `dev` locally (permissive CORS for localhost). |
+| `SPRING_PROFILES_ACTIVE` | `dev` locally (CORS allows any localhost port). |
 | `SERVER_PORT`, `APP_PORT` | Port inside the container, and on the host for compose. |
-| `SECURITY_USERNAME`, `SECURITY_PASSWORD` | The frontend proxy's service credentials (HTTP Basic). |
+| `SESSION_SIGNING_KEY` | Signs the browser's session cookie (HS256), 32+ bytes. Empty turns sessions off, and the browser cannot sign in. Changing it ends every session once. |
+| `SESSION_TTL` | How long a session cookie is good for (default `12h`). |
+| `BROWSER_ALLOWED_ORIGINS` | The frontend's exact origins, comma-separated: CORS with credentials, and the Origin check on state-changing calls that use the session cookie. |
 | `SWAGGER_ENABLED` | `true` serves the API docs at `/api/docs`. Off in production. |
 | `APP_PUBLIC_URL` | The frontend's address, used in e-mail links. |
 | `APP_VERSION` | Set by the deploy workflow on released images; turns on the placeholder-secret check. |
@@ -67,5 +69,4 @@ Never commit `.env`: it holds real keys.
 | `GOOGLE_MEET_ENABLED`, `GOOGLE_MEET_CREDENTIALS_JSON`, `GOOGLE_MEET_USER`, `GOOGLE_MEET_ACCESS_TYPE`, `GOOGLE_MEET_INTERVAL_MS` | `true` gives upcoming online meetings without a link a Google Meet link, made by the Workspace account `GOOGLE_MEET_USER`; off by default. |
 | `REALTIME_TOKEN_SECRET`, `REALTIME_TOKEN_TTL_SECONDS`, `REALTIME_ALLOWED_ORIGINS` | WebSocket tokens and allowed origins. |
 | `REALTIME_DOCUMENT_TTL_HOURS`, `REALTIME_SEED_LOCK_SECONDS` | The live meeting note kept in Redis. |
-| `DOCUMENTS_ALLOWED_ORIGINS` | Origins allowed to upload straight to the API. |
 | `NOTIFICATION_REMINDERS_ENABLED`, `NOTIFICATION_REMINDERS_INTERVAL_MS` | The reminder job. |
