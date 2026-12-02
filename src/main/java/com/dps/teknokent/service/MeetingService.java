@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -403,27 +404,36 @@ public class MeetingService {
 	@Transactional
 	public void deleteRoom(UUID meetingId, UUID actorId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
-		List<Meeting> removed = removable(requireMeeting(meetingId), actor);
+		Meeting meeting = requireMeeting(meetingId);
+		List<Meeting> session = roommates(meeting);
+		List<Meeting> removed = removable(meeting, session, actor);
+		Set<UUID> removedIds = removed.stream().map(Meeting::getId).collect(Collectors.toSet());
+		// A team that still meets another mentor of the session has lost nothing, so it is not told.
+		Set<UUID> teamsKeepingIt = session.stream()
+				.filter(mate -> !removedIds.contains(mate.getId()) && mate.getStatus() == MeetingStatus.SCHEDULED)
+				.map(mate -> mate.getOrganization().getId())
+				.collect(Collectors.toSet());
 		meetingRepository.deleteAll(removed);
-		notifyRemoved(actor, removed);
+		notifyRemoved(actor, removed, teamsKeepingIt);
 	}
 
 	/** What {@link #deleteRoom} would remove for this caller, so they can confirm it first; changes nothing. */
 	@Transactional(readOnly = true)
 	public MeetingRemovalResponse removal(UUID meetingId, UUID actorId) {
-		List<Meeting> removed = removable(requireMeeting(meetingId), domainLookupService.requireUser(actorId));
+		Meeting meeting = requireMeeting(meetingId);
+		List<Meeting> removed = removable(meeting, roommates(meeting), domainLookupService.requireUser(actorId));
 		return new MeetingRemovalResponse(removed.size(),
 				(int) removed.stream().map(mate -> mate.getOrganization().getId()).distinct().count(),
 				(int) removed.stream().map(Meeting::getMentor).filter(Objects::nonNull).map(AppUser::getId)
 						.distinct().count());
 	}
 
-	private List<Meeting> removable(Meeting meeting, AppUser actor) {
+	private List<Meeting> removable(Meeting meeting, List<Meeting> session, AppUser actor) {
 		boolean admin = actor.has(UserRole.ADMIN);
 		if (!admin && !mayRemove(meeting, actor.getId())) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingMentorOnly"));
 		}
-		return roommates(meeting).stream()
+		return session.stream()
 				.filter(mate -> admin || mayRemove(mate, actor.getId()))
 				.toList();
 	}
@@ -433,10 +443,10 @@ public class MeetingService {
 	}
 
 	// Only a meeting still to come is news; one already held or cancelled goes quietly.
-	private void notifyRemoved(AppUser actor, List<Meeting> removed) {
+	private void notifyRemoved(AppUser actor, List<Meeting> removed, Set<UUID> teamsKeepingIt) {
 		Instant now = Instant.now();
 		Set<UUID> toldMentors = new HashSet<>(Set.of(actor.getId()));
-		Set<UUID> toldTeams = new HashSet<>();
+		Set<UUID> toldTeams = new HashSet<>(teamsKeepingIt);
 		for (Meeting meeting : removed) {
 			if (meeting.getStatus() != MeetingStatus.SCHEDULED || !meeting.getScheduledAt().isAfter(now)) {
 				continue;

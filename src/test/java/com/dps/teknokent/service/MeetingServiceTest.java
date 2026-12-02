@@ -2052,6 +2052,22 @@ class MeetingServiceTest {
 	}
 
 	@Test
+	void aMentorTakingTheirCopyOffTellsNoTeamThatStillMeetsTheCreator() {
+		List<Meeting> session = session();
+		Instant upcoming = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+		for (Meeting meeting : session) {
+			meeting.setScheduledAt(upcoming);
+		}
+		when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, upcoming)).thenReturn(session);
+
+		meetingService.deleteRoom(session.getLast().getId(), otherMentorId);
+
+		verify(meetingRepository).deleteAll(List.of(session.getLast()));
+		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any());
+		verify(appUserRepository, never()).findByOrganizationIdOrderByFullNameAsc(organizationId);
+	}
+
+	@Test
 	void removingASessionThatIsOverTellsNoOne() {
 		List<Meeting> session = session();
 
