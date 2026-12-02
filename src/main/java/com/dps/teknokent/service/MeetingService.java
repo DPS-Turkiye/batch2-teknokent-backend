@@ -32,6 +32,7 @@ import com.dps.teknokent.dto.requests.MeetingRecipient;
 import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
+import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
@@ -57,6 +58,7 @@ public class MeetingService {
 
 	private static final int MAX_RATED_LOOKUP = 50;
 	private static final String MENTOR_CALENDAR_HREF = "/mentor-dashboard/calendar";
+	private static final String MENTEE_MEETINGS_HREF = "/mentorships?tab=active";
 
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
@@ -146,7 +148,7 @@ public class MeetingService {
 			if (own == null || (request.organizationId() != null && !own.equals(request.organizationId()))) {
 				throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
 			}
-			return MeetingResponse.fromEntity(createMeeting(request.withParties(own, null), true));
+			return MeetingResponse.fromEntity(createMeeting(request.withParties(own, null), true, null));
 		}
 		if (!request.mentorId().equals(actorId)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
@@ -184,19 +186,22 @@ public class MeetingService {
 		if (planned.isPresent()) {
 			return planned.get();
 		}
-		Meeting created = createMeeting(request.withParties(organizationId, mentorId), true);
+		Meeting created = createMeeting(request.withParties(organizationId, mentorId), true, mentorId);
 		for (UUID otherMentorId : target.otherMentorIds()) {
 			if (!copyTo.contains(otherMentorId)
 					|| plannedAt(otherMentorId, organizationId, request.scheduledAt()).isPresent()) {
 				continue;
 			}
 			try {
-				createMeeting(request.withParties(organizationId, otherMentorId), false);
+				createMeeting(request.withParties(organizationId, otherMentorId), false, mentorId);
 				copiedTo.add(otherMentorId);
 			} catch (ConflictException noFreeBot) {
 				log.warn("Program meeting {} not copied to mentor {}: {}", created.getId(), otherMentorId,
 						noFreeBot.getMessage());
 			}
+		}
+		if (created.getMeetLink() != null) {
+			shareLink(created);
 		}
 		return created;
 	}
@@ -226,14 +231,14 @@ public class MeetingService {
 		if (request.organizationId() == null) {
 			throw new InvalidRequestException("organizationId is required");
 		}
-		return MeetingResponse.fromEntity(createMeeting(request, true));
+		return MeetingResponse.fromEntity(createMeeting(request, true, null));
 	}
 
 	/**
 	 * The mentor's own meeting is announced to the team and tied to a mentorship request. Another mentor's copy is
 	 * neither: the team already heard, and a copy never opens a mentorship that mentor did not agree to.
 	 */
-	private Meeting createMeeting(CreateMeetingRequest request, boolean ownMeeting) {
+	private Meeting createMeeting(CreateMeetingRequest request, boolean ownMeeting, @Nullable UUID creatorId) {
 		AppUser mentor = null;
 		if (request.mentorId() != null) {
 			mentor = domainLookupService.requireUser(request.mentorId());
@@ -243,6 +248,9 @@ public class MeetingService {
 		}
 		Organization organization = domainLookupService.requireOrganization(request.organizationId());
 		Meeting meeting = Meeting.fromRequest(request, organization, mentor);
+		if (creatorId != null) {
+			meeting.setCreatedBy(domainLookupService.requireUser(creatorId));
+		}
 		if (mentor != null) {
 			meeting.setMentorshipRequest(ownMeeting
 					? resolveAcceptedMentorship(organization, mentor, request.agenda())
@@ -279,7 +287,7 @@ public class MeetingService {
 										? ""
 										: " · " + MeetingSlotTimes.formatForPeople(meeting.getScheduledAt(),
 												mentee.getPreferredLanguage())),
-						"/mentorships?tab=active"));
+						MENTEE_MEETINGS_HREF));
 	}
 
 	private MentorshipRequest resolveAcceptedMentorship(
@@ -337,8 +345,15 @@ public class MeetingService {
 			throw new InvalidRequestException("A startup or mentor is required.");
 		}
 		Meeting source = requireMeeting(meetingId);
-		requireMentorOrAdmin(source, actorId);
-		if (isMeetingMentor(source, actorId)) {
+		boolean admin = domainLookupService.requireUser(actorId).has(UserRole.ADMIN);
+		if (!admin && !isMeetingMentor(source, actorId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingMentorOnly"));
+		}
+		// A mentor who only received a copy would otherwise bring people into someone else's session.
+		if (!admin && source.getCreatedBy() != null && !isCreator(source, actorId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingCreatorOnly"));
+		}
+		if (!admin) {
 			requireMayInvite(source, actorId, request);
 		}
 		Organization organization = request.organizationId() == null
@@ -352,6 +367,14 @@ public class MeetingService {
 					mentor.getId(), organization.getId(), source.getScheduledAt());
 			if (existing.isPresent()) {
 				return MeetingResponse.fromEntity(existing.get());
+			}
+		}
+		if (source.getCreatedBy() == null && source.getMentor() != null) {
+			// A session from before creators were kept: its mentor becomes it, so they can take every copy back.
+			for (Meeting mate : roommates(source)) {
+				if (mate.getCreatedBy() == null && isMeetingMentor(mate, source.getMentor().getId())) {
+					mate.setCreatedBy(source.getMentor());
+				}
 			}
 		}
 		Meeting copy = source.copyFor(organization, mentor);
@@ -372,11 +395,70 @@ public class MeetingService {
 		}
 	}
 
+	/**
+	 * Removes the session: an admin every copy of it, its creator every copy they planned. A mentor who only received
+	 * a copy takes it off their own calendar and leaves everyone else's. The teams and other mentors who lose a
+	 * meeting still to come are told.
+	 */
 	@Transactional
 	public void deleteRoom(UUID meetingId, UUID actorId) {
-		Meeting meeting = requireMeeting(meetingId);
-		requireMentorOrAdmin(meeting, actorId);
-		meetingRepository.deleteAll(roommates(meeting));
+		AppUser actor = domainLookupService.requireUser(actorId);
+		List<Meeting> removed = removable(requireMeeting(meetingId), actor);
+		meetingRepository.deleteAll(removed);
+		notifyRemoved(actor, removed);
+	}
+
+	/** What {@link #deleteRoom} would remove for this caller, so they can confirm it first; changes nothing. */
+	@Transactional(readOnly = true)
+	public MeetingRemovalResponse removal(UUID meetingId, UUID actorId) {
+		List<Meeting> removed = removable(requireMeeting(meetingId), domainLookupService.requireUser(actorId));
+		return new MeetingRemovalResponse(removed.size(),
+				(int) removed.stream().map(mate -> mate.getOrganization().getId()).distinct().count(),
+				(int) removed.stream().map(Meeting::getMentor).filter(Objects::nonNull).map(AppUser::getId)
+						.distinct().count());
+	}
+
+	private List<Meeting> removable(Meeting meeting, AppUser actor) {
+		boolean admin = actor.has(UserRole.ADMIN);
+		if (!admin && !mayRemove(meeting, actor.getId())) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingMentorOnly"));
+		}
+		return roommates(meeting).stream()
+				.filter(mate -> admin || mayRemove(mate, actor.getId()))
+				.toList();
+	}
+
+	private static boolean mayRemove(Meeting meeting, UUID userId) {
+		return isMeetingMentor(meeting, userId) || isCreator(meeting, userId);
+	}
+
+	// Only a meeting still to come is news; one already held or cancelled goes quietly.
+	private void notifyRemoved(AppUser actor, List<Meeting> removed) {
+		Instant now = Instant.now();
+		Set<UUID> toldMentors = new HashSet<>(Set.of(actor.getId()));
+		Set<UUID> toldTeams = new HashSet<>();
+		for (Meeting meeting : removed) {
+			if (meeting.getStatus() != MeetingStatus.SCHEDULED || !meeting.getScheduledAt().isAfter(now)) {
+				continue;
+			}
+			AppUser mentor = meeting.getMentor();
+			if (mentor != null && toldMentors.add(mentor.getId())) {
+				tellRemoved(mentor, actor, meeting.getScheduledAt(), MENTOR_CALENDAR_HREF);
+			}
+			if (toldTeams.add(meeting.getOrganization().getId())) {
+				appUserRepository.findByOrganizationIdOrderByFullNameAsc(meeting.getOrganization().getId()).stream()
+						.filter(user -> user.has(UserRole.MENTEE) && !user.getId().equals(actor.getId()))
+						.forEach(mentee -> tellRemoved(mentee, actor, meeting.getScheduledAt(), MENTEE_MEETINGS_HREF));
+			}
+		}
+	}
+
+	private void tellRemoved(AppUser reader, AppUser actor, Instant at, String href) {
+		notificationService.createAndMail(reader, NotificationCategory.MEETING_CHANGE,
+				Texts.get(reader, "notification.meetingRemoved.title"),
+				Texts.get(reader, "notification.meetingRemoved.body", actor.getFullName(),
+						MeetingSlotTimes.formatForPeople(at, reader.getPreferredLanguage())),
+				href);
 	}
 
 	/**
@@ -421,10 +503,15 @@ public class MeetingService {
 					logRequest.meetLink(),
 					Boolean.TRUE.equals(logRequest.transcribeRequested()));
 		} else {
+			// The link is judged against the session the meeting is in now, before it moves.
+			if (logRequest.meetLink() != null) {
+				changeLink(meeting, logRequest.mentorId(), logRequest.meetLink());
+			}
 			if (logRequest.scheduledAt() != null) {
 				if (!logRequest.scheduledAt().equals(meeting.getScheduledAt())) {
 					meeting.clearNoShow();
 				}
+				meeting.leaveSessionIfMoved(logRequest.scheduledAt());
 				meeting.setScheduledAt(logRequest.scheduledAt());
 			}
 			if (logRequest.durationMinutes() != null) {
@@ -441,9 +528,6 @@ public class MeetingService {
 			}
 			if (logRequest.status() != null) {
 				meeting.setStatus(logRequest.status());
-			}
-			if (logRequest.meetLink() != null) {
-				meeting.setMeetLink(TextUtils.normalizeOptional(logRequest.meetLink()));
 			}
 			if (logRequest.transcribeRequested() != null) {
 				meeting.setTranscribeRequested(Boolean.TRUE.equals(logRequest.transcribeRequested()));
@@ -490,7 +574,7 @@ public class MeetingService {
 			meeting.setStatus(request.status());
 		}
 		if (request.meetLink() != null) {
-			meeting.setMeetLink(TextUtils.normalizeOptional(request.meetLink()));
+			changeLink(meeting, actorId, request.meetLink());
 			copyBotDispatchIfSameLink(meeting);
 		}
 		if (request.transcribeRequested() != null) {
@@ -510,8 +594,8 @@ public class MeetingService {
 				if (mate.getBotDispatchedAt() == null) {
 					mate.setBotDispatchedAt(dispatched);
 				}
-				if (request.status() != null) {
-					mate.setStatus(request.status());
+				if (request.status() == MeetingStatus.COMPLETED) {
+					mate.setStatus(MeetingStatus.COMPLETED);
 				}
 			}
 			meetingRepository.saveAll(room);
@@ -745,6 +829,44 @@ public class MeetingService {
 	}
 
 	/**
+	 * A session has one link, so a new one goes to all its copies, and only its creator or an admin may choose it: a
+	 * mentor with a copy would otherwise send their team to another room.
+	 */
+	private void changeLink(Meeting meeting, UUID actorId, String requestedLink) {
+		String link = TextUtils.normalizeOptional(requestedLink);
+		if (Objects.equals(link, meeting.getMeetLink())) {
+			return;
+		}
+		boolean shared = sessionOf(meeting).stream().anyMatch(mate -> !mate.getId().equals(meeting.getId()));
+		if (shared && !isCreator(meeting, actorId)
+				&& !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingLinkCreatorOnly"));
+		}
+		meeting.setMeetLink(link);
+		shareLink(meeting);
+	}
+
+	private void shareLink(Meeting meeting) {
+		List<Meeting> changed = sessionOf(meeting).stream()
+				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED)
+				.filter(mate -> !Objects.equals(mate.getMeetLink(), meeting.getMeetLink()))
+				.toList();
+		for (Meeting mate : changed) {
+			mate.setMeetLink(meeting.getMeetLink());
+			copyBotDispatchIfSameLink(mate);
+		}
+		meetingRepository.saveAll(changed);
+	}
+
+	/** The copies of the session its creator planned; empty for a meeting without one. */
+	private List<Meeting> sessionOf(Meeting meeting) {
+		return meeting.getCreatedBy() == null || meeting.getScheduledAt() == null
+				? List.of()
+				: meetingRepository.findByCreatedByIdAndScheduledAt(
+						meeting.getCreatedBy().getId(), meeting.getScheduledAt());
+	}
+
+	/**
 	 * Only another copy of the same session shares its bot: a mentor's personal room holds next week's meeting too,
 	 * and taking last week's dispatch would keep the dispatcher from ever sending that meeting a bot.
 	 */
@@ -789,6 +911,10 @@ public class MeetingService {
 
 	private static boolean isMeetingMentor(Meeting meeting, UUID userId) {
 		return meeting.getMentor() != null && meeting.getMentor().getId().equals(userId);
+	}
+
+	private static boolean isCreator(Meeting meeting, UUID userId) {
+		return meeting.getCreatedBy() != null && meeting.getCreatedBy().getId().equals(userId);
 	}
 
 	private static boolean isTeamMember(Meeting meeting, AppUser user) {

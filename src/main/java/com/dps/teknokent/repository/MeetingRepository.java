@@ -63,6 +63,15 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	boolean existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(UUID organizationId, Instant scheduledAt);
 
+	/** Every copy of the session a mentor planned for that start, on all the mentors' calendars. */
+	List<Meeting> findByCreatedByIdAndScheduledAt(UUID createdById, Instant scheduledAt);
+
+	/** The session of one host: what they planned, or were booked for, at that start. */
+	@Query("""
+			select m from Meeting m left join m.mentor mentor left join m.createdBy creator
+			where m.scheduledAt = :startsAt and coalesce(creator.id, mentor.id) = :hostId""")
+	List<Meeting> findSession(@Param("hostId") UUID hostId, @Param("startsAt") Instant startsAt);
+
 	List<Meeting> findByMeetLinkContainingIgnoreCase(String meetLinkFragment);
 
 	List<Meeting> findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus status, String meetLinkFragment);
@@ -79,15 +88,16 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	interface MissingLink {
 		UUID getId();
 
-		UUID getMentorId();
+		/** Whose session it is: the mentor who planned it, or the one it is booked with. */
+		UUID getHostId();
 
 		Instant getScheduledAt();
 	}
 
 	/** Planned meetings with a mentor, not asked for in person, made before {@code madeBefore}; soonest first. */
 	@Query("""
-			select m.id as id, mentor.id as mentorId, m.scheduledAt as scheduledAt
-			from Meeting m join m.mentor mentor left join m.mentorshipRequest r
+			select m.id as id, coalesce(creator.id, mentor.id) as hostId, m.scheduledAt as scheduledAt
+			from Meeting m join m.mentor mentor left join m.createdBy creator left join m.mentorshipRequest r
 			where m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED
 			and m.scheduledAt > :now and m.createdAt <= :madeBefore
 			and (m.meetLink is null or m.meetLink = '')

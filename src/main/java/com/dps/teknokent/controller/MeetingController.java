@@ -25,6 +25,7 @@ import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
 import com.dps.teknokent.dto.responses.MeetingPreviewResponse;
+import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MeetingPreviewService;
@@ -154,6 +155,12 @@ public class MeetingController {
 			@RequestParam(required = false) UUID actorId,
 			@RequestBody InviteMeetingGuestRequest request) {
 		return meetingService.inviteGuest(id, CurrentActor.resolve(actorId), request);
+	}
+
+	/** How many calendar entries deleting this meeting would remove for the caller; it changes nothing. */
+	@GetMapping("/{id}/removal")
+	public MeetingRemovalResponse removal(@PathVariable UUID id) {
+		return meetingService.removal(id, CurrentActor.resolve(null));
 	}
 
 	@DeleteMapping("/{id}")

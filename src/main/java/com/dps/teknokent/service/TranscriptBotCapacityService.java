@@ -168,7 +168,13 @@ public class TranscriptBotCapacityService {
 
 	private static String room(Meeting meeting) {
 		String link = meeting.getMeetLink() == null ? "" : meeting.getMeetLink().trim();
-		return link.isEmpty() ? "meeting:" + meeting.getId() : link;
+		if (!link.isEmpty()) {
+			return link;
+		}
+		// A session's copies get one shared link later, so they ask for one bot together, not one each.
+		return meeting.getCreatedBy() == null
+				? "meeting:" + meeting.getId()
+				: "session:" + meeting.getCreatedBy().getId() + "@" + meeting.getScheduledAt();
 	}
 
 	private static Instant later(Instant first, Instant second) {

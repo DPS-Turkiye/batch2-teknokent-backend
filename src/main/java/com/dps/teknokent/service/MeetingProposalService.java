@@ -309,6 +309,7 @@ public class MeetingProposalService {
 			meetingService.requireTranscriptBotSlot(replaced, proposal.getScheduledAt(), proposal.getDurationMinutes());
 			// ponytail: moves only this meeting, not guest copies in a shared room; add roommates if group reschedules
 			// matter.
+			replaced.leaveSessionIfMoved(proposal.getScheduledAt());
 			replaced.setScheduledAt(proposal.getScheduledAt());
 			replaced.setDurationMinutes(proposal.getDurationMinutes());
 			replaced.setReminderSentAt(null);

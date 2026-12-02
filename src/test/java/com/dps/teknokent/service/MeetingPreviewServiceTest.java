@@ -88,8 +88,8 @@ class MeetingPreviewServiceTest {
 	}
 
 	@Test
-	void theCallersOwnMeetingAtThatStartIsThisSessionButAnotherMentorsIsAClash() {
-		booked(meeting(caller, START, 60, null), meeting(ayse, START, 60, null));
+	void theSessionTheCallerPlannedAtThatStartIsNoClashButAnotherMentorsMeetingIs() {
+		booked(meeting(caller, START, 60, caller), meeting(kemal, START, 60, caller), meeting(ayse, START, 60, null));
 
 		MeetingPreviewResponse preview = preview(recipient(team));
 
@@ -127,9 +127,10 @@ class MeetingPreviewServiceTest {
 		return user;
 	}
 
-	private static Meeting meeting(AppUser mentor, Instant at, int minutes, @Nullable AppUser unused) {
+	private static Meeting meeting(AppUser mentor, Instant at, int minutes, @Nullable AppUser createdBy) {
 		Meeting meeting = new Meeting();
 		meeting.setMentor(mentor);
+		meeting.setCreatedBy(createdBy);
 		meeting.setScheduledAt(at);
 		meeting.setDurationMinutes(minutes);
 		return meeting;

@@ -123,6 +123,54 @@ class MeetLinkServiceTest {
 	}
 
 	@Test
+	void theCopiesOnOtherMentorsCalendarsShareTheSessionsOneLink() {
+		Meeting own = meeting(team, TOMORROW, MeetingStatus.SCHEDULED, null, null);
+		Meeting copy = copyOnAnotherCalendar(own);
+
+		service(NOW).createMissingLinks();
+
+		assertThat(linkOf(own)).isEqualTo(LINK);
+		assertThat(linkOf(copy)).isEqualTo(LINK);
+		verify(google, times(1)).createMeeting();
+	}
+
+	@Test
+	void aCopyGetsTheLinkItsCreatorAlreadyHas() {
+		Meeting own = meeting(team, TOMORROW, MeetingStatus.SCHEDULED, "https://meet.google.com/own-link-abc", null);
+		Meeting copy = copyOnAnotherCalendar(own);
+		copy.setMeetLink(null);
+		meetingRepository.saveAndFlush(copy);
+
+		service(NOW).createMissingLinks();
+
+		assertThat(linkOf(copy)).isEqualTo("https://meet.google.com/own-link-abc");
+		verify(google, never()).createMeeting();
+	}
+
+	@Test
+	void aMentorsOwnMeetingAtThatTimeKeepsARoomOfItsOwn() {
+		Meeting own = meeting(team, TOMORROW, MeetingStatus.SCHEDULED, null, null);
+		Meeting copy = copyOnAnotherCalendar(own);
+		Meeting theirs = meeting(otherTeam, TOMORROW, MeetingStatus.SCHEDULED, null, null);
+		theirs.setMentor(copy.getMentor());
+		meetingRepository.saveAndFlush(theirs);
+		when(google.createMeeting()).thenReturn(LINK, "https://meet.google.com/second-room");
+
+		service(NOW).createMissingLinks();
+
+		assertThat(linkOf(copy)).isEqualTo(linkOf(own)).isNotEqualTo(linkOf(theirs));
+		verify(google, times(2)).createMeeting();
+	}
+
+	private Meeting copyOnAnotherCalendar(Meeting own) {
+		own.setCreatedBy(mentor);
+		meetingRepository.saveAndFlush(own);
+		Meeting copy = meetingRepository.saveAndFlush(own.copyFor(team, user("Kemal Arslan", UserRole.MENTOR)));
+		made(copy, NOW.minus(Duration.ofHours(1)));
+		return copy;
+	}
+
+	@Test
 	void aSeatAddedToASessionThatHasALinkGetsThatLink() {
 		meeting(team, TOMORROW, MeetingStatus.SCHEDULED, "https://meet.google.com/own-link-abc", null);
 		Meeting added = meeting(otherTeam, TOMORROW, MeetingStatus.SCHEDULED, null, null);
