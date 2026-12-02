@@ -641,12 +641,17 @@ class StartupDocumentServiceTest {
 	}
 
 	@Test
-	void downloadUrl_readsAnUnknownDocumentAndPeerMentorEvidenceAsMissing() {
+	void downloadUrl_readsAnUnknownDocumentPeerMentorEvidenceAndWeekMaterialsAsMissing() {
 		UUID unknownId = UUID.randomUUID();
 		StoredDocument evidence = document(FOUNDER_ID);
 		evidence.setKind(DocumentKind.PEER_EVIDENCE);
+		StoredDocument material = document(FOUNDER_ID);
+		material.setKind(DocumentKind.WEEK_MATERIAL);
 		when(storedDocumentRepository.findById(unknownId)).thenReturn(Optional.empty());
 		when(storedDocumentRepository.findById(evidence.getId())).thenReturn(Optional.of(evidence));
+		when(storedDocumentRepository.findById(material.getId())).thenReturn(Optional.of(material));
+		assertThatThrownBy(() -> startupDocumentService.downloadUrl(material.getId(), FOUNDER_ID))
+				.isInstanceOf(ResourceNotFoundException.class);
 
 		assertThatThrownBy(() -> startupDocumentService.downloadUrl(unknownId, FOUNDER_ID))
 				.isInstanceOf(ResourceNotFoundException.class);

@@ -18,7 +18,7 @@ final class StoredDocumentRows {
 			DocumentKind.CV, DocumentKind.AVATAR, DocumentKind.PROFILE_PDF, DocumentKind.PEER_EVIDENCE);
 	/** Files that belong to a program, whoever uploaded them. */
 	static final Set<DocumentKind> PROGRAM_KINDS = EnumSet.of(
-			DocumentKind.SYLLABUS, DocumentKind.WEEKLY_PROGRAM);
+			DocumentKind.SYLLABUS, DocumentKind.WEEKLY_PROGRAM, DocumentKind.WEEK_MATERIAL);
 
 	private StoredDocumentRows() {
 	}

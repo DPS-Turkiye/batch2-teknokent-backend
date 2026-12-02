@@ -29,9 +29,11 @@ import com.dps.teknokent.dto.responses.ProgramWeekPlanResponse;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramSpecialDay;
 import com.dps.teknokent.entity.ProgramWeek;
+import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.ProgramSpecialDayRepository;
+import com.dps.teknokent.repository.ProgramWeekMaterialRepository;
 import com.dps.teknokent.repository.ProgramWeekRepository;
 import com.dps.teknokent.util.ProgramSchedule;
 
@@ -44,12 +46,13 @@ class ProgramWeekPlanServiceTest {
 	private final CoordinatorProgramService coordinatorPrograms = mock(CoordinatorProgramService.class);
 	private final ProgramWeekRepository weeks = mock(ProgramWeekRepository.class);
 	private final ProgramSpecialDayRepository events = mock(ProgramSpecialDayRepository.class);
+	private final ProgramWeekMaterialRepository materials = mock(ProgramWeekMaterialRepository.class);
 	private ProgramWeekPlanService service;
 	private Program program;
 
 	@BeforeEach
 	void setUp() {
-		service = new ProgramWeekPlanService(coordinatorPrograms, weeks, events);
+		service = new ProgramWeekPlanService(coordinatorPrograms, weeks, events, materials);
 		program = new Program();
 		program.setId(PROGRAM_ID);
 		// Four weeks: 5–11, 12–18, 19–25 and 26–28 October.
@@ -336,6 +339,21 @@ class ProgramWeekPlanServiceTest {
 		verify(weeks, times(2)).saveAll(rows.capture());
 		assertThat(rows.getValue()).extracting(ProgramWeek::getMenteeVisibility)
 				.containsExactly(WeekVisibility.AUTO, WeekVisibility.AUTO);
+	}
+
+	@Test
+	void aWeekThatStillHoldsMaterialsCannotBeDroppedFromThePlanButMayBeEdited() {
+		when(materials.findWeekNumbersByProgramId(PROGRAM_ID)).thenReturn(List.of(3, 2));
+
+		assertThatThrownBy(() -> service.replace(COORDINATOR, PROGRAM_ID,
+				new ReplaceProgramWeeksRequest(null, List.of(input(1, "Tanışma"), input(3, "Prototip")))))
+				.isInstanceOf(ConflictException.class)
+				.hasMessageContaining("2");
+		verify(weeks, never()).deleteByProgramId(any());
+
+		service.replace(COORDINATOR, PROGRAM_ID,
+				new ReplaceProgramWeeksRequest(null, List.of(input(2, "Yeni başlık"), input(3, "Prototip"))));
+		verify(weeks).deleteByProgramId(PROGRAM_ID);
 	}
 
 	@Test
