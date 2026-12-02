@@ -2,6 +2,7 @@ package com.dps.teknokent.controller;
 
 import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,8 +38,10 @@ import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
+import com.dps.teknokent.dto.responses.MeetingPreviewResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
+import com.dps.teknokent.service.MeetingPreviewService;
 import com.dps.teknokent.service.MeetingService;
 
 @WebMvcTest(MeetingController.class)
@@ -52,11 +55,53 @@ class MeetingControllerTest {
 
 	@MockitoBean
 	private MeetingService meetingService;
+	@MockitoBean
+	private MeetingPreviewService meetingPreviewService;
 
 	@Test
 	void requiresAuthenticationForMeetings() throws Exception {
 		mockMvc.perform(get("/api/meetings"))
 				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void previewsTheSignedInCallersSessionAndNeedsARecipient() throws Exception {
+		UUID mentorId = UUID.randomUUID();
+		when(meetingPreviewService.preview(eq(CALLER), any())).thenReturn(new MeetingPreviewResponse(2, false,
+				List.of(new MeetingPreviewResponse.Mentor(mentorId, "Kemal Arslan", true))));
+
+		mockMvc.perform(post("/api/meetings/preview").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"scheduledAt":"2026-12-01T17:00:00Z","durationMinutes":60,
+						"recipients":[{"organizationId":"00000000-0000-0000-0000-000000000001"}]}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teamCount").value(2))
+				.andExpect(jsonPath("$.otherMentors[0].busy").value(true));
+		mockMvc.perform(post("/api/meetings/preview").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"scheduledAt":"2026-12-01T17:00:00Z","durationMinutes":60,"recipients":[]}"""))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void sendsABatchAsTheSignedInMentorAndRefusesAnEndlessMeeting() throws Exception {
+		when(meetingService.createBatch(eq(CALLER), any())).thenReturn(List.of());
+		String body = """
+				{"scheduledAt":"2026-12-01T17:00:00Z","durationMinutes":%d,"agenda":"Gündem",
+				"recipients":[{"programId":"00000000-0000-0000-0000-000000000003",
+				"organizationId":"00000000-0000-0000-0000-000000000001"}],
+				"copyToMentorIds":["00000000-0000-0000-0000-000000000002"]}""";
+
+		mockMvc.perform(post("/api/meetings/batch").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON).content(body.formatted(45)))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/meetings/batch").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON).content(body.formatted(100000)))
+				.andExpect(status().isBadRequest());
+		verify(meetingService).createBatch(eq(CALLER), argThat(request -> request.copyToMentorIds()
+				.equals(java.util.Set.of(UUID.fromString("00000000-0000-0000-0000-000000000002")))));
 	}
 
 	@Test
