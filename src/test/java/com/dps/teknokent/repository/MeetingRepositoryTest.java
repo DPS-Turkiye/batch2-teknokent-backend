@@ -1,0 +1,68 @@
+package com.dps.teknokent.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+
+import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.Meeting;
+import com.dps.teknokent.entity.Organization;
+
+import jakarta.persistence.EntityManager;
+
+@DataJpaTest
+class MeetingRepositoryTest {
+
+	@Autowired
+	private MeetingRepository meetingRepository;
+	@Autowired
+	private EntityManager entityManager;
+
+	@Test
+	void markEndedAtProviderClosesOnlyMeetingsThatHaveStarted() {
+		Instant now = Instant.parse("2026-12-03T11:00:00Z");
+		Meeting started = meeting(now.minus(1, ChronoUnit.MINUTES));
+		Meeting startsSoon = meeting(now.plus(2, ChronoUnit.MINUTES));
+		entityManager.flush();
+
+		int closed = meetingRepository.markEndedAtProvider(List.of(started.getId(), startsSoon.getId()), now);
+		entityManager.clear();
+
+		assertThat(closed).isEqualTo(1);
+		assertThat(meetingRepository.findById(started.getId())).get()
+				.extracting(Meeting::getStatus).isEqualTo(MeetingStatus.COMPLETED);
+		assertThat(meetingRepository.findById(startsSoon.getId())).get().satisfies(meeting -> {
+			assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+			assertThat(meeting.getBotDispatchedAt()).isNull();
+		});
+	}
+
+	private Meeting meeting(Instant scheduledAt) {
+		Organization organization = new Organization();
+		organization.setName("Kubit");
+		entityManager.persist(organization);
+		AppUser mentor = new AppUser();
+		mentor.setEmail("mentor-" + scheduledAt.toEpochMilli() + "@tekno.com");
+		mentor.setFullName("Mentor");
+		mentor.setRole(UserRole.MENTOR);
+		entityManager.persist(mentor);
+		Meeting meeting = new Meeting();
+		meeting.setOrganization(organization);
+		meeting.setMentor(mentor);
+		meeting.setScheduledAt(scheduledAt);
+		meeting.setDurationMinutes(45);
+		meeting.setStatus(MeetingStatus.SCHEDULED);
+		meeting.setTranscribeRequested(true);
+		meeting.setMeetLink("https://meet.google.com/abc-defg-hij");
+		entityManager.persist(meeting);
+		return meeting;
+	}
+}

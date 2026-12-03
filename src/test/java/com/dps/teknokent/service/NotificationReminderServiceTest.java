@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -89,6 +90,31 @@ class NotificationReminderServiceTest {
 		verify(notificationService, never()).createAndMail(eq(coordinator), any(), any(), any(), any());
 		verify(notificationService, never()).create(eq(coordinator), any(), any(), any(), any());
 		assertThat(meeting.getReminderSentAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void aTeamAndAMentorHearAboutASessionWithSeveralRowsOnce() {
+		Organization organization = organization();
+		AppUser mentor = user("Selin Aydın", UserRole.MENTOR);
+		AppUser copied = user("Kemal Arslan", UserRole.MENTOR);
+		AppUser founder = member("Gamze Kozak", UserRole.MENTEE, organization);
+		Instant at = Instant.parse("2026-09-24T09:25:00Z");
+		Meeting own = meeting(organization, mentor, at);
+		Meeting copy = meeting(organization, copied, at);
+		Meeting secondTeam = meeting(organization(), mentor, at);
+		dueMeetings(own, copy, secondTeam);
+		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(any())).thenReturn(List.of(founder));
+		when(meetingRepository.existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(organization.getId(),
+				at)).thenReturn(false, true);
+		when(meetingRepository.existsByMentorIdAndScheduledAtAndReminderSentAtIsNotNull(mentor.getId(), at))
+				.thenReturn(false, true);
+
+		reminderService.sendDueReminders();
+
+		verify(notificationService, times(1)).createAndMail(eq(founder), any(), any(), any(), any());
+		verify(notificationService, times(1)).createAndMail(eq(mentor), any(), any(), any(), any());
+		verify(notificationService, times(1)).createAndMail(eq(copied), any(), any(), any(), any());
+		assertThat(List.of(own, copy, secondTeam)).extracting(Meeting::getReminderSentAt).containsOnly(NOW);
 	}
 
 	@Test
