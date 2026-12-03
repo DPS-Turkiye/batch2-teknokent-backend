@@ -3,6 +3,7 @@ package com.dps.teknokent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -33,9 +34,11 @@ import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
 import com.dps.teknokent.dto.requests.LogMeetingRequest;
+import com.dps.teknokent.dto.requests.MeetingRecipient;
 import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingResponse;
@@ -352,6 +355,18 @@ class MeetingServiceTest {
 		return new LogMeetingRequest(
 				mentorId, at, 45, null, notes, null, MeetingStatus.SCHEDULED, "https://meet.google.com/abc-defg-hij",
 				true);
+	}
+
+	@Test
+	void logMeetingRefusesToRecordAMeetingAsCompletedBeforeItStarts() {
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
+		LogMeetingRequest early = new LogMeetingRequest(mentorId, Instant.now().plus(1, ChronoUnit.DAYS), 45, null,
+				null, null, MeetingStatus.COMPLETED, null, false);
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, early))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessage("Görüşme ancak başlama saatinden sonra tamamlandı olarak işaretlenebilir.");
+		verify(meetingRepository, never()).saveAndFlush(any());
 	}
 
 	@Test
@@ -975,6 +990,48 @@ class MeetingServiceTest {
 		assertThat(nextWeek.getBotDispatchedAt()).isNull();
 	}
 
+	@Test
+	void updateRefusesToCompleteAMeetingThatHasNotStartedForTheMentorAndTheTeam() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().plus(2, ChronoUnit.DAYS));
+		meeting.setMeetLink("https://meet.google.com/abc-defg-hij");
+		UUID menteeId = UUID.randomUUID();
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(domainLookupService.requireUser(menteeId)).thenReturn(teamMember(menteeId));
+
+		for (UUID actorId : List.of(mentorId, menteeId)) {
+			assertThatThrownBy(() -> meetingService.update(meeting.getId(), actorId,
+					new UpdateMeetingRequest("Notlar", null, MeetingStatus.COMPLETED, true, null, null)))
+					.isInstanceOf(InvalidRequestException.class)
+					.hasMessage("Görüşme ancak başlama saatinden sonra tamamlandı olarak işaretlenebilir.");
+		}
+
+		assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+		assertThat(meeting.getBotDispatchedAt()).isNull();
+		assertThat(meeting.getNotes()).isNull();
+		verify(meetingRepository, never()).findByMeetLinkAndScheduledAt(any(), any());
+		verify(meetingRepository, never()).saveAll(any());
+		verify(meetingRepository, never()).saveAndFlush(any(Meeting.class));
+	}
+
+	@Test
+	void updateStillLetsTheMentorCancelOrWriteNotesForAMeetingThatHasNotStarted() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().plus(2, ChronoUnit.DAYS));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
+
+		MeetingResponse response = meetingService.update(meeting.getId(), mentorId,
+				new UpdateMeetingRequest("Hazırlık", null, MeetingStatus.CANCELLED, null, null, null));
+
+		assertThat(response.status()).isEqualTo(MeetingStatus.CANCELLED);
+		assertThat(response.notes()).isEqualTo("Hazırlık");
+	}
+
 	private AppUser teamMember(UUID id) {
 		AppUser member = namedUser(id, "Ece Öğrenci", UserRole.MENTEE);
 		member.setOrganization(namedOrganization(organizationId, "Teknokent"));
@@ -1047,6 +1104,18 @@ class MeetingServiceTest {
 		assertThat(meetingService.markBotStopped("abc-defg-hij")).containsExactly(recorded.getId());
 		assertThat(recorded.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
 		assertThat(nextWeek.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+	}
+
+	// The bot joins up to five minutes early; leaving then is not the meeting ending.
+	@Test
+	void markBotStoppedLeavesAMeetingWhoseBotLeftBeforeTheStart() {
+		Meeting startsSoon = linkedMeeting(Instant.now().plus(3, ChronoUnit.MINUTES), 45);
+		startsSoon.setBotDispatchedAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(
+				MeetingStatus.SCHEDULED, "abc-defg-hij")).thenReturn(List.of(startsSoon));
+
+		assertThat(meetingService.markBotStopped("abc-defg-hij")).isEmpty();
+		assertThat(startsSoon.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
 	}
 
 	@Test
@@ -1745,36 +1814,131 @@ class MeetingServiceTest {
 	}
 
 	// The proxy used to post a program meeting once for each of the program's mentors; that is now done here.
-	@Test
-	void createPutsAProgramMeetingOnEveryOtherMentorsCalendarAndTellsTheTeamOnce() {
-		UUID program = UUID.randomUUID();
+	private Organization programSession(UUID program, AppUser mentee) {
 		Organization organization = namedOrganization(organizationId, "Teknokent");
-		AppUser mentee = namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE);
-		when(mentorMeetingTargets.resolve(mentorId, null, program, organizationId))
+		lenient().when(mentorMeetingTargets.resolve(mentorId, null, program, organizationId))
 				.thenReturn(new MentorMeetingTargets.Target(organizationId, Set.of(otherMentorId)));
-		when(domainLookupService.requireUser(mentorId)).thenReturn(namedUser(mentorId, "Leyla", UserRole.MENTOR));
-		when(domainLookupService.requireUser(otherMentorId))
+		lenient().when(domainLookupService.requireUser(mentorId))
+				.thenReturn(namedUser(mentorId, "Leyla", UserRole.MENTOR));
+		lenient().when(domainLookupService.requireUser(otherMentorId))
 				.thenReturn(namedUser(otherMentorId, "Kemal", UserRole.MENTOR));
-		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
-		when(domainLookupService.requireOrganizationMentee(organizationId)).thenReturn(mentee);
-		when(mentorshipRequestRepository.saveAndFlush(any(MentorshipRequest.class)))
+		lenient().when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		lenient().when(domainLookupService.requireOrganizationMentee(organizationId)).thenReturn(mentee);
+		lenient().when(mentorshipRequestRepository.saveAndFlush(any(MentorshipRequest.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
-		when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> {
+		lenient().when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> {
 			Meeting saved = invocation.getArgument(0);
 			saved.setId(UUID.randomUUID());
 			return saved;
 		});
-		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(mentee));
+		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId))
+				.thenReturn(List.of(mentee));
+		return organization;
+	}
 
-		MeetingResponse created = meetingService.create(mentorId, plannedBy(mentorId, organizationId, program));
+	private CreateMeetingBatchRequest batch(UUID program, Set<UUID> copyTo, UUID... organizations) {
+		return new CreateMeetingBatchRequest(Instant.parse("2026-12-01T17:00:00Z"), 60, "Gündem", null, false,
+				List.of("Sunum"), java.util.Arrays.stream(organizations)
+						.map(organization -> new MeetingRecipient(null, program, organization))
+						.toList(),
+				copyTo);
+	}
 
-		assertThat(created.mentorId()).isEqualTo(mentorId);
+	private List<Meeting> savedMeetings(int count) {
 		ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
-		verify(meetingRepository, times(2)).save(saved.capture());
-		assertThat(saved.getAllValues()).extracting(meeting -> meeting.getMentor().getId())
-				.containsExactly(mentorId, otherMentorId);
+		verify(meetingRepository, times(count)).save(saved.capture());
+		return saved.getAllValues();
+	}
+
+	@Test
+	void aProgramMeetingGoesOnNoOtherMentorsCalendarUnlessTheyAreChosen() {
+		UUID program = UUID.randomUUID();
+		programSession(program, namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE));
+
+		meetingService.create(mentorId, plannedBy(mentorId, organizationId, program));
+		meetingService.createBatch(mentorId, batch(program, null, organizationId));
+
+		assertThat(savedMeetings(2)).extracting(meeting -> meeting.getMentor().getId()).containsOnly(mentorId);
+	}
+
+	@Test
+	void aChosenMentorGetsACopyThatOpensNoMentorshipAndHearsAboutItOnce() {
+		UUID program = UUID.randomUUID();
+		UUID secondTeam = UUID.randomUUID();
+		AppUser mentee = namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE);
+		programSession(program, mentee);
+		when(mentorMeetingTargets.resolve(mentorId, null, program, secondTeam))
+				.thenReturn(new MentorMeetingTargets.Target(secondTeam, Set.of(otherMentorId)));
+		when(domainLookupService.requireOrganization(secondTeam)).thenReturn(namedOrganization(secondTeam, "Vega"));
+		when(domainLookupService.requireOrganizationMentee(secondTeam)).thenReturn(mentee);
+		MentorshipRequest waiting = requestInStatus(MentorshipRequestStatus.PENDING);
+		lenient().when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
+				eq(otherMentorId), any(), eq(MentorshipRequestStatus.PENDING))).thenReturn(Optional.of(waiting));
+
+		List<MeetingResponse> created = meetingService.createBatch(mentorId,
+				batch(program, Set.of(otherMentorId), organizationId, secondTeam));
+
+		assertThat(created).extracting(MeetingResponse::mentorId).containsOnly(mentorId);
+		List<Meeting> copies = savedMeetings(4).stream()
+				.filter(meeting -> meeting.getMentor().getId().equals(otherMentorId))
+				.toList();
+		assertThat(copies).hasSize(2).allSatisfy(copy -> assertThat(copy.getMentorshipRequest()).isNull());
+		assertThat(waiting.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
+		verify(notificationService, times(1)).createAndMail(argThat((AppUser user) -> user != null
+				&& otherMentorId.equals(user.getId())), eq(NotificationCategory.MEETING_CHANGE),
+				eq("Takvimine bir görüşme eklendi"), argThat((String body) -> body.startsWith(
+						"Leyla, takvimine 2 takımla bir görüşme ekledi")),
+				eq("/mentor-dashboard/calendar"));
+		verify(documentRequestService, times(2)).saveTitlesOnMeeting(any(Meeting.class), any(), any());
 		verify(notificationService, times(1)).createAndMail(eq(mentee), any(NotificationCategory.class), any(),
 				any(), any());
+	}
+
+	@Test
+	void aCopyTakesAnAcceptedRequestOfThatMentorThatHasNoMeetingYet() {
+		UUID program = UUID.randomUUID();
+		programSession(program, namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE));
+		MentorshipRequest accepted = requestInStatus(MentorshipRequestStatus.ACCEPTED);
+		lenient().when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
+				otherMentorId, organizationId, MentorshipRequestStatus.ACCEPTED)).thenReturn(Optional.of(accepted));
+
+		meetingService.createBatch(mentorId, batch(program, Set.of(otherMentorId), organizationId));
+
+		assertThat(savedMeetings(2)).filteredOn(meeting -> meeting.getMentor().getId().equals(otherMentorId))
+				.extracting(Meeting::getMentorshipRequest).containsExactly(accepted);
+	}
+
+	@Test
+	void aTeamTheMentorAlreadyMeetsAtThatStartIsNotPlannedTwice() {
+		UUID program = UUID.randomUUID();
+		programSession(program, namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE));
+		Meeting existing = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 60);
+		Instant at = Instant.parse("2026-12-01T17:00:00Z");
+		when(meetingRepository.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(mentorId,
+				organizationId, at, MeetingStatus.CANCELLED)).thenReturn(Optional.of(existing));
+
+		List<MeetingResponse> created = meetingService.createBatch(mentorId,
+				batch(program, Set.of(otherMentorId), organizationId, organizationId));
+
+		assertThat(created).extracting(MeetingResponse::id).containsExactly(existing.getId());
+		verify(meetingRepository, never()).save(any(Meeting.class));
+		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void aChosenMentorWhoAlreadyMeetsTheTeamThenGetsNoSecondCopy() {
+		UUID program = UUID.randomUUID();
+		programSession(program, namedUser(UUID.randomUUID(), "Ayşe", UserRole.MENTEE));
+		Instant at = Instant.parse("2026-12-01T17:00:00Z");
+		lenient().when(meetingRepository.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(otherMentorId,
+				organizationId, at, MeetingStatus.CANCELLED)).thenReturn(Optional.of(new Meeting()));
+
+		meetingService.createBatch(mentorId, batch(program, Set.of(otherMentorId), organizationId));
+
+		assertThat(savedMeetings(1)).extracting(meeting -> meeting.getMentor().getId()).containsExactly(mentorId);
+		verify(notificationService, never()).createAndMail(argThat((AppUser user) -> user != null
+				&& otherMentorId.equals(user.getId())), any(), any(), any(), any());
 	}
 
 	@Test

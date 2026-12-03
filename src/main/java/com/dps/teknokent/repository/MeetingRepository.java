@@ -52,6 +52,17 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	List<Meeting> findByMentorIdAndScheduledAt(UUID mentorId, Instant scheduledAt);
 
+	List<Meeting> findByMentorIdInAndStatusAndScheduledAtBetween(
+			Collection<UUID> mentorIds, MeetingStatus status, Instant from, Instant to);
+
+	/** The mentor's meeting with the team at that start, unless it was cancelled. */
+	Optional<Meeting> findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(
+			UUID mentorId, UUID organizationId, Instant scheduledAt, MeetingStatus status);
+
+	boolean existsByMentorIdAndScheduledAtAndReminderSentAtIsNotNull(UUID mentorId, Instant scheduledAt);
+
+	boolean existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(UUID organizationId, Instant scheduledAt);
+
 	List<Meeting> findByMeetLinkContainingIgnoreCase(String meetLinkFragment);
 
 	List<Meeting> findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus status, String meetLinkFragment);
@@ -103,12 +114,14 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			where m.id in :ids and m.botDispatchedAt is null""")
 	int markBotDispatched(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
+	// The dispatcher sends bots a few minutes early; a link that is already over then says nothing about this meeting.
 	@Transactional
 	@Modifying
 	@Query("""
 			update Meeting m set m.botDispatchedAt = :at, m.updatedAt = :at,
 			m.status = com.dps.teknokent.domain.MeetingStatus.COMPLETED
-			where m.id in :ids and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+			where m.id in :ids and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED
+			and m.scheduledAt <= :at""")
 	int markEndedAtProvider(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
 	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(

@@ -3,7 +3,10 @@ package com.dps.teknokent.service;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -21,9 +24,11 @@ import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
 import com.dps.teknokent.dto.requests.LogMeetingRequest;
+import com.dps.teknokent.dto.requests.MeetingRecipient;
 import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
@@ -51,6 +56,7 @@ import lombok.extern.slf4j.Slf4j;
 public class MeetingService {
 
 	private static final int MAX_RATED_LOOKUP = 50;
+	private static final String MENTOR_CALENDAR_HREF = "/mentor-dashboard/calendar";
 
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
@@ -129,8 +135,8 @@ public class MeetingService {
 
 	/**
 	 * A mentor's meeting with a startup they may plan one with (see {@link MentorMeetingTargets}), or a meeting of
-	 * the caller's own team without a mentor. A program meeting is copied onto the calendar of each other mentor of
-	 * the program; a copy that finds no free recording bot is left out rather than failing the meeting.
+	 * the caller's own team without a mentor. A mentor who already has a meeting with that team at that start gets that
+	 * one back instead of a second; no other mentor gets a copy (see {@link #createBatch}).
 	 */
 	@Transactional
 	public MeetingResponse create(UUID actorId, CreateMeetingRequest request) {
@@ -145,18 +151,70 @@ public class MeetingService {
 		if (!request.mentorId().equals(actorId)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
 		}
-		MentorMeetingTargets.Target target = mentorMeetingTargets.resolve(actorId, request.mentorshipRequestId(),
+		return MeetingResponse.fromEntity(planWithTeam(actorId, request, Set.of(), new HashSet<>()));
+	}
+
+	/**
+	 * A mentor's session with several teams, in one transaction so a failure leaves none of it behind. Each team gets
+	 * one meeting; a team the mentor already meets at that start is left as it is. A program's other mentors get a copy
+	 * only when named in {@code copyToMentorIds}, and each of them hears about it once.
+	 */
+	@Transactional
+	public List<MeetingResponse> createBatch(UUID actorId, CreateMeetingBatchRequest batch) {
+		Set<UUID> copyTo = batch.copyToMentorIds() == null ? Set.of() : batch.copyToMentorIds();
+		Set<UUID> copiedTo = new LinkedHashSet<>();
+		Map<UUID, Meeting> byTeam = new LinkedHashMap<>();
+		for (MeetingRecipient recipient : batch.recipients()) {
+			Meeting meeting = planWithTeam(actorId, batch.forRecipient(actorId, recipient), copyTo, copiedTo);
+			byTeam.putIfAbsent(meeting.getOrganization().getId(), meeting);
+		}
+		if (!copiedTo.isEmpty()) {
+			notifyCopiedMentors(domainLookupService.requireUser(actorId), copiedTo, byTeam.size(),
+					batch.scheduledAt());
+		}
+		return byTeam.values().stream().map(MeetingResponse::fromEntity).toList();
+	}
+
+	// A copy that finds no free recording bot is left out rather than failing the session.
+	private Meeting planWithTeam(UUID mentorId, CreateMeetingRequest request, Set<UUID> copyTo, Set<UUID> copiedTo) {
+		MentorMeetingTargets.Target target = mentorMeetingTargets.resolve(mentorId, request.mentorshipRequestId(),
 				request.programId(), request.organizationId());
-		Meeting created = createMeeting(request.withParties(target.organizationId(), actorId), true);
+		UUID organizationId = target.organizationId();
+		Optional<Meeting> planned = plannedAt(mentorId, organizationId, request.scheduledAt());
+		if (planned.isPresent()) {
+			return planned.get();
+		}
+		Meeting created = createMeeting(request.withParties(organizationId, mentorId), true);
 		for (UUID otherMentorId : target.otherMentorIds()) {
+			if (!copyTo.contains(otherMentorId)
+					|| plannedAt(otherMentorId, organizationId, request.scheduledAt()).isPresent()) {
+				continue;
+			}
 			try {
-				createMeeting(request.withParties(target.organizationId(), otherMentorId), false);
+				createMeeting(request.withParties(organizationId, otherMentorId), false);
+				copiedTo.add(otherMentorId);
 			} catch (ConflictException noFreeBot) {
 				log.warn("Program meeting {} not copied to mentor {}: {}", created.getId(), otherMentorId,
 						noFreeBot.getMessage());
 			}
 		}
-		return MeetingResponse.fromEntity(created);
+		return created;
+	}
+
+	private Optional<Meeting> plannedAt(UUID mentorId, UUID organizationId, Instant scheduledAt) {
+		return meetingRepository.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(mentorId,
+				organizationId, scheduledAt, MeetingStatus.CANCELLED);
+	}
+
+	private void notifyCopiedMentors(AppUser creator, Set<UUID> mentorIds, int teamCount, Instant scheduledAt) {
+		for (UUID mentorId : mentorIds) {
+			AppUser mentor = domainLookupService.requireUser(mentorId);
+			notificationService.createAndMail(mentor, NotificationCategory.MEETING_CHANGE,
+					Texts.get(mentor, "notification.meetingCopied.title"),
+					Texts.get(mentor, "notification.meetingCopied.body", creator.getFullName(), teamCount,
+							MeetingSlotTimes.formatForPeople(scheduledAt, mentor.getPreferredLanguage())),
+					MENTOR_CALENDAR_HREF);
+		}
 	}
 
 	/**
@@ -171,8 +229,11 @@ public class MeetingService {
 		return MeetingResponse.fromEntity(createMeeting(request, true));
 	}
 
-	// The team hears about a program meeting once, not once for every mentor's copy.
-	private Meeting createMeeting(CreateMeetingRequest request, boolean notifyTeam) {
+	/**
+	 * The mentor's own meeting is announced to the team and tied to a mentorship request. Another mentor's copy is
+	 * neither: the team already heard, and a copy never opens a mentorship that mentor did not agree to.
+	 */
+	private Meeting createMeeting(CreateMeetingRequest request, boolean ownMeeting) {
 		AppUser mentor = null;
 		if (request.mentorId() != null) {
 			mentor = domainLookupService.requireUser(request.mentorId());
@@ -183,15 +244,17 @@ public class MeetingService {
 		Organization organization = domainLookupService.requireOrganization(request.organizationId());
 		Meeting meeting = Meeting.fromRequest(request, organization, mentor);
 		if (mentor != null) {
-			meeting.setMentorshipRequest(resolveAcceptedMentorship(organization, mentor, request.agenda()));
+			meeting.setMentorshipRequest(ownMeeting
+					? resolveAcceptedMentorship(organization, mentor, request.agenda())
+					: unusedAcceptedRequest(organization, mentor).orElse(null));
 		}
 		copyBotDispatchIfSameLink(meeting);
 		transcriptBotCapacity.requireSlot(meeting);
 		Meeting saved = meetingRepository.save(meeting);
-		if (notifyTeam) {
+		if (ownMeeting) {
 			notifyOrgMentees(saved);
 		}
-		if (mentor != null) {
+		if (mentor != null && ownMeeting) {
 			documentRequestService.saveTitlesOnMeeting(saved, mentor, request.requestedDocuments());
 		}
 		return saved;
@@ -223,11 +286,8 @@ public class MeetingService {
 			Organization organization,
 			AppUser mentor,
 			String agenda) {
-		Optional<MentorshipRequest> accepted = mentorshipRequestRepository
-				.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
-						mentor.getId(), organization.getId(), MentorshipRequestStatus.ACCEPTED);
-		if (accepted.isPresent()
-				&& meetingRepository.findByMentorshipRequestId(accepted.get().getId()).isEmpty()) {
+		Optional<MentorshipRequest> accepted = unusedAcceptedRequest(organization, mentor);
+		if (accepted.isPresent()) {
 			return accepted.get();
 		}
 
@@ -250,6 +310,13 @@ public class MeetingService {
 		MentorshipRequest created = MentorshipRequest.forCalendarMeeting(
 				requester, organization, mentor, agenda);
 		return mentorshipRequestRepository.saveAndFlush(created);
+	}
+
+	private Optional<MentorshipRequest> unusedAcceptedRequest(Organization organization, AppUser mentor) {
+		return mentorshipRequestRepository
+				.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
+						mentor.getId(), organization.getId(), MentorshipRequestStatus.ACCEPTED)
+				.filter(request -> meetingRepository.findByMentorshipRequestId(request.getId()).isEmpty());
 	}
 
 	/**
@@ -340,6 +407,7 @@ public class MeetingService {
 		if (!request.getMentor().getId().equals(logRequest.mentorId())) {
 			throw new InvalidRequestException("Only the assigned mentor can log a meeting for this request");
 		}
+		requireStartedIfCompleted(logRequest.status(), logRequest.scheduledAt());
 		Meeting meeting = meetingRepository.findByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
 		if (meeting == null) {
@@ -413,6 +481,7 @@ public class MeetingService {
 		Meeting meeting = meetingRepository.findById(meetingId)
 				.orElseThrow(() -> new ResourceNotFoundException("Meeting not found: " + meetingId));
 		requireMayUpdate(meeting, actorId, request);
+		requireStartedIfCompleted(request.status(), meeting.getScheduledAt());
 		if (request.notes() != null) {
 			meeting.setNotes(request.notes());
 		}
@@ -466,6 +535,8 @@ public class MeetingService {
 				// An ended slot that had a bot is closed too; left SCHEDULED, the watchdog stopped its bot every 30 s.
 				.filter(meeting -> isRunningSlot(meeting, now)
 						|| (meeting.getBotDispatchedAt() != null && hasEnded(meeting, now)))
+				// A bot that leaves in the minutes before the start does not mean the meeting was held.
+				.filter(meeting -> !meeting.getScheduledAt().isAfter(now))
 				.toList();
 		for (Meeting meeting : stopped) {
 			meeting.setStatus(MeetingStatus.COMPLETED);
@@ -692,6 +763,13 @@ public class MeetingService {
 				.filter(Objects::nonNull)
 				.findFirst()
 				.ifPresent(meeting::setBotDispatchedAt);
+	}
+
+	// A meeting closed before it starts reads as held: it asks for feedback and drops out of the reminders.
+	private static void requireStartedIfCompleted(@Nullable MeetingStatus status, Instant scheduledAt) {
+		if (status == MeetingStatus.COMPLETED && scheduledAt.isAfter(Instant.now())) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingCompleteTooEarly"));
+		}
 	}
 
 	private void requireMayUpdate(Meeting meeting, UUID actorId, UpdateMeetingRequest request) {

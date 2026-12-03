@@ -37,6 +37,7 @@ import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.DecideAccountStatusRequest;
 import com.dps.teknokent.dto.responses.AccountDecisionResponse;
+import com.dps.teknokent.dto.responses.PersonPublicProfileResponse;
 import com.dps.teknokent.dto.responses.PersonSummaryResponse;
 import com.dps.teknokent.dto.responses.TeamHistoryResponse;
 import com.dps.teknokent.dto.responses.UserProfileResponse;
@@ -335,6 +336,34 @@ class AppUserControllerTest {
 		mockMvc.perform(get("/api/users/{id}/profile", userId).with(signedInAs(stranger)))
 				.andExpect(status().isNotFound());
 		mockMvc.perform(get("/api/users/{id}", userId).with(signedInAs(stranger)))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void returnsThePublicProfileToTheSignedInCaller() throws Exception {
+		UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000108");
+		UUID mentor = UUID.fromString("00000000-0000-0000-0000-0000000000e4");
+		when(appUserService.findPublicProfile(mentor, userId)).thenReturn(new PersonPublicProfileResponse(
+				userId, "Örnek Kişi", UserRole.MENTEE, "Kurucu", null, null, false, "Ürün odaklı", null,
+				List.of("Ürün")));
+
+		mockMvc.perform(get("/api/users/{id}/public-profile", userId).with(signedInAs(mentor)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.fullName").value("Örnek Kişi"))
+				.andExpect(jsonPath("$.expertise[0]").value("Ürün"))
+				.andExpect(jsonPath("$.email").doesNotExist())
+				.andExpect(jsonPath("$.phone").doesNotExist());
+	}
+
+	@Test
+	void thePublicProfileIsNotFoundForAStrangerEvenNamingSomeoneElse() throws Exception {
+		UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000109");
+		UUID stranger = UUID.fromString("00000000-0000-0000-0000-0000000000e5");
+		when(appUserService.findPublicProfile(stranger, userId))
+				.thenThrow(new ResourceNotFoundException("User not found: " + userId));
+
+		mockMvc.perform(get("/api/users/{id}/public-profile", userId).param("actorId", userId.toString())
+				.with(signedInAs(stranger)))
 				.andExpect(status().isNotFound());
 	}
 
