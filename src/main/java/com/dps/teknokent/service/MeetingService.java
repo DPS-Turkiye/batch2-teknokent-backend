@@ -407,6 +407,7 @@ public class MeetingService {
 		if (!request.getMentor().getId().equals(logRequest.mentorId())) {
 			throw new InvalidRequestException("Only the assigned mentor can log a meeting for this request");
 		}
+		requireStartedIfCompleted(logRequest.status(), logRequest.scheduledAt());
 		Meeting meeting = meetingRepository.findByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
 		if (meeting == null) {
@@ -480,6 +481,7 @@ public class MeetingService {
 		Meeting meeting = meetingRepository.findById(meetingId)
 				.orElseThrow(() -> new ResourceNotFoundException("Meeting not found: " + meetingId));
 		requireMayUpdate(meeting, actorId, request);
+		requireStartedIfCompleted(request.status(), meeting.getScheduledAt());
 		if (request.notes() != null) {
 			meeting.setNotes(request.notes());
 		}
@@ -533,6 +535,8 @@ public class MeetingService {
 				// An ended slot that had a bot is closed too; left SCHEDULED, the watchdog stopped its bot every 30 s.
 				.filter(meeting -> isRunningSlot(meeting, now)
 						|| (meeting.getBotDispatchedAt() != null && hasEnded(meeting, now)))
+				// A bot that leaves in the minutes before the start does not mean the meeting was held.
+				.filter(meeting -> !meeting.getScheduledAt().isAfter(now))
 				.toList();
 		for (Meeting meeting : stopped) {
 			meeting.setStatus(MeetingStatus.COMPLETED);
@@ -759,6 +763,13 @@ public class MeetingService {
 				.filter(Objects::nonNull)
 				.findFirst()
 				.ifPresent(meeting::setBotDispatchedAt);
+	}
+
+	// A meeting closed before it starts reads as held: it asks for feedback and drops out of the reminders.
+	private static void requireStartedIfCompleted(@Nullable MeetingStatus status, Instant scheduledAt) {
+		if (status == MeetingStatus.COMPLETED && scheduledAt.isAfter(Instant.now())) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingCompleteTooEarly"));
+		}
 	}
 
 	private void requireMayUpdate(Meeting meeting, UUID actorId, UpdateMeetingRequest request) {
