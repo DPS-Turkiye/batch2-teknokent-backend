@@ -514,6 +514,42 @@ class PersonAccessServiceTest {
 		assertThat(service.seesContactDetails(teammate.getId(), person.getId())).isFalse();
 	}
 
+	@Test
+	void theMenteesMentorReadsThePublicProfileButNotTheAccount() {
+		AppUser mentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(mentor, MentorshipRequestStatus.ACCEPTED);
+
+		assertThat(service.requireVisible(mentor.getId(), person.getId())).isSameAs(person);
+		assertThatThrownBy(() -> service.requireAccountVisible(mentor.getId(), person.getId()))
+				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Test
+	void everyoneElseRelatedStillReadsTheAccount() {
+		AppUser admin = user(UserRole.ADMIN, UserAccountStatus.APPROVED);
+		AppUser teammate = user(UserRole.MENTEE, UserAccountStatus.APPROVED);
+		teammate.setOrganization(startup);
+		AppUser coordinator = user(UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		linkStartup(program(ProgramType.STARTUP_MENTORING, coordinator.getId()), startup);
+		AppUser theirMentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		requestTo(theirMentor, MentorshipRequestStatus.ACCEPTED);
+
+		assertThat(service.requireAccountVisible(person.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(admin.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(teammate.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(coordinator.getId(), person.getId())).isSameAs(person);
+		assertThat(service.requireAccountVisible(person.getId(), theirMentor.getId())).isSameAs(theirMentor);
+	}
+
+	@Test
+	void aMentorWhoIsAlsoATeammateReadsTheAccount() {
+		AppUser mentor = user(UserRole.MENTOR, UserAccountStatus.APPROVED);
+		mentor.setOrganization(startup);
+		requestTo(mentor, MentorshipRequestStatus.PENDING);
+
+		assertThat(service.requireAccountVisible(mentor.getId(), person.getId())).isSameAs(person);
+	}
+
 	private void addCoordinator(Program program, AppUser coordinator) {
 		ProgramCoordinator row = new ProgramCoordinator();
 		row.setProgramId(program.getId());
