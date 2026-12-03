@@ -39,6 +39,7 @@ import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
 import com.dps.teknokent.dto.responses.MeetingPreviewResponse;
+import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.MeetingPreviewService;
@@ -102,6 +103,17 @@ class MeetingControllerTest {
 				.andExpect(status().isBadRequest());
 		verify(meetingService).createBatch(eq(CALLER), argThat(request -> request.copyToMentorIds()
 				.equals(java.util.Set.of(UUID.fromString("00000000-0000-0000-0000-000000000002")))));
+	}
+
+	@Test
+	void countsWhatDeletingWouldRemoveForTheSignedInCaller() throws Exception {
+		UUID meetingId = UUID.randomUUID();
+		when(meetingService.removal(meetingId, CALLER)).thenReturn(new MeetingRemovalResponse(3, 2, 2));
+
+		mockMvc.perform(get("/api/meetings/" + meetingId + "/removal").with(signedInAs(CALLER)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.meetingCount").value(3))
+				.andExpect(jsonPath("$.teamCount").value(2));
 	}
 
 	@Test

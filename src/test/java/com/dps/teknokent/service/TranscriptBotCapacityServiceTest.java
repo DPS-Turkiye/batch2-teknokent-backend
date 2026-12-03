@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.repository.MeetingRepository;
@@ -68,6 +69,19 @@ class TranscriptBotCapacityServiceTest {
 		List<Meeting> recorded = List.of(meeting("a", TEN, 60), meeting("a", TEN, 60), meeting("b", TEN, 60));
 
 		assertThat(TranscriptBotCapacityService.peak(recorded, TEN, TEN.plusSeconds(3600), null)).isEqualTo(2);
+	}
+
+	@Test
+	void countsASessionsCopiesOnceBeforeTheyHaveTheirLink() {
+		AppUser creator = new AppUser();
+		creator.setId(UUID.randomUUID());
+		List<Meeting> copies = List.of(meeting("a", TEN, 60), meeting("b", TEN, 60));
+		for (Meeting copy : copies) {
+			copy.setMeetLink(null);
+			copy.setCreatedBy(creator);
+		}
+
+		assertThat(TranscriptBotCapacityService.peak(copies, TEN, TEN.plusSeconds(3600), null)).isEqualTo(1);
 	}
 
 	@Test

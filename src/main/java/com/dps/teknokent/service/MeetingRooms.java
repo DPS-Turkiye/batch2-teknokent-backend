@@ -17,8 +17,9 @@ final class MeetingRooms {
 	}
 
 	/**
-	 * The copies of one session: the meeting itself and every meeting in the same room at the same start, however
-	 * its link is spelled. Mentors reuse one personal Meet room for every team, so the room alone never joins two
+	 * The copies of one session: the meeting itself, every meeting its creator planned for the same start, and every
+	 * meeting in the same room at that start, however its link is spelled. Mentors reuse one personal Meet room for
+	 * every team, so the room alone never joins two
 	 * meetings; without a start time a meeting is a room of its own.
 	 */
 	static List<Meeting> of(Meeting meeting, MeetingRepository meetingRepository) {
@@ -26,6 +27,12 @@ final class MeetingRooms {
 		room.put(meeting.getId(), meeting);
 		String nativeId = nativeMeetingId(meeting);
 		Instant scheduledAt = meeting.getScheduledAt();
+		if (meeting.getCreatedBy() != null && scheduledAt != null) {
+			for (Meeting mate : meetingRepository.findByCreatedByIdAndScheduledAt(
+					meeting.getCreatedBy().getId(), scheduledAt)) {
+				room.putIfAbsent(mate.getId(), mate);
+			}
+		}
 		if (nativeId != null && scheduledAt != null) {
 			for (Meeting mate : meetingRepository.findByMeetLinkContainingIgnoreCase(nativeId)) {
 				if (nativeId.equalsIgnoreCase(nativeMeetingId(mate)) && scheduledAt.equals(mate.getScheduledAt())) {

@@ -47,6 +47,18 @@ public class Meeting {
 		return meeting;
 	}
 
+	/**
+	 * A copy moved to another time leaves its creator's session: at the new time it would otherwise join whatever
+	 * else that creator holds then. The creator's own meeting stays theirs.
+	 */
+	public void leaveSessionIfMoved(Instant newStart) {
+		boolean moved = scheduledAt != null && !scheduledAt.equals(newStart);
+		boolean ownMeeting = createdBy != null && mentor != null && createdBy.getId().equals(mentor.getId());
+		if (moved && !ownMeeting) {
+			createdBy = null;
+		}
+	}
+
 	/** Cancelled, or the team did not come: never counted as a meeting that was held. */
 	public boolean didNotTakePlace() {
 		return status == MeetingStatus.CANCELLED || noShowAt != null;
@@ -67,6 +79,7 @@ public class Meeting {
 		Meeting copy = new Meeting();
 		copy.organization = guestOrganization;
 		copy.mentor = guestMentor;
+		copy.createdBy = createdBy;
 		copy.scheduledAt = scheduledAt;
 		copy.durationMinutes = durationMinutes;
 		copy.agenda = agenda;
@@ -131,6 +144,14 @@ public class Meeting {
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "mentorship_request_id")
 	private MentorshipRequest mentorshipRequest;
+
+	/**
+	 * The mentor who planned the session; every copy of it, on whichever mentor's calendar, names the same one. Null
+	 * on a meeting booked another way and on those made before the column.
+	 */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "created_by_id")
+	private AppUser createdBy;
 
 	@Column(name = "scheduled_at", nullable = false)
 	private Instant scheduledAt;

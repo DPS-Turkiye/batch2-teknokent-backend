@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -41,6 +42,7 @@ import com.dps.teknokent.dto.requests.LogMeetingRequest;
 import com.dps.teknokent.dto.requests.MeetingRecipient;
 import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
+import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
@@ -849,6 +851,7 @@ class MeetingServiceTest {
 				.thenReturn(List.of(thisSession, nextWeek));
 		when(meetingRepository.findByMeetLinkAndScheduledAt(thisSession.getMeetLink(), thisSession.getScheduledAt()))
 				.thenReturn(List.of(thisSession));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
 
 		meetingService.deleteRoom(thisSession.getId(), mentorId);
 
@@ -1463,6 +1466,7 @@ class MeetingServiceTest {
 		source.setMeetLink("https://meet.google.com/abc-defg-hij");
 		source.setTranscribeRequested(true);
 		source.setBotDispatchedAt(dispatched);
+		source.setCreatedBy(mentor(mentorId));
 		when(meetingRepository.findById(sourceId)).thenReturn(Optional.of(source));
 		when(domainLookupService.requireOrganization(guestOrgId)).thenReturn(namedOrganization(guestOrgId, "NovaMed"));
 		savingMeetingsAsTheyAre();
@@ -1883,6 +1887,8 @@ class MeetingServiceTest {
 				.filter(meeting -> meeting.getMentor().getId().equals(otherMentorId))
 				.toList();
 		assertThat(copies).hasSize(2).allSatisfy(copy -> assertThat(copy.getMentorshipRequest()).isNull());
+		assertThat(savedMeetings(4)).allSatisfy(meeting -> assertThat(meeting.getCreatedBy().getId())
+				.isEqualTo(mentorId));
 		assertThat(waiting.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
 		verify(notificationService, times(1)).createAndMail(argThat((AppUser user) -> user != null
 				&& otherMentorId.equals(user.getId())), eq(NotificationCategory.MEETING_CHANGE),
@@ -1941,6 +1947,235 @@ class MeetingServiceTest {
 				&& otherMentorId.equals(user.getId())), any(), any(), any(), any());
 	}
 
+	/** The creator's own row, and the copy of it on another mentor's calendar; neither has a link yet. */
+	private List<Meeting> session() {
+		Meeting own = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED, 60);
+		Meeting copy = namedMeeting(UUID.randomUUID(), organizationId, otherMentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 60);
+		copy.setScheduledAt(own.getScheduledAt());
+		for (Meeting meeting : List.of(own, copy)) {
+			meeting.setCreatedBy(mentor(mentorId));
+			lenient().when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+			lenient().when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
+			lenient().when(domainLookupService.requireUser(meeting.getMentor().getId()))
+					.thenReturn(mentor(meeting.getMentor().getId()));
+		}
+		lenient().when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, own.getScheduledAt()))
+				.thenReturn(List.of(own, copy));
+		return List.of(own, copy);
+	}
+
+	@Test
+	void theCreatorRemovesEveryCopyOfTheSession() {
+		List<Meeting> session = session();
+
+		meetingService.deleteRoom(session.getFirst().getId(), mentorId);
+
+		verify(meetingRepository).deleteAll(session);
+	}
+
+	@Test
+	void anAdminRemovesEveryCopyFromAnyOfThem() {
+		List<Meeting> session = session();
+
+		meetingService.deleteRoom(session.getLast().getId(), admin());
+
+		verify(meetingRepository).deleteAll(argThat((Iterable<? extends Meeting> removed) -> {
+			List<Meeting> list = new ArrayList<>();
+			removed.forEach(list::add);
+			return list.size() == 2 && list.containsAll(session);
+		}));
+	}
+
+	@Test
+	void aMentorWhoReceivedACopyRemovesOnlyTheirOwn() {
+		List<Meeting> session = session();
+
+		meetingService.deleteRoom(session.getLast().getId(), otherMentorId);
+
+		verify(meetingRepository).deleteAll(List.of(session.getLast()));
+	}
+
+	@Test
+	void aMentorWithACopyCannotRemoveTheCreatorsMeeting() {
+		List<Meeting> session = session();
+
+		assertForbidden(() -> meetingService.deleteRoom(session.getFirst().getId(), otherMentorId));
+
+		verify(meetingRepository, never()).deleteAll(any());
+	}
+
+	@Test
+	void inARoomWithoutAKnownCreatorAMentorRemovesOnlyTheirOwnMeeting() {
+		Meeting own = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED, 60);
+		Meeting someoneElses = namedMeeting(UUID.randomUUID(), organizationId, otherMentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 60);
+		for (Meeting meeting : List.of(own, someoneElses)) {
+			meeting.setMeetLink("https://meet.google.com/abc-defg-hij");
+			meeting.setScheduledAt(Instant.parse("2026-11-30T17:00:00Z"));
+		}
+		when(meetingRepository.findById(own.getId())).thenReturn(Optional.of(own));
+		when(meetingRepository.findByMeetLinkAndScheduledAt(own.getMeetLink(), own.getScheduledAt()))
+				.thenReturn(List.of(own, someoneElses));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+
+		meetingService.deleteRoom(own.getId(), mentorId);
+
+		verify(meetingRepository).deleteAll(List.of(own));
+	}
+
+	@Test
+	void theCreatorsNewLinkReachesEveryCopyOfTheSession() {
+		List<Meeting> session = session();
+		String link = "https://meet.google.com/abc-defg-hij";
+
+		meetingService.update(session.getFirst().getId(), mentorId,
+				new UpdateMeetingRequest(null, null, null, null, link, null));
+
+		assertThat(session).extracting(Meeting::getMeetLink).containsOnly(link);
+	}
+
+	@Test
+	void aNewLinkLeavesACopyThatIsAlreadyOverAlone() {
+		List<Meeting> session = session();
+		session.getLast().setStatus(MeetingStatus.COMPLETED);
+
+		meetingService.update(session.getFirst().getId(), mentorId,
+				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", null));
+
+		assertThat(session.getLast().getMeetLink()).isNull();
+	}
+
+	@Test
+	void aMentorWithACopyCannotSendTheirTeamToAnotherRoom() {
+		List<Meeting> session = session();
+		Meeting copy = session.getLast();
+
+		assertForbidden(() -> meetingService.update(copy.getId(), otherMentorId,
+				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", null)));
+		assertThat(session).extracting(Meeting::getMeetLink).containsOnlyNulls();
+	}
+
+	@Test
+	void aMentorWithACopySavesItWithItsLinkUnchanged() {
+		Meeting copy = session().getLast();
+		copy.setMeetLink("https://meet.google.com/abc-defg-hij");
+
+		MeetingResponse saved = meetingService.update(copy.getId(), otherMentorId,
+				new UpdateMeetingRequest("not", null, null, null, "https://meet.google.com/abc-defg-hij", null));
+
+		assertThat(saved.notes()).isEqualTo("not");
+	}
+
+	@Test
+	void aMentorWhoBringsAGuestIntoTheirMeetingBecomesTheSessionsCreator() {
+		Meeting source = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED,
+				60);
+		when(meetingRepository.findById(source.getId())).thenReturn(Optional.of(source));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(domainLookupService.requireUser(otherMentorId)).thenReturn(mentor(otherMentorId));
+		when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		meetingService.inviteGuest(source.getId(), mentorId, new InviteMeetingGuestRequest(null, otherMentorId));
+
+		ArgumentCaptor<Meeting> copy = ArgumentCaptor.forClass(Meeting.class);
+		verify(meetingRepository).save(copy.capture());
+		assertThat(source.getCreatedBy().getId()).isEqualTo(mentorId);
+		assertThat(copy.getValue().getCreatedBy().getId()).isEqualTo(mentorId);
+	}
+
+	@Test
+	void theRemovalCountIsTheCallersOwnShareOfTheSession() {
+		List<Meeting> session = session();
+
+		assertThat(meetingService.removal(session.getFirst().getId(), mentorId))
+				.isEqualTo(new MeetingRemovalResponse(2, 1, 2));
+		assertThat(meetingService.removal(session.getLast().getId(), otherMentorId))
+				.isEqualTo(new MeetingRemovalResponse(1, 1, 1));
+		verify(meetingRepository, never()).deleteAll(any());
+	}
+
+	@Test
+	void removingAnUpcomingSessionTellsTheOtherMentorAndTheTeamOnce() {
+		List<Meeting> session = session();
+		Instant upcoming = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+		for (Meeting meeting : session) {
+			meeting.setScheduledAt(upcoming);
+		}
+		when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, upcoming)).thenReturn(session);
+		AppUser mentee = menteeOf(organization());
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(mentee));
+
+		meetingService.deleteRoom(session.getFirst().getId(), mentorId);
+
+		verify(notificationService).createAndMail(argThat((AppUser user) -> user != null
+				&& otherMentorId.equals(user.getId())), eq(NotificationCategory.MEETING_CHANGE),
+				eq("Görüşme iptal edildi"), any(), eq("/mentor-dashboard/calendar"));
+		verify(notificationService, times(1)).createAndMail(eq(mentee), eq(NotificationCategory.MEETING_CHANGE),
+				eq("Görüşme iptal edildi"), any(), eq("/mentorships?tab=active"));
+		verify(notificationService, never()).createAndMail(argThat((AppUser user) -> user != null
+				&& mentorId.equals(user.getId())), any(), any(), any(), any());
+	}
+
+	@Test
+	void aMentorTakingTheirCopyOffTellsNoTeamThatStillMeetsTheCreator() {
+		List<Meeting> session = session();
+		Instant upcoming = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+		for (Meeting meeting : session) {
+			meeting.setScheduledAt(upcoming);
+		}
+		when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, upcoming)).thenReturn(session);
+
+		meetingService.deleteRoom(session.getLast().getId(), otherMentorId);
+
+		verify(meetingRepository).deleteAll(List.of(session.getLast()));
+		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any());
+		verify(appUserRepository, never()).findByOrganizationIdOrderByFullNameAsc(organizationId);
+	}
+
+	@Test
+	void removingASessionThatIsOverTellsNoOne() {
+		List<Meeting> session = session();
+
+		meetingService.deleteRoom(session.getFirst().getId(), mentorId);
+
+		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any());
+	}
+
+	@Test
+	void cancellingOneCopyLeavesTheOthersPlannedButClosingTheSessionClosesThemAll() {
+		List<Meeting> session = session();
+
+		meetingService.update(session.getFirst().getId(), mentorId,
+				new UpdateMeetingRequest(null, null, MeetingStatus.CANCELLED, true, null, null));
+		assertThat(session.getLast().getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+
+		meetingService.update(session.getFirst().getId(), mentorId,
+				new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, null, null, null));
+		assertThat(session.getLast().getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+	}
+
+	@Test
+	void aMentorWithACopyCannotBringPeopleIntoTheSession() {
+		Meeting copy = session().getLast();
+
+		assertForbidden(() -> meetingService.inviteGuest(copy.getId(), otherMentorId,
+				new InviteMeetingGuestRequest(null, UUID.randomUUID())));
+		verify(meetingRepository, never()).save(any(Meeting.class));
+	}
+
+	@Test
+	void aCopyMovedToAnotherTimeLeavesTheSessionButTheCreatorsOwnStaysTheirs() {
+		List<Meeting> session = session();
+		Instant later = session.getFirst().getScheduledAt().plus(1, ChronoUnit.DAYS);
+
+		session.getLast().leaveSessionIfMoved(later);
+		session.getFirst().leaveSessionIfMoved(later);
+
+		assertThat(session.getLast().getCreatedBy()).isNull();
+		assertThat(session.getFirst().getCreatedBy().getId()).isEqualTo(mentorId);
+	}
+
 	@Test
 	void inviteGuestRefusesAMentorWithoutASharedProgramAndAStartupTheMentorMayNotPlanWith() {
 		UUID sourceId = UUID.randomUUID();
@@ -1948,6 +2183,7 @@ class MeetingServiceTest {
 		UUID program = UUID.randomUUID();
 		Meeting source = namedMeeting(sourceId, organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED, 60);
 		when(meetingRepository.findById(sourceId)).thenReturn(Optional.of(source));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
 		doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(mentorMeetingTargets)
 				.requireGuestMentor(mentorId, otherMentorId);
 		doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(mentorMeetingTargets)

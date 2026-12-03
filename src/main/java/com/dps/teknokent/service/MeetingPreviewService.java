@@ -64,10 +64,9 @@ public class MeetingPreviewService {
 				start.minus(LONGEST_MEETING), end).stream()
 				.filter(meeting -> meeting.getScheduledAt().isBefore(end)
 						&& TranscriptBotCapacityService.endOf(meeting).isAfter(start))
-				// ponytail: the caller's own meeting at the very same start is taken as this session, to which teams
-				// are
-				// being added; a creator column on the meeting tells the two apart exactly.
-				.filter(meeting -> !(meeting.getMentor().getId().equals(creatorId)
+				// Adding a team to a session the caller already planned is not a second booking.
+				.filter(meeting -> !(meeting.getCreatedBy() != null
+						&& creatorId.equals(meeting.getCreatedBy().getId())
 						&& start.equals(meeting.getScheduledAt())))
 				.map(meeting -> meeting.getMentor().getId())
 				.collect(Collectors.toSet());

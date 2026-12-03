@@ -51,8 +51,8 @@ public class MeetLinkService {
 		this.clock = clock;
 	}
 
-	/** A mentor's group session has one row per team at the same start: one room, so one link. */
-	private record Room(UUID mentorId, Instant startsAt) {
+	/** A session has one row per team and per copied mentor at the same start: one room, so one link. */
+	private record Room(UUID hostId, Instant startsAt) {
 	}
 
 	/** Called by one scheduler only; no transaction is open while Google is asked. */
@@ -64,7 +64,7 @@ public class MeetLinkService {
 		Map<Room, List<UUID>> rooms = new LinkedHashMap<>();
 		for (MeetingRepository.MissingLink meeting : meetingRepository.findUpcomingWithoutLink(
 				now, now.minus(GRACE), Limit.of(BATCH))) {
-			rooms.computeIfAbsent(new Room(meeting.getMentorId(), meeting.getScheduledAt()),
+			rooms.computeIfAbsent(new Room(meeting.getHostId(), meeting.getScheduledAt()),
 					room -> new ArrayList<>()).add(meeting.getId());
 		}
 		for (Map.Entry<Room, List<UUID>> entry : rooms.entrySet()) {
@@ -80,7 +80,7 @@ public class MeetLinkService {
 	}
 
 	private void give(Room room, List<UUID> meetingIds, Instant now) {
-		String link = meetingRepository.findByMentorIdAndScheduledAt(room.mentorId(), room.startsAt()).stream()
+		String link = meetingRepository.findSession(room.hostId(), room.startsAt()).stream()
 				.filter(meeting -> !meeting.didNotTakePlace())
 				.map(Meeting::getMeetLink)
 				.filter(existing -> existing != null && !existing.isBlank())
