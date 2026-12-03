@@ -1,6 +1,8 @@
 package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -53,6 +56,8 @@ class MentorAvailabilitySettingsPersistenceTest {
 
 	@Autowired
 	private EntityManager entityManager;
+	@MockitoBean
+	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 
 	private AppUser mentor;
 
@@ -104,6 +109,8 @@ class MentorAvailabilitySettingsPersistenceTest {
 		MentorProfile saved = entityManager.find(MentorProfile.class, mentor.getId());
 		assertThat(saved.getMenteeCapacity()).isEqualTo(3);
 		assertThat(saved.getDefaultMeetingDurationMinutes()).isEqualTo(60);
+		// Each save counts as this week's update; the week service records it once the save commits.
+		verify(mentorAvailabilityWeekService, atLeastOnce()).markChanged(mentor.getId());
 	}
 
 	@Test

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.DayOfWeek;
@@ -102,6 +103,8 @@ class MentorProfileServiceTest {
 	private MenteeProgramService menteeProgramService;
 	@Mock
 	private CoordinatorProgramService coordinatorProgramService;
+	@Mock
+	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 
 	private MentorProfileService mentorProfileService;
 
@@ -114,7 +117,7 @@ class MentorProfileServiceTest {
 				mentorProfileRepository, mentorAvailabilityRuleRepository, mentorAvailabilityExceptionRepository,
 				mentorAvailabilitySlotRepository,
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
-				menteeProgramService, coordinatorProgramService);
+				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService);
 	}
 
 	private AppUser mentor() {
@@ -174,6 +177,7 @@ class MentorProfileServiceTest {
 
 		assertThat(response.durationMinutes()).isEqualTo(60);
 		assertThat(response.booked()).isFalse();
+		verify(mentorAvailabilityWeekService).markChanged(mentorId);
 	}
 
 	@Test
@@ -208,6 +212,7 @@ class MentorProfileServiceTest {
 		assertThatThrownBy(() -> mentorProfileService.deleteAvailabilitySlot(mentorId, slotId))
 				.isInstanceOf(InvalidRequestException.class);
 		verify(mentorAvailabilitySlotRepository, never()).delete(any());
+		verifyNoInteractions(mentorAvailabilityWeekService);
 	}
 
 	@Test
@@ -226,6 +231,7 @@ class MentorProfileServiceTest {
 		mentorProfileService.deleteAvailabilitySlot(mentorId, slotId);
 
 		verify(mentorAvailabilitySlotRepository).delete(slot);
+		verify(mentorAvailabilityWeekService).markChanged(mentorId);
 	}
 
 	@Test
@@ -800,6 +806,7 @@ class MentorProfileServiceTest {
 		verify(mentorAvailabilitySlotRepository).deleteAll(captor.capture());
 		assertThat(captor.getValue()).containsExactly(free);
 		verify(mentorAvailabilityRuleRepository).delete(rule);
+		verify(mentorAvailabilityWeekService).markChanged(mentorId);
 	}
 
 	@Test
@@ -840,6 +847,7 @@ class MentorProfileServiceTest {
 		assertThat(profile.getMenteeCapacity()).isEqualTo(4);
 		assertThat(profile.getDefaultMeetingDurationMinutes()).isEqualTo(60);
 		assertThat(profile.getMeetingBufferMinutes()).isEqualTo(10);
+		verify(mentorAvailabilityWeekService).markChanged(mentorId);
 	}
 
 	@Test

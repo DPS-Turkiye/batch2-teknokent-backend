@@ -46,4 +46,25 @@ class EmailHtmlTest {
 	void escapesANameForHtml() {
 		assertThat(EmailHtml.escape("A & <b>")).isEqualTo("A &amp; &lt;b&gt;");
 	}
+
+	@Test
+	void aTextMailBecomesParagraphsWithItsLinkLineAsAButton() {
+		String html = EmailHtml.textWithButton(
+				"Merhaba <Ali> & ekip,\n\nSaatlerinizi açmak için:\nhttps://menton.com.tr/mentor-profile?availability=edit"
+						+ "\n\nmenton",
+				"https://menton.com.tr/mentor-profile?availability=edit", "Müsait saatlerimi aç");
+
+		assertThat(html).startsWith("<p ").contains("Merhaba &lt;Ali&gt; &amp; ekip,</p>")
+				.contains(
+						"Saatlerinizi açmak için:<br><a href=\"https://menton.com.tr/mentor-profile?availability=edit\"")
+				.contains(">Müsait saatlerimi aç</a></p>").endsWith(">menton</p>");
+		assertThat(html.split("<p ")).hasSize(4);
+	}
+
+	@Test
+	void aLineThatOnlyMentionsTheLinkStaysText() {
+		String html = EmailHtml.textWithButton("Açmak için: https://x.test\n\"<b>\"", "https://x.test", "Aç");
+
+		assertThat(html).doesNotContain("<a ").contains("Açmak için: https://x.test<br>&quot;&lt;b&gt;&quot;");
+	}
 }

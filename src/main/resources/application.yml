@@ -142,6 +142,10 @@ app:
     activity:
       enabled: ${ACTIVITY_MAIL_ENABLED:false}
       interval-ms: ${ACTIVITY_MAIL_INTERVAL_MS:60000}
+    # Monday 10:00 and 12:00 (Istanbul) mails asking mentors to update their times; off until a deployment turns it on.
+    availability-week:
+      enabled: ${AVAILABILITY_WEEK_MAIL_ENABLED:false}
+      interval-ms: ${AVAILABILITY_WEEK_MAIL_INTERVAL_MS:300000}
     # Mails coordinators and admins write to a program's people; off until a deployment turns it on.
     center:
       enabled: ${EMAIL_CENTER_ENABLED:false}

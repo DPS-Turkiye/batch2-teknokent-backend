@@ -70,6 +70,7 @@ public class MentorProfileService {
 	private final ProgramMentorRepository programMentorRepository;
 	private final MenteeProgramService menteeProgramService;
 	private final CoordinatorProgramService coordinatorProgramService;
+	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 
 	private static final List<MentorshipStatus> ONGOING_MENTORSHIP = List.of(
 			MentorshipStatus.PLANNED, MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
@@ -152,6 +153,7 @@ public class MentorProfileService {
 		request.exceptions().forEach(exception -> saveException(mentor, exception));
 		request.rules().forEach(rule -> createAvailabilityRule(mentorId, rule));
 		removeUnbookedSlotsInExceptions(mentorId);
+		mentorAvailabilityWeekService.markChanged(mentorId);
 		return availabilitySettings(profile);
 	}
 
@@ -206,6 +208,7 @@ public class MentorProfileService {
 		MentorAvailabilityRule saved = mentorAvailabilityRuleRepository.saveAndFlush(rule);
 
 		materialise(mentor, saved);
+		mentorAvailabilityWeekService.markChanged(mentorId);
 		return MentorAvailabilityRuleResponse.fromEntity(saved);
 	}
 
@@ -233,6 +236,7 @@ public class MentorProfileService {
 		}
 		mentorAvailabilitySlotRepository.deleteAll(removable);
 		mentorAvailabilityRuleRepository.delete(rule);
+		mentorAvailabilityWeekService.markChanged(mentorId);
 	}
 
 	/**
@@ -392,6 +396,7 @@ public class MentorProfileService {
 		slot.setStartsAt(request.startsAt());
 		slot.setDurationMinutes(request.durationMinutes() != null ? request.durationMinutes() : 60);
 		MentorAvailabilitySlot saved = mentorAvailabilitySlotRepository.saveAndFlush(slot);
+		mentorAvailabilityWeekService.markChanged(mentorId);
 		return new MentorAvailabilitySlotResponse(saved.getId(), saved.getStartsAt(), saved.getDurationMinutes(),
 				false);
 	}
@@ -471,6 +476,7 @@ public class MentorProfileService {
 			throw new InvalidRequestException("Cannot remove a slot that already has a scheduled meeting");
 		}
 		mentorAvailabilitySlotRepository.delete(slot);
+		mentorAvailabilityWeekService.markChanged(mentorId);
 	}
 
 	private void updateProgramRole(UUID mentorId, MentorProgramRoleRequest programRole) {
