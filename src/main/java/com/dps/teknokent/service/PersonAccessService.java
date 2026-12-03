@@ -45,7 +45,8 @@ import lombok.RequiredArgsConstructor;
  * enough: admins and coordinators open everyone else's profile from their own dashboards. Coordinators are scoped
  * like the admin profile summary: startup-mentoring programs they run, never through their own pool invites, and
  * never other staff. Everyone else gets "not found", so the endpoints do not confirm who exists. Phone numbers
- * and contact preferences stay with the person and admins: no screen shows them to anyone else.
+ * and contact preferences stay with the person and admins: no screen shows them to anyone else. A mentor reaches a
+ * mentee only through the public profile, never their e-mail (product decision, 25 Nov 2026).
  */
 @Service
 @RequiredArgsConstructor
@@ -70,14 +71,25 @@ public class PersonAccessService {
 	static final Set<MentorshipStatus> ONGOING_MENTORSHIPS = EnumSet.of(MentorshipStatus.PLANNED,
 			MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
 
+	/** The public profile (no e-mail, phone or contact preferences): everyone related to the person. */
 	@Transactional(readOnly = true)
 	public AppUser requireVisible(UUID actorId, UUID personId) {
+		return require(actorId, personId, true);
+	}
+
+	/** The account and the full profile, which carry the e-mail: everyone related except a mentee's mentor. */
+	@Transactional(readOnly = true)
+	public AppUser requireAccountVisible(UUID actorId, UUID personId) {
+		return require(actorId, personId, false);
+	}
+
+	private AppUser require(UUID actorId, UUID personId, boolean throughMentoring) {
 		AppUser person = domainLookupService.requireUser(personId);
 		if (personId.equals(actorId)) {
 			return person;
 		}
 		AppUser actor = domainLookupService.requireUser(actorId);
-		if (actor.getStatus() != UserAccountStatus.APPROVED || !related(actor, person)) {
+		if (actor.getStatus() != UserAccountStatus.APPROVED || !related(actor, person, throughMentoring)) {
 			throw new ResourceNotFoundException("User not found: " + personId);
 		}
 		return person;
@@ -99,9 +111,9 @@ public class PersonAccessService {
 		AdminAccess.requireAdmin(domainLookupService.requireUser(actorId));
 	}
 
-	private boolean related(AppUser actor, AppUser person) {
+	private boolean related(AppUser actor, AppUser person, boolean throughMentoring) {
 		if (actor.has(UserRole.ADMIN) || sameStartup(actor, person)
-				|| mentorOf(actor, person) || theirMentor(actor, person)) {
+				|| (throughMentoring && mentorOf(actor, person)) || theirMentor(actor, person)) {
 			return true;
 		}
 		return coordinatesProgramOf(actor, person) || coordinatesAnyOf(person, memberPrograms(actor));

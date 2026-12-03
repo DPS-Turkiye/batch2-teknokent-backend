@@ -21,7 +21,8 @@ public enum DocumentKind {
 	REQUESTED_DOC("requested-doc", 25 * 1024 * 1024, false, false),
 	SYLLABUS("syllabus", 10 * 1024 * 1024, true, false),
 	WEEKLY_PROGRAM("weekly-program", 10 * 1024 * 1024, true, false),
-	PEER_EVIDENCE("peer-evidence", 10 * 1024 * 1024, true, false);
+	PEER_EVIDENCE("peer-evidence", 10 * 1024 * 1024, true, false),
+	WEEK_MATERIAL("week-material", 25 * 1024 * 1024, false, false);
 
 	private final String value;
 	private final long maxBytes;
@@ -51,6 +52,14 @@ public enum DocumentKind {
 
 	public boolean imageOnly() {
 		return imageOnly;
+	}
+
+	/**
+	 * Files whose own feature decides who sees them (a peer mentor's evidence, a program week's materials): they are
+	 * stored only through that feature and read as missing to the generic document paths.
+	 */
+	public boolean hasOwnAccessRules() {
+		return this == PEER_EVIDENCE || this == WEEK_MATERIAL;
 	}
 
 	public static Optional<DocumentKind> find(String raw) {

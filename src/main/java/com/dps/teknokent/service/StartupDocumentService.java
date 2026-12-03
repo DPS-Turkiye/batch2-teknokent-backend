@@ -266,10 +266,13 @@ public class StartupDocumentService {
 		return actor.has(UserRole.ADMIN) || startupAccessService.coordinates(actor, organizationId);
 	}
 
-	/** Peer mentor evidence has its own visibility rules (PeerMentorDocumentService), so it reads as missing here. */
+	/**
+	 * Peer mentor evidence and program week materials have their own access rules (PeerMentorDocumentService,
+	 * ProgramWeekMaterialService), so they read as missing here.
+	 */
 	private StoredDocument requireDocument(UUID documentId) {
 		return storedDocumentRepository.findById(documentId)
-				.filter(document -> document.getKind() != DocumentKind.PEER_EVIDENCE)
+				.filter(document -> !document.getKind().hasOwnAccessRules())
 				.orElseThrow(() -> new ResourceNotFoundException("Document not found: " + documentId));
 	}
 

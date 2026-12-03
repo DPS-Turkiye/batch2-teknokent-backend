@@ -24,9 +24,11 @@ import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramSpecialDay;
 import com.dps.teknokent.entity.ProgramWeek;
 import com.dps.teknokent.entity.ProgramWeekSession;
+import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.ProgramSpecialDayRepository;
+import com.dps.teknokent.repository.ProgramWeekMaterialRepository;
 import com.dps.teknokent.repository.ProgramWeekRepository;
 import com.dps.teknokent.util.ProgramCalendar;
 import com.dps.teknokent.util.ProgramSchedule;
@@ -49,6 +51,7 @@ public class ProgramWeekPlanService {
 	private final CoordinatorProgramService coordinatorProgramService;
 	private final ProgramWeekRepository programWeekRepository;
 	private final ProgramSpecialDayRepository specialDays;
+	private final ProgramWeekMaterialRepository materials;
 
 	@Transactional(readOnly = true)
 	public ProgramWeekPlanResponse plan(UUID actorId, UUID programId) {
@@ -190,6 +193,13 @@ public class ProgramWeekPlanService {
 			if (total != null && input.week() > total && input.startDate() == null) {
 				throw new InvalidRequestException("The program has only " + total + " weeks.");
 			}
+		}
+		// Materials hang on the week number, so dropping a week that still holds some would strand its files.
+		List<String> stranded = materials.findWeekNumbersByProgramId(programId).stream()
+				.filter(week -> !seen.contains(week)).sorted().map(String::valueOf).toList();
+		if (!stranded.isEmpty()) {
+			throw new ConflictException(
+					Texts.forRequest("error.programWeekHasMaterials", String.join(", ", stranded)));
 		}
 		// The rows are replaced, so a week's visibility moves to the new row with its number; a removed week's goes.
 		Map<Integer, WeekVisibility> visibility = new HashMap<>();

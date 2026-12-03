@@ -19,6 +19,7 @@ import com.dps.teknokent.dto.requests.DecideAccountStatusRequest;
 import com.dps.teknokent.dto.requests.RevokeSignInsRequest;
 import com.dps.teknokent.dto.requests.UpdateUserProfileRequest;
 import com.dps.teknokent.dto.responses.AccountDecisionResponse;
+import com.dps.teknokent.dto.responses.PersonPublicProfileResponse;
 import com.dps.teknokent.dto.responses.PersonSummaryResponse;
 import com.dps.teknokent.dto.responses.TeamHistoryResponse;
 import com.dps.teknokent.dto.responses.UserProfileResponse;
@@ -51,7 +52,10 @@ public class AppUserController {
 		return appUserService.findAll(CurrentActor.resolve(actorId), role, status);
 	}
 
-	/** The person themself, an admin, or someone related to them; "not found" for anyone else. */
+	/**
+	 * The person themself, an admin, or someone related to them other than a mentee's mentor, who gets only
+	 * {@link #publicProfile}; "not found" for anyone else.
+	 */
 	@GetMapping("/{id}")
 	public UserResponse findById(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
 		return appUserService.findById(CurrentActor.resolve(actorId), id);
@@ -67,6 +71,17 @@ public class AppUserController {
 	@GetMapping("/{id}/summary")
 	public PersonSummaryResponse summary(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
 		return personSummaryService.summary(CurrentActor.resolve(actorId), id);
+	}
+
+	/**
+	 * What a profile picture opens: name, role, startup, about, expertise and LinkedIn, without any contact
+	 * details. For the person, an admin or anyone related to them, a mentee's mentor included; "not found" for
+	 * anyone else.
+	 */
+	@GetMapping("/{id}/public-profile")
+	public PersonPublicProfileResponse publicProfile(@PathVariable UUID id,
+			@RequestParam(required = false) UUID actorId) {
+		return appUserService.findPublicProfile(CurrentActor.resolve(actorId), id);
 	}
 
 	/** Same audience as {@link #findById}. */

@@ -262,12 +262,13 @@ class DocumentServiceTest {
 	}
 
 	@Test
-	void leavesPeerMentorEvidenceOutOfTheGeneralList() {
+	void leavesPeerMentorEvidenceAndWeekMaterialsOutOfTheGeneralList() {
 		UUID userId = UUID.randomUUID();
 		StoredDocument cv = storedCv(userId, DocumentKind.CV);
 		StoredDocument evidence = storedCv(userId, DocumentKind.PEER_EVIDENCE);
+		StoredDocument material = storedCv(userId, DocumentKind.WEEK_MATERIAL);
 		when(storedDocumentRepository.findByUserIdOrderByCreatedAtDesc(userId))
-				.thenReturn(java.util.List.of(evidence, cv));
+				.thenReturn(java.util.List.of(evidence, material, cv));
 
 		var documents = documentService.listForUser(userId);
 
@@ -318,6 +319,16 @@ class DocumentServiceTest {
 	void rejectsListingWithoutAUser() {
 		assertThatThrownBy(() -> documentService.listForUser(null))
 				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void weekMaterialsAreStoredOnlyThroughTheirWeek() {
+		UUID userId = UUID.randomUUID();
+
+		assertThatThrownBy(() -> documentService.storeForUser(userId, "week-material", pdfFile(), null))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(storedDocumentRepository, never()).save(any());
+		verifyNoInteractions(objectStorage);
 	}
 
 	@Test
