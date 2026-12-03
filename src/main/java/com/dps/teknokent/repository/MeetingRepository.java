@@ -52,6 +52,17 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	List<Meeting> findByMentorIdAndScheduledAt(UUID mentorId, Instant scheduledAt);
 
+	List<Meeting> findByMentorIdInAndStatusAndScheduledAtBetween(
+			Collection<UUID> mentorIds, MeetingStatus status, Instant from, Instant to);
+
+	/** The mentor's meeting with the team at that start, unless it was cancelled. */
+	Optional<Meeting> findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(
+			UUID mentorId, UUID organizationId, Instant scheduledAt, MeetingStatus status);
+
+	boolean existsByMentorIdAndScheduledAtAndReminderSentAtIsNotNull(UUID mentorId, Instant scheduledAt);
+
+	boolean existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(UUID organizationId, Instant scheduledAt);
+
 	List<Meeting> findByMeetLinkContainingIgnoreCase(String meetLinkFragment);
 
 	List<Meeting> findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus status, String meetLinkFragment);
