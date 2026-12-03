@@ -16,14 +16,18 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
 import com.dps.teknokent.dto.requests.MarkMeetingNoShowRequest;
+import com.dps.teknokent.dto.requests.PreviewMeetingRequest;
 import com.dps.teknokent.dto.requests.SubmitMeetingFeedbackRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingFeedbackResponse;
+import com.dps.teknokent.dto.responses.MeetingPreviewResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.CurrentActor;
+import com.dps.teknokent.service.MeetingPreviewService;
 import com.dps.teknokent.service.MeetingService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,6 +41,7 @@ import lombok.RequiredArgsConstructor;
 public class MeetingController {
 
 	private final MeetingService meetingService;
+	private final MeetingPreviewService meetingPreviewService;
 
 	/**
 	 * The caller's own meetings as a mentor ({@code mentorId}), or a startup's ({@code organizationId}) for its team
@@ -56,6 +61,19 @@ public class MeetingController {
 			@RequestParam(required = false) UUID actorId,
 			@Valid @RequestBody CreateMeetingRequest request) {
 		return meetingService.create(CurrentActor.resolve(actorId), request);
+	}
+
+	/** The signed-in mentor's session with several teams at once; see {@link MeetingService#createBatch}. */
+	@PostMapping("/batch")
+	@ResponseStatus(HttpStatus.CREATED)
+	public List<MeetingResponse> createBatch(@Valid @RequestBody CreateMeetingBatchRequest request) {
+		return meetingService.createBatch(CurrentActor.resolve(null), request);
+	}
+
+	/** Who the caller's session would reach and who is already booked then; it saves nothing. */
+	@PostMapping("/preview")
+	public MeetingPreviewResponse preview(@Valid @RequestBody PreviewMeetingRequest request) {
+		return meetingPreviewService.preview(CurrentActor.resolve(null), request);
 	}
 
 	/** The author is the signed-in caller; {@code authorId} is ignored. */

@@ -128,7 +128,12 @@ public class NotificationReminderService {
 		}
 		String startsAt = TIME.format(meeting.getScheduledAt());
 		AppUser mentor = meeting.getMentor();
-		if (mentor != null) {
+		// A session's other rows at the same start were reminded in their own transactions just before: a team and a
+		// mentor hear about one session once, however many rows it has.
+		boolean teamReminded = meetingRepository.existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(
+				meeting.getOrganization().getId(), meeting.getScheduledAt());
+		if (mentor != null && !meetingRepository.existsByMentorIdAndScheduledAtAndReminderSentAtIsNotNull(
+				mentor.getId(), meeting.getScheduledAt())) {
 			notificationService.createAndMail(
 					mentor,
 					NotificationCategory.MEETING_REMINDER,
@@ -136,7 +141,9 @@ public class NotificationReminderService {
 					Texts.get(mentor, "notification.meetingSoon.body", meeting.getOrganization().getName(), startsAt),
 					MENTOR_MEETINGS_HREF);
 		}
-		for (AppUser mentee : menteesByTeam.getOrDefault(meeting.getOrganization().getId(), List.of())) {
+		for (AppUser mentee : teamReminded
+				? List.<AppUser>of()
+				: menteesByTeam.getOrDefault(meeting.getOrganization().getId(), List.of())) {
 			notificationService.createAndMail(
 					mentee,
 					NotificationCategory.MEETING_REMINDER,
