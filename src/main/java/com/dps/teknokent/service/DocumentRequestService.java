@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.dps.teknokent.domain.DocumentKind;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.AttachDocumentRequestUploadRequest;
@@ -365,7 +364,7 @@ public class DocumentRequestService {
 		AppUser actor = domainLookupService.requireUser(request.actorId());
 		assertCanAttach(actor, item);
 		StoredDocument document = storedDocumentRepository.findById(request.storedDocumentId())
-				.filter(found -> found.getKind() != DocumentKind.PEER_EVIDENCE)
+				.filter(found -> !found.getKind().hasOwnAccessRules())
 				.orElseThrow(() -> new ResourceNotFoundException(
 						"Stored document not found: " + request.storedDocumentId()));
 		if (document.getUserId() != null && !document.getUserId().equals(actor.getId())) {

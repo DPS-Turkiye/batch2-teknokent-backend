@@ -4,7 +4,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -144,6 +146,24 @@ public class ProgramWeekService {
 					current != null && current == number, !begun, inWeek));
 		}
 		return new ProgramWeeksSoFarResponse(program.getId(), program.getName(), current, weeks);
+	}
+
+	/**
+	 * The program of a participant and the numbers of its weeks they may see by today: those of {@link #weeksSoFar}.
+	 */
+	public record ParticipantWeeks(UUID programId, Set<Integer> weeks) {
+	}
+
+	/** Open to the same people as {@link #thisWeek}; anyone else gets 403. */
+	@Transactional(readOnly = true)
+	public ParticipantWeeks participantWeeks(UUID actorId, @Nullable UUID programId) {
+		return participantWeeks(actorId, programId, LocalDate.now(MeetingSlotTimes.APP_ZONE));
+	}
+
+	ParticipantWeeks participantWeeks(UUID actorId, @Nullable UUID programId, LocalDate today) {
+		ProgramWeeksSoFarResponse reached = weeksSoFar(actorId, programId, today);
+		return new ParticipantWeeks(reached.programId(),
+				reached.weeks().stream().map(week -> week.plan().week()).collect(Collectors.toUnmodifiableSet()));
 	}
 
 	private static boolean laterPrintedWeekBegun(ProgramSchedule schedule, List<ProgramWeek> plan, int week,
