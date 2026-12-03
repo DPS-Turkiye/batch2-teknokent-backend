@@ -8,6 +8,7 @@
 | [AI features](ai.md) | see what goes to the AI provider, how each feature can be switched off, and the fallbacks |
 | [Configuration](configuration.md) | look up an environment variable |
 | [Deployment](deployment.md) | follow CI, a release and what runs in production |
+| [Vexa cost report](vexa-cost-report.md) | see what the Vexa EC2 server costs and what its start/stop schedule saves |
 
 The rules every change follows (layers, errors, time zones, texts, null safety) are in [AGENTS.md](../AGENTS.md);
 the build enforces most of them. Local multi-edition and Moodle setups have their own guides in
