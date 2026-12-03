@@ -355,6 +355,18 @@ class MeetingServiceTest {
 	}
 
 	@Test
+	void logMeetingRefusesToRecordAMeetingAsCompletedBeforeItStarts() {
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
+		LogMeetingRequest early = new LogMeetingRequest(mentorId, Instant.now().plus(1, ChronoUnit.DAYS), 45, null,
+				null, null, MeetingStatus.COMPLETED, null, false);
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, early))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessage("Görüşme ancak başlama saatinden sonra tamamlandı olarak işaretlenebilir.");
+		verify(meetingRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
 	void logMeetingRefusesARecordedMeetingWhenEveryBotIsBusy() {
 		Instant at = Instant.parse("2026-09-10T10:00:00Z");
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
@@ -975,6 +987,48 @@ class MeetingServiceTest {
 		assertThat(nextWeek.getBotDispatchedAt()).isNull();
 	}
 
+	@Test
+	void updateRefusesToCompleteAMeetingThatHasNotStartedForTheMentorAndTheTeam() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().plus(2, ChronoUnit.DAYS));
+		meeting.setMeetLink("https://meet.google.com/abc-defg-hij");
+		UUID menteeId = UUID.randomUUID();
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(domainLookupService.requireUser(menteeId)).thenReturn(teamMember(menteeId));
+
+		for (UUID actorId : List.of(mentorId, menteeId)) {
+			assertThatThrownBy(() -> meetingService.update(meeting.getId(), actorId,
+					new UpdateMeetingRequest("Notlar", null, MeetingStatus.COMPLETED, true, null, null)))
+					.isInstanceOf(InvalidRequestException.class)
+					.hasMessage("Görüşme ancak başlama saatinden sonra tamamlandı olarak işaretlenebilir.");
+		}
+
+		assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+		assertThat(meeting.getBotDispatchedAt()).isNull();
+		assertThat(meeting.getNotes()).isNull();
+		verify(meetingRepository, never()).findByMeetLinkAndScheduledAt(any(), any());
+		verify(meetingRepository, never()).saveAll(any());
+		verify(meetingRepository, never()).saveAndFlush(any(Meeting.class));
+	}
+
+	@Test
+	void updateStillLetsTheMentorCancelOrWriteNotesForAMeetingThatHasNotStarted() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().plus(2, ChronoUnit.DAYS));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
+
+		MeetingResponse response = meetingService.update(meeting.getId(), mentorId,
+				new UpdateMeetingRequest("Hazırlık", null, MeetingStatus.CANCELLED, null, null, null));
+
+		assertThat(response.status()).isEqualTo(MeetingStatus.CANCELLED);
+		assertThat(response.notes()).isEqualTo("Hazırlık");
+	}
+
 	private AppUser teamMember(UUID id) {
 		AppUser member = namedUser(id, "Ece Öğrenci", UserRole.MENTEE);
 		member.setOrganization(namedOrganization(organizationId, "Teknokent"));
@@ -1047,6 +1101,18 @@ class MeetingServiceTest {
 		assertThat(meetingService.markBotStopped("abc-defg-hij")).containsExactly(recorded.getId());
 		assertThat(recorded.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
 		assertThat(nextWeek.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+	}
+
+	// The bot joins up to five minutes early; leaving then is not the meeting ending.
+	@Test
+	void markBotStoppedLeavesAMeetingWhoseBotLeftBeforeTheStart() {
+		Meeting startsSoon = linkedMeeting(Instant.now().plus(3, ChronoUnit.MINUTES), 45);
+		startsSoon.setBotDispatchedAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(
+				MeetingStatus.SCHEDULED, "abc-defg-hij")).thenReturn(List.of(startsSoon));
+
+		assertThat(meetingService.markBotStopped("abc-defg-hij")).isEmpty();
+		assertThat(startsSoon.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
 	}
 
 	@Test

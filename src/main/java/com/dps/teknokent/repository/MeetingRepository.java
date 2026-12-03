@@ -103,12 +103,14 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			where m.id in :ids and m.botDispatchedAt is null""")
 	int markBotDispatched(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
+	// The dispatcher sends bots a few minutes early; a link that is already over then says nothing about this meeting.
 	@Transactional
 	@Modifying
 	@Query("""
 			update Meeting m set m.botDispatchedAt = :at, m.updatedAt = :at,
 			m.status = com.dps.teknokent.domain.MeetingStatus.COMPLETED
-			where m.id in :ids and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+			where m.id in :ids and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED
+			and m.scheduledAt <= :at""")
 	int markEndedAtProvider(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
 	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(
