@@ -70,9 +70,11 @@ public class AppUserService {
 				.toList();
 	}
 
+	/** The e-mail only where {@link PersonAccessService#seesEmail} allows. */
 	@Transactional(readOnly = true)
 	public UserResponse findById(UUID actorId, UUID id) {
-		return UserResponse.fromEntity(personAccessService.requireAccountVisible(actorId, id));
+		UserResponse account = UserResponse.fromEntity(personAccessService.requireAccountVisible(actorId, id));
+		return personAccessService.seesEmail(actorId, id) ? account : account.withoutEmail();
 	}
 
 	@Transactional(readOnly = true)
@@ -88,12 +90,14 @@ public class AppUserService {
 				.orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
 	}
 
+	/** Phone and contact preferences for the person and admins; the e-mail where {@code seesEmail} allows. */
 	@Transactional(readOnly = true)
 	public UserProfileResponse findProfile(UUID actorId, UUID id) {
 		AppUser person = personAccessService.requireAccountVisible(actorId, id);
-		return personAccessService.seesContactDetails(actorId, id)
+		UserProfileResponse profile = personAccessService.seesContactDetails(actorId, id)
 				? UserProfileResponse.fromEntity(person)
 				: UserProfileResponse.withoutContactDetails(person);
+		return personAccessService.seesEmail(actorId, id) ? profile : profile.withoutEmail();
 	}
 
 	@Transactional

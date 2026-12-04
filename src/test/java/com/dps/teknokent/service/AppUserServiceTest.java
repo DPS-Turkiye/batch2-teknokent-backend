@@ -133,6 +133,7 @@ class AppUserServiceTest {
 				"Ürün ve Araştırma Direktörü");
 
 		when(personAccessService.requireAccountVisible(id, id)).thenReturn(user);
+		when(personAccessService.seesEmail(id, id)).thenReturn(true);
 
 		var result = appUserService.findById(id, id);
 
@@ -176,6 +177,8 @@ class AppUserServiceTest {
 		person.getContactPreferences().add(ContactPreference.IN_APP_MESSAGE);
 		when(personAccessService.requireAccountVisible(actorId, id)).thenReturn(person);
 
+		when(personAccessService.seesEmail(actorId, id)).thenReturn(true);
+
 		when(personAccessService.seesContactDetails(actorId, id)).thenReturn(false);
 		var shared = appUserService.findProfile(actorId, id);
 		assertThat(shared.phone()).isNull();
@@ -187,6 +190,19 @@ class AppUserServiceTest {
 		var full = appUserService.findProfile(actorId, id);
 		assertThat(full.phone()).isEqualTo("+90 555 000 00 00");
 		assertThat(full.contactPreferences()).hasSize(1);
+	}
+
+	@Test
+	void findByIdAndFindProfileLeaveTheEmailOutWhereTheAccessCheckSays() {
+		UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000316");
+		UUID id = UUID.fromString("00000000-0000-0000-0000-000000000317");
+		AppUser mentor = user(id, "mentor@example.test", "Dr. Kemal Arslan", UserRole.MENTOR, null, "Mentor");
+		when(personAccessService.requireAccountVisible(actorId, id)).thenReturn(mentor);
+		when(personAccessService.seesEmail(actorId, id)).thenReturn(false);
+
+		assertThat(appUserService.findById(actorId, id).email()).isNull();
+		assertThat(appUserService.findById(actorId, id).fullName()).isEqualTo("Dr. Kemal Arslan");
+		assertThat(appUserService.findProfile(actorId, id).email()).isNull();
 	}
 
 	@Test

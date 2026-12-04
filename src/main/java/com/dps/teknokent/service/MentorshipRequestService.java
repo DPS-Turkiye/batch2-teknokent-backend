@@ -90,6 +90,7 @@ public class MentorshipRequestService {
 	private final ActivityMailService activityMailService;
 	private final NotificationPreferenceService notificationPreferenceService;
 	private final StartupAccessService startupAccessService;
+	private final MentorEmailAccess mentorEmailAccess;
 
 	/**
 	 * The caller names one of their own scopes; none named is their own team's, never "everyone".
@@ -494,17 +495,18 @@ public class MentorshipRequestService {
 	}
 
 	/**
-	 * Under the same rule as {@link #findById(UUID, UUID)}.
+	 * Under the same rule as {@link #findById(UUID, UUID)}, with e-mails only where {@link MentorEmailAccess}
+	 * allows.
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorProfileResponse> findAlternatives(UUID id, UUID actorId) {
 		MentorshipRequest request = requireReadable(id, actorId);
 		UUID current = request.getMentor().getId();
-		if (request.getProgram() == null) {
-			return mentorProfileService.findAllExcept(current);
-		}
-		return mentorProfileService.findAmongExcept(
-				menteeProgramService.acceptedMentorIds(request.getProgram().getId()), current);
+		List<MentorProfileResponse> alternatives = request.getProgram() == null
+				? mentorProfileService.findAllExcept(current)
+				: mentorProfileService.findAmongExcept(
+						menteeProgramService.acceptedMentorIds(request.getProgram().getId()), current);
+		return mentorEmailAccess.asSeenBy(actorId, alternatives);
 	}
 
 	private void saveRecommendationSnapshot(

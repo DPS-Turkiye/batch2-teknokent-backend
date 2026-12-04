@@ -22,10 +22,12 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * it is no startup (the frontend opens no Girişim workspace for it).
  * {@code edition}: which deployment answered; only /api/auth/me fills it, so the frontend can check that it is
  * talking to the backend of its own edition.
+ * {@code email}: null on another person's account when the caller may not reach them by e-mail (a mentee reading
+ * their mentor or their program's coordinator; see {@code PersonAccessService.seesEmail}).
  */
 public record UserResponse(
 		UUID id,
-		String email,
+		@Nullable String email,
 		String fullName,
 		UserRole role,
 		UserAccountStatus status,
@@ -74,6 +76,11 @@ public record UserResponse(
 	public UserResponse withInstitutionKinds(List<IdentityKind> kinds) {
 		return new UserResponse(id, email, fullName, role, status, organizationId, organizationName, jobTitle,
 				signInsRevokedAt, individualMentee, permissions, List.copyOf(kinds), personalOrganization, edition);
+	}
+
+	public UserResponse withoutEmail() {
+		return new UserResponse(id, null, fullName, role, status, organizationId, organizationName, jobTitle,
+				signInsRevokedAt, individualMentee, permissions, institutionKinds, personalOrganization, edition);
 	}
 
 	public UserResponse withEdition(Edition value) {
