@@ -235,7 +235,8 @@ public class AdminOverviewService {
 						meeting.getOrganization().getId(),
 						meeting.getScheduledAt(),
 						// The report only tells held from not held, so a missed meeting reads like a cancelled one.
-						meeting.didNotTakePlace() ? MeetingStatus.CANCELLED : meeting.getStatus()))
+						meeting.didNotTakePlace() ? MeetingStatus.CANCELLED : meeting.getStatus(),
+						meeting.didNotTakePlace() ? null : meeting.getHeldConfirmedAt()))
 				.toList();
 		return new AdminOverviewResponse(
 				programs, users, mentorships, requests, bottlenecks, meetingsLast8Weeks, meetings, requestPairs);

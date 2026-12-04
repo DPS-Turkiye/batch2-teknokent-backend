@@ -519,6 +519,33 @@ class AdminOverviewServiceTest {
 	}
 
 	@Test
+	void aMeetingMarkCarriesWhenTheMentorConfirmedItWasHeldUnlessItDidNotTakePlace() {
+		AppUser admin = person("Platform Yöneticisi", UserRole.ADMIN);
+		AppUser kemal = person("Kemal Arslan", UserRole.MENTOR);
+		Organization vega = organization("Vega");
+		Instant confirmedAt = Instant.now().minus(Duration.ofDays(1));
+		Meeting confirmed = meeting(kemal, vega, Duration.ofDays(2), MeetingStatus.SCHEDULED);
+		confirmed.setHeldConfirmedAt(confirmedAt);
+		Meeting unconfirmed = meeting(kemal, vega, Duration.ofDays(3), MeetingStatus.SCHEDULED);
+		Meeting cancelledAfterConfirming = meeting(kemal, vega, Duration.ofDays(4), MeetingStatus.CANCELLED);
+		cancelledAfterConfirming.setHeldConfirmedAt(confirmedAt);
+		when(domainLookupService.requireUser(admin.getId())).thenReturn(admin);
+		when(appUserRepository.findByStatusNot(UserAccountStatus.DELETED)).thenReturn(List.of(admin, kemal));
+		when(meetingRepository.findAllByOrderByScheduledAtDesc())
+				.thenReturn(List.of(confirmed, unconfirmed, cancelledAfterConfirming));
+
+		var overview = service.overview(admin.getId());
+
+		assertThat(overview.meetings())
+				.extracting(AdminOverviewResponse.MeetingMark::status,
+						AdminOverviewResponse.MeetingMark::heldConfirmedAt)
+				.containsExactly(
+						tuple(MeetingStatus.SCHEDULED, confirmedAt),
+						tuple(MeetingStatus.SCHEDULED, null),
+						tuple(MeetingStatus.CANCELLED, null));
+	}
+
+	@Test
 	void aMentorshipRowSaysHowLongAgoThePairLastMetIgnoringCancelledAndUpcomingMeetings() {
 		AppUser admin = person("Platform Yöneticisi", UserRole.ADMIN);
 		AppUser kemal = person("Kemal Arslan", UserRole.MENTOR);
