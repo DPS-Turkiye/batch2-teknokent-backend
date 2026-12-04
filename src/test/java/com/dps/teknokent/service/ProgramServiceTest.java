@@ -30,6 +30,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.Edition;
+import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
@@ -1030,6 +1031,7 @@ class ProgramServiceTest {
 		});
 		assertThat(detail.mentors()).singleElement().satisfies(mentor -> {
 			assertThat(mentor.mentorId()).isEqualTo(MENTOR_ID);
+			assertThat(mentor.email()).isEqualTo("ece.demir@teknokent.demo");
 			assertThat(mentor.status()).isEqualTo(ProgramMentorStatus.ACCEPTED);
 			assertThat(mentor.role()).isEqualTo("Ürün mentoru");
 		});
@@ -1083,9 +1085,6 @@ class ProgramServiceTest {
 			assertThat(row.invitedBy()).isEqualTo(ProgramMentorInvitedBy.MENTOR);
 		});
 		assertThat(result.get(1).mentors()).isEmpty();
-		assertThat(result).flatMap(ProgramResponse::mentors)
-				.extracting(ProgramMentorResponse::email)
-				.doesNotContain("selin.ak@teknokent.demo");
 	}
 
 	@Test
@@ -1183,6 +1182,29 @@ class ProgramServiceTest {
 		assertThat(programService.findDetail(COORDINATOR_ID, PROGRAM_ID).mentors())
 				.extracting(ProgramMentorResponse::email)
 				.containsExactly("selin.ak@teknokent.demo");
+	}
+
+	@Test
+	void aCoordinatorMentoringInSomeoneElsesProgramSeesNoEmailsThere() {
+		AppUser coordinatingMentor = coordinator();
+		coordinatingMentor.grant(UserRole.MENTOR, PermissionSource.ADMIN, Instant.now());
+		Program someoneElses = program();
+		someoneElses.setCreatedBy(MENTEE_ID);
+		ProgramMentor ownMembership = membershipOf(COORDINATOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED);
+		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinatingMentor);
+		when(domainLookupService.requireUser(MENTEE_ID)).thenReturn(mentee(null));
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(someoneElses));
+		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, COORDINATOR_ID))
+				.thenReturn(Optional.of(ownMembership));
+		when(programMentorRepository.findByProgramIdOrderByCreatedAtAsc(PROGRAM_ID))
+				.thenReturn(
+						List.of(ownMembership, membershipOf(CO_MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED)));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinatingMentor, coMentor()));
+
+		assertThat(coordinatingMentor.has(UserRole.COORDINATOR) && coordinatingMentor.has(UserRole.MENTOR)).isTrue();
+		assertThat(programService.findDetail(COORDINATOR_ID, PROGRAM_ID).mentors())
+				.extracting(ProgramMentorResponse::email)
+				.containsOnlyNulls();
 	}
 
 	private static AppUser coMentor() {

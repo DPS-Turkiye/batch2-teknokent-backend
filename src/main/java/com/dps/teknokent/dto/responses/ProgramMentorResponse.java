@@ -11,7 +11,8 @@ import com.dps.teknokent.domain.ProgramMentorStatus;
 /**
  * A mentor's row in a program.
  *
- * @param email only for the people running the program, and on a mentor's own row; null for anyone else
+ * @param email for the people running the program, and on a mentor's own row in their programs list; null
+ *              for anyone else, including on the program page
  */
 public record ProgramMentorResponse(
 		UUID mentorId,
