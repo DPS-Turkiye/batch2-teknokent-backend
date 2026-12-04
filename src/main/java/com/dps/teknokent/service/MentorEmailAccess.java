@@ -25,6 +25,10 @@ import lombok.RequiredArgsConstructor;
  * Who gets a mentor's e-mail address in the mentor directory, a mentor's profile, recommendations and alternative
  * mentors: the mentor, approved admins, and the approved coordinators of a program the mentor was accepted into.
  * Other mentors and mentees get it as null and reach a mentor through Menton's requests and messages.
+ *
+ * <p>
+ * A coordinator keeps it for a finished program too, as on that program's own page. The mentor's own e-mail
+ * needs no approval check: a pending mentor fills in their profile during onboarding.
  */
 @Service
 @RequiredArgsConstructor
@@ -68,6 +72,8 @@ public class MentorEmailAccess {
 				asSeenBy(actorId, result.mentors()));
 	}
 
+	// MentorProfileResponse.programs() holds only the pools that accepted the mentor, so a request to join or a
+	// coordinator's invite opens nothing.
 	private static boolean inAny(List<MentorProgramResponse> programs, Set<UUID> programIds) {
 		return !programIds.isEmpty() && programs.stream().anyMatch(program -> programIds.contains(program.id()));
 	}

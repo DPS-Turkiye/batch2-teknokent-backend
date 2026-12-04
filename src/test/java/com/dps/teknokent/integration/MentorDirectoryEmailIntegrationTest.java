@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,23 +19,32 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.MeetingMode;
+import com.dps.teknokent.domain.MentorshipRequestFormat;
+import com.dps.teknokent.domain.MentorshipRequestStatus;
+import com.dps.teknokent.domain.MentorshipRequestUrgency;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorProfile;
+import com.dps.teknokent.entity.MentorshipRequest;
+import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramCoordinator;
 import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
+import com.dps.teknokent.repository.MentorshipRequestRepository;
+import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
@@ -42,7 +52,8 @@ import com.dps.teknokent.security.AppUserPrincipal;
 
 /**
  * A mentor's e-mail in the directory and on their profile, per caller: the mentor, admins and the coordinators of
- * the mentor's programs get it; other mentors and mentees, in a program or not, get null.
+ * the mentor's programs get it; other mentors and mentees, in a program or not, get null. The same holds for the
+ * recommendations and a request's alternative mentors.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,6 +75,10 @@ class MentorDirectoryEmailIntegrationTest {
 	private ProgramMentorRepository programMentorRepository;
 	@Autowired
 	private ProgramCoordinatorRepository programCoordinatorRepository;
+	@Autowired
+	private OrganizationRepository organizationRepository;
+	@Autowired
+	private MentorshipRequestRepository mentorshipRequestRepository;
 
 	private AppUser admin;
 	private AppUser mentor;
@@ -144,6 +159,48 @@ class MentorDirectoryEmailIntegrationTest {
 		mockMvc.perform(get(PROFILE, applicant.getId()).with(authentication(signedIn(coordinator))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.email", nullValue()));
+	}
+
+	@Test
+	void aMenteeGetsRecommendedMentorsWithoutEmails() throws Exception {
+		AppUser mentee = user("Mert Can", UserRole.MENTEE);
+		String body = """
+				{"supportArea":"Pazar","summary":"Pazar araştırması","urgency":"THIS_WEEK",
+				"mentorshipFormat":"SINGLE_MEETING","meetingMode":"ONLINE"}""";
+
+		mockMvc.perform(post("/api/mentor-recommendations").with(authentication(signedIn(mentee)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body))
+				.andExpect(status().isOk())
+				.andExpect(emailInDirectory(nullValue()));
+	}
+
+	@Test
+	void aMenteeGetsAlternativeMentorsWithoutEmails() throws Exception {
+		AppUser founder = user("Selin Ak", UserRole.MENTEE);
+		Organization team = new Organization();
+		team.setName("Team TNT");
+		team.setFounder(founder);
+		team = organizationRepository.saveAndFlush(team);
+		founder.setOrganization(team);
+		userRepository.saveAndFlush(founder);
+		MentorshipRequest request = new MentorshipRequest();
+		request.setRequester(founder);
+		request.setMentor(mentor("Ece Kaya"));
+		request.setOrganization(team);
+		request.setRequestedForName(team.getName());
+		request.setSupportArea("Pazar");
+		request.setSummary("Pazar araştırması");
+		request.setUrgency(MentorshipRequestUrgency.THIS_WEEK);
+		request.setMentorshipFormat(MentorshipRequestFormat.SINGLE_MEETING);
+		request.setMeetingMode(MeetingMode.ONLINE);
+		request.setStatus(MentorshipRequestStatus.DECLINED);
+		request = mentorshipRequestRepository.saveAndFlush(request);
+
+		mockMvc.perform(get("/api/mentorship-requests/{id}/alternatives", request.getId())
+				.with(authentication(signedIn(founder))))
+				.andExpect(status().isOk())
+				.andExpect(emailInDirectory(nullValue()));
 	}
 
 	private void assertNoEmail(AppUser caller) throws Exception {
