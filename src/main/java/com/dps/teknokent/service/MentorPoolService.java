@@ -26,6 +26,7 @@ import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.MentorPoolResponse;
+import com.dps.teknokent.dto.responses.MentorProgramApplicationResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.entity.Program;
@@ -38,10 +39,12 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
 import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorInviteRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
 import com.dps.teknokent.util.EmailDomains;
+import com.dps.teknokent.util.ProgramCoordination;
 import com.dps.teknokent.util.ProgramDrafts;
 import com.dps.teknokent.util.Texts;
 
@@ -75,6 +78,8 @@ public class MentorPoolService {
 	private final ProgramEligibilityService programEligibilityService;
 	private final BadgeService badgeService;
 	private final EditionService editionService;
+	private final NotificationService notificationService;
+	private final ProgramCoordinatorRepository programCoordinatorRepository;
 
 	@Transactional(readOnly = true)
 	public List<MentorPoolResponse.Row> pool(UUID actorId, UUID programId) {
@@ -184,13 +189,16 @@ public class MentorPoolService {
 	 * "Onayla ve havuza ekle" / "Reddet". A mentor who asked for programs while signing up is still waiting for
 	 * their account; the coordinator's decision settles it too. Approval approves the account; a rejection
 	 * rejects it only when no other program is still deciding or has taken them.
+	 * <p>
+	 * The mentor's row is locked first: two programs rejecting at once would otherwise each still see the
+	 * other's request open and leave the account waiting with nothing left to decide.
 	 */
 	@Transactional
 	public List<MentorPoolResponse.Row> decide(UUID actorId, UUID programId, UUID mentorId, boolean accepted) {
 		Program program = coordinatorProgramService.requireManagedProgram(actorId, programId);
-		requireAwaitingApproval(programId, mentorId);
-		AppUser mentor = appUserRepository.findById(mentorId)
+		AppUser mentor = appUserRepository.findByIdForUpdate(mentorId)
 				.orElseThrow(() -> new ResourceNotFoundException(Texts.forRequest("error.mentorNotFound", mentorId)));
+		requireAwaitingApproval(programId, mentorId);
 		if (mentor.getStatus() == UserAccountStatus.PENDING && (accepted || !programMentorRepository
 				.existsByMentorIdAndProgramIdNotAndStatusIn(mentorId, programId, OPEN_MEMBERSHIPS))) {
 			mentor.setStatus(accepted ? UserAccountStatus.APPROVED : UserAccountStatus.REJECTED);
@@ -249,8 +257,49 @@ public class MentorPoolService {
 				membership.setCreatedAt(now);
 				programMentorRepository.save(membership);
 			}
+			programs.forEach(program -> tellRunnersOfRequest(program, mentor));
 		}
 		return chosenProgramsOf(mentor);
+	}
+
+	/** Each program's own coordinators decide, so each of them hears about the request to their program. */
+	private void tellRunnersOfRequest(Program program, AppUser mentor) {
+		for (AppUser runner : ProgramCoordination.runners(program, programCoordinatorRepository, appUserRepository)) {
+			notificationService.createAndMail(
+					runner,
+					Texts.get(runner, "notification.joinRequest.title"),
+					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()),
+					"/coordinator/programs/" + program.getId() + "/approvals");
+		}
+	}
+
+	/**
+	 * The programs the mentor asked for, and any they belong to, each with its own coordinator's decision: one
+	 * program can take them while another is still deciding. A coordinator's open invitation is not a request.
+	 */
+	@Transactional(readOnly = true)
+	public List<MentorProgramApplicationResponse> applications(String firebaseUid) {
+		AppUser mentor = requireMentorByFirebaseUid(firebaseUid);
+		List<ProgramMentor> rows = programMentorRepository.findByMentorIdOrderByCreatedAtAsc(mentor.getId()).stream()
+				.filter(membership -> membership.getInvitedBy() == ProgramMentorInvitedBy.MENTOR
+						|| membership.getStatus() == ProgramMentorStatus.ACCEPTED)
+				.toList();
+		if (rows.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, Program> programs = programRepository
+				.findAllById(rows.stream().map(ProgramMentor::getProgramId).toList()).stream()
+				.filter(editionService::serves)
+				.collect(Collectors.toMap(Program::getId, Function.identity()));
+		List<MentorProgramApplicationResponse> applications = new ArrayList<>();
+		for (ProgramMentor membership : rows) {
+			Program program = programs.get(membership.getProgramId());
+			if (program != null) {
+				applications.add(new MentorProgramApplicationResponse(program.getId(), program.getName(),
+						membership.getStatus(), membership.getCreatedAt(), membership.getDecidedAt()));
+			}
+		}
+		return applications;
 	}
 
 	private List<UUID> chosenProgramsOf(AppUser mentor) {

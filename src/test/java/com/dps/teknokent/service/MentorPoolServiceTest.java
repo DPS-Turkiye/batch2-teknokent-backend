@@ -2,6 +2,7 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -35,6 +36,7 @@ import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.responses.MentorProgramApplicationResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.entity.Program;
@@ -48,6 +50,7 @@ import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
 import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorInviteRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
@@ -78,6 +81,10 @@ class MentorPoolServiceTest {
 	private ProgramEligibilityService programEligibilityService;
 	@Mock
 	private BadgeService badgeService;
+	@Mock
+	private NotificationService notificationService;
+	@Mock
+	private ProgramCoordinatorRepository programCoordinatorRepository;
 	@Spy
 	private EditionService editionService = new EditionService("TEKNOKENT");
 
@@ -127,7 +134,7 @@ class MentorPoolServiceTest {
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
 				.thenReturn(Optional.of(membership(mentor.getId(), ProgramMentorInvitedBy.MENTOR)));
-		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 
 		service.decide(ELIF, PROGRAM_ID, mentor.getId(), true);
 
@@ -251,7 +258,7 @@ class MentorPoolServiceTest {
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
 				.thenReturn(Optional.of(membership(mentor.getId(), ProgramMentorInvitedBy.MENTOR)));
-		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 		return mentor;
 	}
 
@@ -563,6 +570,9 @@ class MentorPoolServiceTest {
 		ProgramMentor alreadyAccepted = membership(mentorId, ProgramMentorInvitedBy.MENTOR);
 		alreadyAccepted.setStatus(ProgramMentorStatus.ACCEPTED);
 
+		when(appUserRepository.findByIdForUpdate(mentorId))
+				.thenReturn(Optional.of(user(mentorId, UserRole.MENTOR, UserAccountStatus.APPROVED)));
+
 		for (ProgramMentor notWaiting : List.of(invitedByCoordinator, alreadyAccepted)) {
 			when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentorId))
 					.thenReturn(Optional.of(notWaiting));
@@ -574,7 +584,9 @@ class MentorPoolServiceTest {
 					.isInstanceOf(InvalidRequestException.class)
 					.hasMessage("Bu mentor bir karar beklemiyor.");
 		}
-		verifyNoInteractions(programService, badgeService, appUserRepository);
+		verifyNoInteractions(programService, badgeService);
+		verify(appUserRepository, never()).findById(any());
+		verify(appUserRepository, never()).save(any());
 	}
 
 	@Test
@@ -601,7 +613,7 @@ class MentorPoolServiceTest {
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.APPROVED);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
 				.thenReturn(Optional.of(membership(mentor.getId(), ProgramMentorInvitedBy.MENTOR)));
-		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 
 		service.decide(ELIF, PROGRAM_ID, mentor.getId(), false);
 
@@ -610,7 +622,145 @@ class MentorPoolServiceTest {
 		verify(programService).settleMentorRequest(program, mentor.getId(), false);
 	}
 
+	@Test
+	void oneProgramTakingTheMentorLeavesTheirRequestToAnotherProgramWaitingForItsOwnCoordinator() {
+		Program first = program();
+		when(coordinatorProgramService.requireManagedProgram(ELIF, PROGRAM_ID)).thenReturn(first);
+		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
+				.thenReturn(Optional.of(membership(mentor.getId(), ProgramMentorInvitedBy.MENTOR)));
+
+		service.decide(ELIF, PROGRAM_ID, mentor.getId(), true);
+
+		assertThat(mentor.getStatus()).isEqualTo(UserAccountStatus.APPROVED);
+		verify(programService).settleMentorRequest(first, mentor.getId(), true);
+		verify(programService, never()).settleMentorRequest(
+				org.mockito.ArgumentMatchers.argThat(program -> !PROGRAM_ID.equals(program.getId())), any(),
+				org.mockito.ArgumentMatchers.anyBoolean());
+		verify(programMentorRepository, never()).save(any());
+	}
+
+	// Two programs rejecting at once must not each see the other's request still open.
+	@Test
+	void aDecisionLocksTheMentorBeforeReadingTheirOtherRequests() {
+		AppUser mentor = awaitingDecision();
+
+		service.decide(ELIF, PROGRAM_ID, mentor.getId(), false);
+
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(appUserRepository, programMentorRepository,
+				programService);
+		order.verify(appUserRepository).findByIdForUpdate(mentor.getId());
+		order.verify(programMentorRepository).findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId());
+		order.verify(programMentorRepository).existsByMentorIdAndProgramIdNotAndStatusIn(
+				org.mockito.ArgumentMatchers.eq(mentor.getId()), org.mockito.ArgumentMatchers.eq(PROGRAM_ID), any());
+		order.verify(programService).settleMentorRequest(any(), org.mockito.ArgumentMatchers.eq(mentor.getId()),
+				org.mockito.ArgumentMatchers.eq(false));
+		verify(appUserRepository, never()).findById(any());
+	}
+
 	// --- Onboarding's program step ---
+
+	@Test
+	void eachNewlyTickedProgramsCoordinatorsHearOfTheRequestAndNobodyElse() {
+		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
+		mentor.setFullName("Ayşe Kaya");
+		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
+		ProgramMentor alreadyAsked = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		when(programMentorRepository.findByMentorIdOrderByCreatedAtAsc(mentor.getId()))
+				.thenReturn(List.of(alreadyAsked));
+		AppUser coordinatorA = user(UUID.randomUUID(), UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		AppUser coordinatorB = user(UUID.randomUUID(), UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		Program programA = programNamed(UUID.randomUUID(), "Build");
+		programA.setCreatedBy(coordinatorA.getId());
+		Program programB = programNamed(UUID.randomUUID(), "Growth");
+		programB.setCreatedBy(coordinatorB.getId());
+		when(programRepository.findAllById(List.of(programA.getId(), programB.getId())))
+				.thenReturn(List.of(programA, programB));
+		when(appUserRepository.findAllById(any())).thenAnswer(call -> {
+			Iterable<?> ids = call.getArgument(0);
+			List<AppUser> found = new ArrayList<>();
+			for (Object id : ids) {
+				for (AppUser runner : List.of(coordinatorA, coordinatorB)) {
+					if (runner.getId().equals(id)) {
+						found.add(runner);
+					}
+				}
+			}
+			return found;
+		});
+
+		service.choosePrograms("uid-1",
+				List.of(alreadyAsked.getProgramId(), programA.getId(), programB.getId()));
+
+		verify(notificationService).createAndMail(eq(coordinatorA), anyString(),
+				eq(Texts.get(coordinatorA, "notification.joinRequest.body", "Ayşe Kaya", "Build")),
+				eq("/coordinator/programs/" + programA.getId() + "/approvals"));
+		verify(notificationService).createAndMail(eq(coordinatorB), anyString(),
+				eq(Texts.get(coordinatorB, "notification.joinRequest.body", "Ayşe Kaya", "Growth")),
+				eq("/coordinator/programs/" + programB.getId() + "/approvals"));
+		org.mockito.Mockito.verifyNoMoreInteractions(notificationService);
+	}
+
+	@Test
+	void untickingOrKeepingProgramsTellsNoCoordinator() {
+		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
+		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
+		ProgramMentor kept = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		ProgramMentor unticked = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		when(programMentorRepository.findByMentorIdOrderByCreatedAtAsc(mentor.getId()))
+				.thenReturn(List.of(kept, unticked));
+
+		service.choosePrograms("uid-1", List.of(kept.getProgramId()));
+
+		verify(programMentorRepository).delete(unticked);
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void aMentorSeesEachProgramsOwnDecisionButNotAnOpenInvitationOrTheOtherEdition() {
+		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.APPROVED);
+		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
+		ProgramMentor taken = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.ACCEPTED);
+		taken.setDecidedAt(Instant.parse("2026-12-02T09:00:00Z"));
+		ProgramMentor waiting = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		ProgramMentor refused = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.REJECTED);
+		ProgramMentor invitation = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		invitation.setInvitedBy(ProgramMentorInvitedBy.COORDINATOR);
+		ProgramMentor otherEdition = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
+		when(programMentorRepository.findByMentorIdOrderByCreatedAtAsc(mentor.getId()))
+				.thenReturn(List.of(taken, waiting, refused, invitation, otherEdition));
+		Program peer = programNamed(otherEdition.getProgramId(), "Akran");
+		peer.setProgramType(ProgramType.PEER_MENTORING);
+		when(programRepository.findAllById(List.of(taken.getProgramId(), waiting.getProgramId(),
+				refused.getProgramId(), otherEdition.getProgramId())))
+				.thenReturn(List.of(peer, programNamed(refused.getProgramId(), "Scale"),
+						programNamed(waiting.getProgramId(), "Growth"), programNamed(taken.getProgramId(), "Build")));
+
+		var applications = service.applications("uid-1");
+
+		assertThat(applications).extracting(MentorProgramApplicationResponse::programName,
+				MentorProgramApplicationResponse::status)
+				.containsExactly(
+						tuple("Build", ProgramMentorStatus.ACCEPTED),
+						tuple("Growth", ProgramMentorStatus.PENDING),
+						tuple("Scale", ProgramMentorStatus.REJECTED));
+		assertThat(applications.get(0).decidedAt()).isEqualTo(Instant.parse("2026-12-02T09:00:00Z"));
+		assertThat(applications.get(1).decidedAt()).isNull();
+		assertThat(applications.get(1).appliedAt()).isEqualTo(waiting.getCreatedAt());
+	}
+
+	@Test
+	void aMentorWithNoRequestsSeesNoneAndOnlyAMentorMayAsk() {
+		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
+		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
+		when(appUserRepository.findByFirebaseUid("uid-2"))
+				.thenReturn(Optional.of(user(UUID.randomUUID(), UserRole.MENTEE, UserAccountStatus.PENDING)));
+
+		assertThat(service.applications("uid-1")).isEmpty();
+		assertThatThrownBy(() -> service.applications("uid-2")).isInstanceOf(InvalidRequestException.class);
+		verifyNoInteractions(programRepository);
+	}
 
 	@Test
 	void onboardingShowsTheProgramsAMentorAskedForOrBelongsToButNotARejection() {
@@ -842,6 +992,13 @@ class MentorPoolServiceTest {
 				return null;
 			}
 		};
+	}
+
+	private static Program programNamed(UUID id, String name) {
+		Program program = program();
+		program.setId(id);
+		program.setName(name);
+		return program;
 	}
 
 	private static Program program() {
