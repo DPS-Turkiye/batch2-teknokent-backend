@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -105,6 +106,8 @@ class MentorProfileServiceTest {
 	private CoordinatorProgramService coordinatorProgramService;
 	@Mock
 	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
+	@Mock
+	private MentorEmailAccess mentorEmailAccess;
 
 	private MentorProfileService mentorProfileService;
 
@@ -117,7 +120,12 @@ class MentorProfileServiceTest {
 				mentorProfileRepository, mentorAvailabilityRuleRepository, mentorAvailabilityExceptionRepository,
 				mentorAvailabilitySlotRepository,
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
-				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService);
+				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess);
+		// Who gets e-mails is MentorEmailAccessTest's; here the rule hands every list back as it was.
+		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), anyList()))
+				.thenAnswer(call -> call.getArgument(1));
+		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), any(MentorProfileResponse.class)))
+				.thenAnswer(call -> call.getArgument(1));
 	}
 
 	private AppUser mentor() {
@@ -1384,5 +1392,36 @@ class MentorProfileServiceTest {
 		when(menteeProgramService.reachableMentorIds(admin)).thenReturn(Optional.empty());
 
 		assertThat(mentorProfileService.findReachable(admin)).hasSize(1);
+	}
+
+	@Test
+	void findReachable_answersWhatTheEmailRuleLeavesTheCaller() {
+		UUID mentee = UUID.randomUUID();
+		MentorProfile only = new MentorProfile();
+		only.setId(mentorId);
+		only.setUser(mentor());
+		when(mentorProfileRepository.findAllByUserStatusOrderBySortOrderAsc(UserAccountStatus.APPROVED))
+				.thenReturn(List.of(only));
+		when(menteeProgramService.reachableMentorIds(mentee)).thenReturn(Optional.empty());
+		when(mentorEmailAccess.asSeenBy(eq(mentee), argThat((List<MentorProfileResponse> mentors) -> mentors
+				.size() == 1 && mentors.getFirst().id().equals(mentorId))))
+				.thenAnswer(call -> call.<List<MentorProfileResponse>>getArgument(1).stream()
+						.map(MentorProfileResponse::withoutEmail)
+						.toList());
+
+		assertThat(mentorProfileService.findReachable(mentee)).singleElement()
+				.satisfies(seen -> assertThat(seen.email()).isNull());
+	}
+
+	@Test
+	void findReadable_answersWhatTheEmailRuleLeavesTheCaller() {
+		UUID mentee = UUID.randomUUID();
+		when(mentorProfileRepository.findOneById(mentorId))
+				.thenReturn(Optional.of(profileOf(UserAccountStatus.APPROVED)));
+		when(mentorEmailAccess.asSeenBy(eq(mentee), argThat((MentorProfileResponse mentor) -> mentor != null
+				&& mentorId.equals(mentor.id()))))
+				.thenAnswer(call -> call.<MentorProfileResponse>getArgument(1).withoutEmail());
+
+		assertThat(mentorProfileService.findReadable(mentorId, mentee).email()).isNull();
 	}
 }
