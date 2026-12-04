@@ -83,6 +83,7 @@ it and the room it subscribes to.
 |---|---|---|
 | Transcript bot | `MeetingTranscriptBotScheduler` | Sends the meeting bot near each recorded meeting's start; the watchdog stops it and stores the transcript and report |
 | Reminders | `NotificationReminderScheduler` | Meeting reminders 30 minutes before, task deadlines the day before (push + in-app) |
+| Weekly availability mails | `MentorAvailabilityWeekScheduler` | Monday 10:00 and 12:00 (Istanbul) mails asking mentors to update or confirm their times; marked per mentor and week (`mentor_availability_week`) |
 | User deletion cleanup | `UserDeletionCleanupScheduler` | Finishes deletions whose outside cleanup (Firebase, S3) failed |
 
 The scheduler pool has a thread per job, so a slow job does not delay the others. Long AI work (meeting reports,

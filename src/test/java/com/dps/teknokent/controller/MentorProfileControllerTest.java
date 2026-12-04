@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,8 +33,10 @@ import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
+import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
+import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -47,6 +51,8 @@ class MentorProfileControllerTest {
 	private MentorProfileService mentorProfileService;
 	@MockitoBean
 	private MentorRatingService mentorRatingService;
+	@MockitoBean
+	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 
 	@Test
 	void requiresAuthentication() throws Exception {
@@ -305,5 +311,69 @@ class MentorProfileControllerTest {
 		mockMvc.perform(get("/api/mentors/{id}/availability", mentor).with(user("test-user")))
 				.andExpect(status().isUnauthorized());
 		verifyNoInteractions(mentorProfileService);
+	}
+
+	@Test
+	void givesAMentorTheirOwnAvailabilityWeek() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		when(mentorAvailabilityWeekService.current(signedIn)).thenReturn(new MentorAvailabilityWeekResponse(
+				LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13), null, null, true));
+
+		mockMvc.perform(get("/api/mentors/{id}/availability-week", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.weekStart").value("2026-12-07"))
+				.andExpect(jsonPath("$.weekEnd").value("2026-12-13"))
+				.andExpect(jsonPath("$.confirmedAt").doesNotExist())
+				.andExpect(jsonPath("$.promptDue").value(true));
+	}
+
+	@Test
+	void confirmsAndDismissesTheSignedInMentorsWeek() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		Instant now = Instant.parse("2026-12-08T08:00:00Z");
+		when(mentorAvailabilityWeekService.confirm(signedIn)).thenReturn(new MentorAvailabilityWeekResponse(
+				LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13), now, null, false));
+		when(mentorAvailabilityWeekService.dismiss(signedIn)).thenReturn(new MentorAvailabilityWeekResponse(
+				LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13), null, now, false));
+
+		mockMvc.perform(post("/api/mentors/{id}/availability-week/confirm", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.confirmedAt").value("2026-12-08T08:00:00Z"))
+				.andExpect(jsonPath("$.promptDue").value(false));
+		mockMvc.perform(post("/api/mentors/{id}/availability-week/dismiss", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.dismissedAt").value("2026-12-08T08:00:00Z"));
+	}
+
+	@Test
+	void refusesAnotherMentorsAvailabilityWeek() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		UUID otherMentor = UUID.fromString("00000000-0000-0000-0000-000000000802");
+
+		mockMvc.perform(get("/api/mentors/{id}/availability-week", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/mentors/{id}/availability-week/confirm", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/mentors/{id}/availability-week/dismiss", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(mentorAvailabilityWeekService);
+	}
+
+	@Test
+	void theAvailabilityWeekNeedsASignedInCaller() throws Exception {
+		UUID mentor = UUID.fromString("00000000-0000-0000-0000-000000000801");
+
+		mockMvc.perform(get("/api/mentors/{id}/availability-week", mentor)).andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/api/mentors/{id}/availability-week/confirm", mentor))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(mentorAvailabilityWeekService);
 	}
 }

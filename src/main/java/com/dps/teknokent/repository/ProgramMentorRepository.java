@@ -1,5 +1,6 @@
 package com.dps.teknokent.repository;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,8 @@ import org.springframework.data.repository.query.Param;
 
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
+import com.dps.teknokent.domain.ProgramStatus;
+import com.dps.teknokent.domain.ProgramType;
 import com.dps.teknokent.entity.ProgramMentor;
 
 import jakarta.persistence.LockModeType;
@@ -76,4 +79,36 @@ public interface ProgramMentorRepository extends JpaRepository<ProgramMentor, UU
 	List<ProgramMentor> findByProgramIdIn(Collection<UUID> programIds);
 
 	List<ProgramMentor> findByProgramIdInOrderByCreatedAtAsc(Collection<UUID> programIds);
+
+	/** Mentors accepted into a program of {@code type} that is {@code programStatus} and runs during the given days. */
+	@Query("""
+			SELECT DISTINCT pm.mentorId
+			FROM ProgramMentor pm, Program p
+			WHERE p.id = pm.programId AND pm.status = :status AND p.status = :programStatus
+				AND p.programType = :type
+				AND (p.startDate IS NULL OR p.startDate <= :lastDay)
+				AND (p.endDate IS NULL OR p.endDate >= :firstDay)
+			""")
+	List<UUID> findMentorIdsInProgramsRunning(
+			@Param("status") ProgramMentorStatus status,
+			@Param("programStatus") ProgramStatus programStatus,
+			@Param("type") ProgramType type,
+			@Param("firstDay") LocalDate firstDay,
+			@Param("lastDay") LocalDate lastDay);
+
+	@Query("""
+			SELECT COUNT(pm) > 0
+			FROM ProgramMentor pm, Program p
+			WHERE p.id = pm.programId AND pm.mentorId = :mentorId AND pm.status = :status
+				AND p.status = :programStatus AND p.programType = :type
+				AND (p.startDate IS NULL OR p.startDate <= :lastDay)
+				AND (p.endDate IS NULL OR p.endDate >= :firstDay)
+			""")
+	boolean isMentorInProgramRunning(
+			@Param("mentorId") UUID mentorId,
+			@Param("status") ProgramMentorStatus status,
+			@Param("programStatus") ProgramStatus programStatus,
+			@Param("type") ProgramType type,
+			@Param("firstDay") LocalDate firstDay,
+			@Param("lastDay") LocalDate lastDay);
 }

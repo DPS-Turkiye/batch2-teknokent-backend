@@ -6,6 +6,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,7 +70,7 @@ public class MailService {
 
 	/** Sends right away and says whether SES accepted it; a bounce reported later is not seen here. */
 	public boolean sendNow(String to, String subject, String body) {
-		return isConfigured() && to != null && !to.isBlank() && send(to, subject, body);
+		return isConfigured() && to != null && !to.isBlank() && send(to, subject, body, null);
 	}
 
 	public void sendAfterCommit(String to, String subject, String body) {
@@ -78,11 +79,17 @@ public class MailService {
 
 	/** Asks {@code wanted} just before sending, so a lookup that fails cannot roll back the action. */
 	public void sendAfterCommit(String to, String subject, String body, BooleanSupplier wanted) {
+		sendAfterCommit(to, subject, body, null, wanted);
+	}
+
+	/** As above, with an HTML twin of {@code body} for mail programs that show it; {@code body} stays the text part. */
+	public void sendAfterCommit(String to, String subject, String body, @Nullable String html,
+			BooleanSupplier wanted) {
 		if (fromAddress.isEmpty() || to == null || to.isBlank()) {
 			return;
 		}
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-			sendIfWanted(to, subject, body, wanted);
+			sendIfWanted(to, subject, body, html, wanted);
 			return;
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -93,11 +100,11 @@ public class MailService {
 				try {
 					afterCommitExecutor.execute(() -> {
 						waitForTurn();
-						sendIfWanted(to, subject, body, wanted);
+						sendIfWanted(to, subject, body, html, wanted);
 					});
 				} catch (RejectedExecutionException shuttingDown) {
 					// Only while shutting down; this inline send does hold the connection.
-					sendIfWanted(to, subject, body, wanted);
+					sendIfWanted(to, subject, body, html, wanted);
 				}
 			}
 		});
@@ -122,17 +129,22 @@ public class MailService {
 		}
 	}
 
-	private void sendIfWanted(String to, String subject, String body, BooleanSupplier wanted) {
+	private void sendIfWanted(String to, String subject, String body, @Nullable String html,
+			BooleanSupplier wanted) {
 		try {
 			if (wanted.getAsBoolean()) {
-				send(to, subject, body);
+				send(to, subject, body, html);
 			}
 		} catch (RuntimeException error) {
 			log.warn("Email to {} failed: {}", to, error.getMessage());
 		}
 	}
 
-	private boolean send(String to, String subject, String body) {
+	private boolean send(String to, String subject, String body, @Nullable String html) {
+		Body.Builder content = Body.builder().text(utf8(body));
+		if (html != null) {
+			content.html(utf8(html));
+		}
 		try {
 			sesClient.sendEmail(SendEmailRequest.builder()
 					.fromEmailAddress(fromAddress)
@@ -140,7 +152,7 @@ public class MailService {
 					.content(EmailContent.builder()
 							.simple(Message.builder()
 									.subject(utf8(subject))
-									.body(Body.builder().text(utf8(body)).build())
+									.body(content.build())
 									.build())
 							.build())
 					.build());

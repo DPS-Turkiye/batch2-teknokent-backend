@@ -22,10 +22,12 @@ import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityRuleResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySettingsResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySlotResponse;
+import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.security.CurrentActor;
+import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -41,6 +43,7 @@ public class MentorProfileController {
 
 	private final MentorProfileService mentorProfileService;
 	private final MentorRatingService mentorRatingService;
+	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 
 	/** A mentee in a program sees only that program's accepted mentors; everyone else sees them all. */
 	@GetMapping
@@ -85,6 +88,25 @@ public class MentorProfileController {
 			@Valid @RequestBody UpdateMentorAvailabilitySettingsRequest request) {
 		requireOwn(id, "You can only edit your own availability settings");
 		return mentorProfileService.updateAvailabilitySettings(id, request);
+	}
+
+	/** This week's "are your times still right?" check for the signed-in mentor. */
+	@GetMapping("/{id}/availability-week")
+	public MentorAvailabilityWeekResponse findAvailabilityWeek(@PathVariable UUID id) {
+		requireOwn(id, "You can only read your own availability");
+		return mentorAvailabilityWeekService.current(id);
+	}
+
+	@PostMapping("/{id}/availability-week/confirm")
+	public MentorAvailabilityWeekResponse confirmAvailabilityWeek(@PathVariable UUID id) {
+		requireOwn(id, "You can only change your own availability");
+		return mentorAvailabilityWeekService.confirm(id);
+	}
+
+	@PostMapping("/{id}/availability-week/dismiss")
+	public MentorAvailabilityWeekResponse dismissAvailabilityWeek(@PathVariable UUID id) {
+		requireOwn(id, "You can only change your own availability");
+		return mentorAvailabilityWeekService.dismiss(id);
 	}
 
 	@PostMapping("/{id}/availability-rules")

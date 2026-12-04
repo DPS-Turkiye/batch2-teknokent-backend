@@ -48,4 +48,30 @@ public final class EmailHtml {
 	public static String escape(String text) {
 		return HtmlUtils.htmlEscape(text, "UTF-8");
 	}
+
+	/**
+	 * A plain-text mail as HTML: each line escaped, and the line that is exactly {@code url} turned into a button
+	 * reading {@code label}. The text part keeps the address, for mail programs that show no HTML.
+	 */
+	public static String textWithButton(String text, String url, String label) {
+		StringBuilder html = new StringBuilder();
+		for (String paragraph : text.strip().split("\n{2,}")) {
+			html.append("<p style=\"margin:0 0 16px;font:14px/1.5 Arial,sans-serif;color:#22262b\">");
+			String[] lines = paragraph.split("\n");
+			for (int index = 0; index < lines.length; index++) {
+				if (index > 0) {
+					html.append("<br>");
+				}
+				html.append(lines[index].strip().equals(url) ? button(url, label) : escape(lines[index]));
+			}
+			html.append("</p>");
+		}
+		return html.toString();
+	}
+
+	private static String button(String url, String label) {
+		return "<a href=\"" + escape(url) + "\" style=\"display:inline-block;margin-top:8px;padding:10px 18px;"
+				+ "border-radius:8px;background:#26a4ff;color:#ffffff;font-weight:bold;text-decoration:none\">"
+				+ escape(label) + "</a>";
+	}
 }

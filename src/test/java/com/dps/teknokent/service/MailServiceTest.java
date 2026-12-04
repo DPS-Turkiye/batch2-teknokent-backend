@@ -175,4 +175,29 @@ class MailServiceTest {
 
 		assertThat(mailService.link("/mentor-dashboard")).isEqualTo("https://menton.com.tr/mentor-dashboard");
 	}
+
+	@Test
+	void sendsAnHtmlTwinNextToTheTextWhenGivenOne() {
+		MailService mailService = new MailService(sesClient, "noreply@menton.com.tr", "https://menton.com.tr",
+				Runnable::run);
+
+		mailService.sendAfterCommit("mentor@tekno.com", "Konu", "Metin", "<p>Metin</p>", () -> true);
+
+		ArgumentCaptor<SendEmailRequest> captor = ArgumentCaptor.forClass(SendEmailRequest.class);
+		verify(sesClient).sendEmail(captor.capture());
+		assertThat(captor.getValue().content().simple().body().text().data()).isEqualTo("Metin");
+		assertThat(captor.getValue().content().simple().body().html().data()).isEqualTo("<p>Metin</p>");
+	}
+
+	@Test
+	void aTextMailHasNoHtmlPart() {
+		MailService mailService = new MailService(sesClient, "noreply@menton.com.tr", "https://menton.com.tr",
+				Runnable::run);
+
+		mailService.sendAfterCommit("mentor@tekno.com", "Konu", "Metin");
+
+		ArgumentCaptor<SendEmailRequest> captor = ArgumentCaptor.forClass(SendEmailRequest.class);
+		verify(sesClient).sendEmail(captor.capture());
+		assertThat(captor.getValue().content().simple().body().html()).isNull();
+	}
 }
