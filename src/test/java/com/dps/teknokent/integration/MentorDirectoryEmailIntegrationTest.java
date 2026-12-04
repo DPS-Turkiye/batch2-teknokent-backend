@@ -2,6 +2,7 @@ package com.dps.teknokent.integration;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.hamcrest.Matcher;
@@ -53,7 +55,8 @@ import com.dps.teknokent.security.AppUserPrincipal;
 /**
  * A mentor's e-mail in the directory and on their profile, per caller: the mentor, admins and the coordinators of
  * the mentor's programs get it; other mentors and mentees, in a program or not, get null. The same holds for the
- * recommendations and a request's alternative mentors.
+ * recommendations, a request's alternative mentors, and a mentor's account and profile under /api/users. A null
+ * e-mail is asserted as a key that is there with a null value, so leaving the key out is caught too.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -110,8 +113,8 @@ class MentorDirectoryEmailIntegrationTest {
 
 		directoryAs(mentee).andExpect(status().isOk())
 				.andExpect(jsonPath("$[*].id", contains(mentor.getId().toString())))
-				.andExpect(jsonPath("$[0].email", nullValue()));
-		profileAs(mentee).andExpect(status().isOk()).andExpect(jsonPath("$.email", nullValue()));
+				.andExpect(jsonPath("$[0]", emailKeptAsNull()));
+		profileAs(mentee).andExpect(status().isOk()).andExpect(emailIsNull());
 	}
 
 	@Test
@@ -158,7 +161,7 @@ class MentorDirectoryEmailIntegrationTest {
 
 		mockMvc.perform(get(PROFILE, applicant.getId()).with(authentication(signedIn(coordinator))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.email", nullValue()));
+				.andExpect(emailIsNull());
 	}
 
 	@Test
@@ -177,25 +180,8 @@ class MentorDirectoryEmailIntegrationTest {
 
 	@Test
 	void aMenteeGetsAlternativeMentorsWithoutEmails() throws Exception {
-		AppUser founder = user("Selin Ak", UserRole.MENTEE);
-		Organization team = new Organization();
-		team.setName("Team TNT");
-		team.setFounder(founder);
-		team = organizationRepository.saveAndFlush(team);
-		founder.setOrganization(team);
-		userRepository.saveAndFlush(founder);
-		MentorshipRequest request = new MentorshipRequest();
-		request.setRequester(founder);
-		request.setMentor(mentor("Ece Kaya"));
-		request.setOrganization(team);
-		request.setRequestedForName(team.getName());
-		request.setSupportArea("Pazar");
-		request.setSummary("Pazar araştırması");
-		request.setUrgency(MentorshipRequestUrgency.THIS_WEEK);
-		request.setMentorshipFormat(MentorshipRequestFormat.SINGLE_MEETING);
-		request.setMeetingMode(MeetingMode.ONLINE);
-		request.setStatus(MentorshipRequestStatus.DECLINED);
-		request = mentorshipRequestRepository.saveAndFlush(request);
+		AppUser founder = founderOfTeam("Selin Ak");
+		MentorshipRequest request = mentorshipRequest(founder, mentor("Ece Kaya"), MentorshipRequestStatus.DECLINED);
 
 		mockMvc.perform(get("/api/mentorship-requests/{id}/alternatives", request.getId())
 				.with(authentication(signedIn(founder))))
@@ -203,9 +189,103 @@ class MentorDirectoryEmailIntegrationTest {
 				.andExpect(emailInDirectory(nullValue()));
 	}
 
+	@Test
+	void aMenteeReadsTheirAcceptedMentorsAccountAndProfileWithoutTheEmail() throws Exception {
+		AppUser founder = founderOfTeam("Selin Ak");
+		mentorshipRequest(founder, mentor, MentorshipRequestStatus.ACCEPTED);
+
+		accountAs(founder, mentor).andExpect(status().isOk()).andExpect(emailIsNull());
+		accountProfileAs(founder, mentor).andExpect(status().isOk()).andExpect(emailIsNull());
+	}
+
+	@Test
+	void aMenteeReadsTheirProgramsCoordinatorWithoutTheEmail() throws Exception {
+		AppUser coordinator = user("Koordinatör Beş", UserRole.COORDINATOR);
+		coordinate(program, coordinator);
+		AppUser mentee = user("Mert Can", UserRole.MENTEE);
+		mentee.setProgramId(program.getId());
+		userRepository.saveAndFlush(mentee);
+
+		accountAs(mentee, coordinator).andExpect(status().isOk()).andExpect(emailIsNull());
+	}
+
+	@Test
+	void theMentorAnAdminAndTheProgramsCoordinatorReadTheMentorsAccountWithTheEmail() throws Exception {
+		AppUser coordinator = user("Koordinatör Altı", UserRole.COORDINATOR);
+		coordinate(program, coordinator);
+
+		for (AppUser reader : List.of(mentor, admin, coordinator)) {
+			accountAs(reader, mentor).andExpect(status().isOk())
+					.andExpect(jsonPath("$.email").value(mentor.getEmail()));
+			accountProfileAs(reader, mentor).andExpect(status().isOk())
+					.andExpect(jsonPath("$.email").value(mentor.getEmail()));
+		}
+	}
+
+	@Test
+	void aProgramsMentorStillReadsItsCoordinatorWithTheEmail() throws Exception {
+		AppUser coordinator = user("Koordinatör Yedi", UserRole.COORDINATOR);
+		coordinate(program, coordinator);
+
+		accountAs(mentor, coordinator).andExpect(status().isOk())
+				.andExpect(jsonPath("$.email").value(coordinator.getEmail()));
+	}
+
+	@Test
+	void aTeammateReadsTheAccountWithTheEmail() throws Exception {
+		AppUser founder = founderOfTeam("Selin Ak");
+		AppUser teammate = user("Deniz Ak", UserRole.MENTEE);
+		teammate.setOrganization(founder.getOrganization());
+		userRepository.saveAndFlush(teammate);
+
+		accountAs(teammate, founder).andExpect(status().isOk())
+				.andExpect(jsonPath("$.email").value(founder.getEmail()));
+	}
+
+	private ResultActions accountAs(AppUser caller, AppUser person) throws Exception {
+		return mockMvc.perform(get("/api/users/{id}", person.getId()).with(authentication(signedIn(caller))));
+	}
+
+	private ResultActions accountProfileAs(AppUser caller, AppUser person) throws Exception {
+		return mockMvc.perform(get("/api/users/{id}/profile", person.getId()).with(authentication(signedIn(caller))));
+	}
+
+	private static ResultMatcher emailIsNull() {
+		return jsonPath("$", emailKeptAsNull());
+	}
+
+	private static Matcher<Map<? extends String, ?>> emailKeptAsNull() {
+		return hasEntry(equalTo("email"), nullValue());
+	}
+
+	private AppUser founderOfTeam(String name) {
+		AppUser founder = user(name, UserRole.MENTEE);
+		Organization team = new Organization();
+		team.setName("Team TNT");
+		team.setFounder(founder);
+		team = organizationRepository.saveAndFlush(team);
+		founder.setOrganization(team);
+		return userRepository.saveAndFlush(founder);
+	}
+
+	private MentorshipRequest mentorshipRequest(AppUser founder, AppUser to, MentorshipRequestStatus requestStatus) {
+		MentorshipRequest request = new MentorshipRequest();
+		request.setRequester(founder);
+		request.setMentor(to);
+		request.setOrganization(founder.getOrganization());
+		request.setRequestedForName(founder.getOrganization().getName());
+		request.setSupportArea("Pazar");
+		request.setSummary("Pazar araştırması");
+		request.setUrgency(MentorshipRequestUrgency.THIS_WEEK);
+		request.setMentorshipFormat(MentorshipRequestFormat.SINGLE_MEETING);
+		request.setMeetingMode(MeetingMode.ONLINE);
+		request.setStatus(requestStatus);
+		return mentorshipRequestRepository.saveAndFlush(request);
+	}
+
 	private void assertNoEmail(AppUser caller) throws Exception {
 		directoryAs(caller).andExpect(status().isOk()).andExpect(emailInDirectory(nullValue()));
-		profileAs(caller).andExpect(status().isOk()).andExpect(jsonPath("$.email", nullValue()));
+		profileAs(caller).andExpect(status().isOk()).andExpect(emailIsNull());
 	}
 
 	private void assertEmail(AppUser caller) throws Exception {
