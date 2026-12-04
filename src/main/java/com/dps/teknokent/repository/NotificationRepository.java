@@ -19,6 +19,9 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
 	long countByRecipientIdAndReadAtIsNull(UUID recipientId);
 
+	boolean existsByRecipientIdAndHrefAndBodyAndCreatedAtAfter(UUID recipientId, String href, String body,
+			Instant after);
+
 	@Modifying
 	@Query("update Notification n set n.readAt = :readAt where n.recipient.id = :recipientId and n.readAt is null")
 	int markAllRead(@Param("recipientId") UUID recipientId, @Param("readAt") Instant readAt);

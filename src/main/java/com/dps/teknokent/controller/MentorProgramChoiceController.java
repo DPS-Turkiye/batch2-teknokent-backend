@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dps.teknokent.dto.requests.ChooseMentorProgramsRequest;
+import com.dps.teknokent.dto.responses.MentorProgramApplicationResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MentorPoolService;
 
@@ -29,6 +30,12 @@ public class MentorProgramChoiceController {
 	@GetMapping
 	public List<UUID> get() {
 		return mentorPoolService.chosenPrograms(CurrentActor.firebaseUid());
+	}
+
+	/** Each program's decision, so a mentor approved by one program can see another still deciding. */
+	@GetMapping("/applications")
+	public List<MentorProgramApplicationResponse> applications() {
+		return mentorPoolService.applications(CurrentActor.firebaseUid());
 	}
 
 	@PutMapping

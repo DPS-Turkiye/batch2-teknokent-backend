@@ -80,7 +80,7 @@ class AdminProgramMembershipServiceTest {
 	void assigningAMentorPutsThemInAtOnceApprovesTheAccountAndTellsTheCoordinator() {
 		givenAdminAndProgram(ProgramStatus.ACTIVE);
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
-		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
 				.thenReturn(Optional.empty());
 		AppUser coordinator = user(COORDINATOR_ID, UserRole.COORDINATOR, UserAccountStatus.APPROVED);
@@ -101,7 +101,7 @@ class AdminProgramMembershipServiceTest {
 	void aMentorAlreadyInTheProgramIsRefused() {
 		givenAdminAndProgram(ProgramStatus.ACTIVE);
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.APPROVED);
-		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 		ProgramMentor accepted = new ProgramMentor();
 		accepted.setStatus(ProgramMentorStatus.ACCEPTED);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, mentor.getId()))
@@ -173,7 +173,7 @@ class AdminProgramMembershipServiceTest {
 	void someoneWhoIsNotAMentorCannotBeAssignedAsOne() {
 		givenAdminAndProgram(ProgramStatus.ACTIVE);
 		AppUser founder = user(UUID.randomUUID(), UserRole.MENTEE, UserAccountStatus.APPROVED);
-		when(domainLookupService.requireUser(founder.getId())).thenReturn(founder);
+		when(appUserRepository.findByIdForUpdate(founder.getId())).thenReturn(Optional.of(founder));
 
 		assertThatThrownBy(() -> service.assignMentor(ADMIN_ID, PROGRAM_ID, founder.getId()))
 				.isInstanceOf(InvalidRequestException.class);
@@ -187,7 +187,7 @@ class AdminProgramMembershipServiceTest {
 	void aWaitingApplicationIsAcceptedInPlaceAndAnApprovedMentorIsOnlyTold() {
 		givenAdminAndProgram(ProgramStatus.ACTIVE);
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.APPROVED);
-		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 		ProgramMentor waiting = new ProgramMentor();
 		waiting.setId(UUID.randomUUID());
 		waiting.setStatus(ProgramMentorStatus.PENDING);
@@ -209,7 +209,7 @@ class AdminProgramMembershipServiceTest {
 	void aMentorTheProgramIsNotOpenToIsNotAdded() {
 		givenAdminAndProgram(ProgramStatus.ACTIVE);
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.APPROVED);
-		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentor.getId())).thenReturn(Optional.of(mentor));
 		doThrow(new InvalidRequestException("This program is for another institution."))
 				.when(programEligibilityService).requirePerson(any(Program.class), eq(mentor.getEmail()));
 
