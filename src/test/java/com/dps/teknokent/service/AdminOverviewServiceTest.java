@@ -529,10 +529,13 @@ class AdminOverviewServiceTest {
 		Meeting unconfirmed = meeting(kemal, vega, Duration.ofDays(3), MeetingStatus.SCHEDULED);
 		Meeting cancelledAfterConfirming = meeting(kemal, vega, Duration.ofDays(4), MeetingStatus.CANCELLED);
 		cancelledAfterConfirming.setHeldConfirmedAt(confirmedAt);
+		Meeting missedAfterConfirming = meeting(kemal, vega, Duration.ofDays(5), MeetingStatus.SCHEDULED);
+		missedAfterConfirming.markNoShow(Instant.now(), null);
+		missedAfterConfirming.setHeldConfirmedAt(confirmedAt);
 		when(domainLookupService.requireUser(admin.getId())).thenReturn(admin);
 		when(appUserRepository.findByStatusNot(UserAccountStatus.DELETED)).thenReturn(List.of(admin, kemal));
 		when(meetingRepository.findAllByOrderByScheduledAtDesc())
-				.thenReturn(List.of(confirmed, unconfirmed, cancelledAfterConfirming));
+				.thenReturn(List.of(confirmed, unconfirmed, cancelledAfterConfirming, missedAfterConfirming));
 
 		var overview = service.overview(admin.getId());
 
@@ -542,6 +545,7 @@ class AdminOverviewServiceTest {
 				.containsExactly(
 						tuple(MeetingStatus.SCHEDULED, confirmedAt),
 						tuple(MeetingStatus.SCHEDULED, null),
+						tuple(MeetingStatus.CANCELLED, null),
 						tuple(MeetingStatus.CANCELLED, null));
 	}
 
