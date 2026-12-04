@@ -109,7 +109,9 @@ public record AdminOverviewResponse(
 			UUID mentorId,
 			UUID organizationId,
 			Instant scheduledAt,
-			MeetingStatus status) {
+			MeetingStatus status,
+			/* Set once the mentor confirmed it was held, which leaves the status SCHEDULED; it counts as held then. */
+			@Nullable Instant heldConfirmedAt) {
 	}
 
 	public record RequestRow(
