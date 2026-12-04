@@ -55,7 +55,9 @@ public class AdminProgramMembershipService {
 	public void assignMentor(UUID actorId, UUID programId, UUID mentorId) {
 		requireAdmin(actorId);
 		Program program = requireActiveProgram(programId);
-		AppUser mentor = domainLookupService.requireUser(mentorId);
+		// Locked first, in the same order as a coordinator's decision, so the two cannot deadlock.
+		AppUser mentor = appUserRepository.findByIdForUpdate(mentorId)
+				.orElseThrow(() -> new ResourceNotFoundException("User not found: " + mentorId));
 		if (!mentor.has(UserRole.MENTOR)) {
 			throw new InvalidRequestException("The selected user is not a mentor.");
 		}
