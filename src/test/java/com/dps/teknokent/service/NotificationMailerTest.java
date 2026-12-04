@@ -67,10 +67,13 @@ class NotificationMailerTest {
 				"mail.availabilityWeek.second", "/mentor-profile?availability=edit", "7 December 2026",
 				"13 December 2026");
 
+		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
 		ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
 		verify(mailService).sendAfterCommit(eq("ali@tekno.test"),
-				eq("menton: reminder – your available times this week"), anyString(), html.capture(),
+				eq("menton: reminder – your available times this week"), body.capture(), html.capture(),
 				org.mockito.ArgumentMatchers.any());
+		assertThat(body.getValue()).contains(
+				"Updating is optional: if you change nothing, last week's times carry over to this week.");
 		assertThat(html.getValue()).contains("(7 December 2026 – 13 December 2026)")
 				.contains(">Open my available times</a>");
 	}
