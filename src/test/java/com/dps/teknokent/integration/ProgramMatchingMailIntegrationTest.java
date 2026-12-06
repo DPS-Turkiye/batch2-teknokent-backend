@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -144,9 +145,16 @@ class ProgramMatchingMailIntegrationTest {
 				.extracting(Mentorship::getStatus)
 				.containsExactly(MentorshipStatus.ACTIVE);
 		ArgumentCaptor<String> addresses = ArgumentCaptor.forClass(String.class);
-		verify(mailService, atLeastOnce()).sendAfterCommit(addresses.capture(), anyString(), anyString(), any());
-		assertThat(addresses.getAllValues())
-				.containsExactlyInAnyOrder("nihan@match.test", "mert@match.test", "can@match.test");
+		ArgumentCaptor<String> subjects = ArgumentCaptor.forClass(String.class);
+		verify(mailService, atLeastOnce()).sendAfterCommit(addresses.capture(), subjects.capture(), anyString(),
+				any());
+		List<String> mails = IntStream.range(0, addresses.getAllValues().size())
+				.mapToObj(i -> addresses.getAllValues().get(i) + " → " + subjects.getAllValues().get(i))
+				.toList();
+		assertThat(mails).containsExactlyInAnyOrder(
+				"nihan@match.test → menton: yeni mentorluk eşleşmesi",
+				"mert@match.test → menton: mentorunuz belirlendi",
+				"can@match.test → menton: mentorunuz belirlendi");
 		assertThat(titlesFor(mentor)).containsExactly("Yeni mentorluk eşleşmesi");
 		for (AppUser mentee : List.of(founder, member, unapproved)) {
 			assertThat(titlesFor(mentee)).containsExactly("Mentorunuz belirlendi");
