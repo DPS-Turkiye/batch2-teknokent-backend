@@ -1,8 +1,13 @@
 package com.dps.teknokent.service;
 
+import static com.dps.teknokent.service.ProgramMatchingFixtures.PROGRAM_ID;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.program;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.startup;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.team;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -37,7 +42,6 @@ import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramMentor;
-import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
@@ -55,7 +59,6 @@ import com.dps.teknokent.repository.ProgramStartupRepository;
 class ProgramMatchingMailFlowTest {
 
 	private static final UUID COORDINATOR = UUID.fromString("00000000-0000-0000-0000-0000000000c1");
-	private static final UUID PROGRAM_ID = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
 	private static final String MENTOR_ASSIGNED = "Mentorunuz belirlendi";
 	private static final String MATCHED_WITH_TEAM = "Yeni mentorluk eşleşmesi";
 
@@ -89,7 +92,7 @@ class ProgramMatchingMailFlowTest {
 	private PlatformTransactionManager transactionManager;
 
 	private final Program program = program();
-	private final Organization team = team();
+	private final Organization team = team("Terra", List.of());
 	// A mentor who is also a mentee of the team they are matched with.
 	private final AppUser mentor = user("Nihan Öztürk", "nihan@tekno.test", UserRole.MENTOR);
 	private final AppUser founder = user("Mert Aydın", "mert@tekno.test", UserRole.MENTEE);
@@ -103,7 +106,7 @@ class ProgramMatchingMailFlowTest {
 		unapproved.setStatus(UserAccountStatus.PENDING);
 		when(coordinatorProgramService.requireManagedProgram(COORDINATOR, PROGRAM_ID)).thenReturn(program);
 		when(programStartupRepository.findByProgramIdAndOrganizationId(PROGRAM_ID, team.getId()))
-				.thenReturn(Optional.of(startup()));
+				.thenReturn(Optional.of(startup(team, 0)));
 		when(organizationRepository.findById(team.getId())).thenReturn(Optional.of(team));
 		when(programMentorRepository.findByProgramIdOrderByCreatedAtAsc(PROGRAM_ID)).thenReturn(List.of(pool()));
 		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
@@ -118,7 +121,7 @@ class ProgramMatchingMailFlowTest {
 		match(false);
 
 		verify(mentorshipRepository).save(any(Mentorship.class));
-		assertThat(notifications()).isNotEmpty();
+		assertThat(notifications()).hasSize(4);
 		verifyNoInteractions(mailService);
 	}
 
@@ -157,11 +160,14 @@ class ProgramMatchingMailFlowTest {
 	@Test
 	void aMailThatFailsForOneReaderNeitherFailsTheMatchNorStopsTheOthersMail() {
 		doThrow(new IllegalStateException("mail down")).when(mailService)
-				.sendAfterCommit(anyString(), anyString(), anyString(), any());
+				.sendAfterCommit(eq("nihan@tekno.test"), anyString(), anyString(), any());
 
 		match(true);
 
 		verify(mentorshipRepository).save(any(Mentorship.class));
+		for (String address : List.of("nihan@tekno.test", "mert@tekno.test", "can@tekno.test")) {
+			verify(mailService).sendAfterCommit(eq(address), anyString(), anyString(), any());
+		}
 		verify(mailService, times(3)).sendAfterCommit(anyString(), anyString(), anyString(), any());
 	}
 
@@ -190,15 +196,6 @@ class ProgramMatchingMailFlowTest {
 				.toList();
 	}
 
-	private ProgramStartup startup() {
-		ProgramStartup startup = new ProgramStartup();
-		startup.setId(UUID.randomUUID());
-		startup.setProgramId(PROGRAM_ID);
-		startup.setOrganizationId(team.getId());
-		startup.setCreatedAt(Instant.now());
-		return startup;
-	}
-
 	private ProgramMentor pool() {
 		ProgramMentor membership = new ProgramMentor();
 		membership.setMentorId(mentor.getId());
@@ -206,26 +203,9 @@ class ProgramMatchingMailFlowTest {
 		return membership;
 	}
 
-	private static Program program() {
-		Program program = new Program();
-		program.setId(PROGRAM_ID);
-		program.setName("METU Stars 2026");
-		return program;
-	}
-
-	private static Organization team() {
-		Organization team = new Organization();
-		team.setId(UUID.randomUUID());
-		team.setName("Terra");
-		return team;
-	}
-
 	private static AppUser user(String name, String email, UserRole role) {
-		AppUser user = new AppUser();
-		user.setId(UUID.randomUUID());
-		user.setFullName(name);
+		AppUser user = ProgramMatchingFixtures.user(name, role);
 		user.setEmail(email);
-		user.setRole(role);
 		return user;
 	}
 }
