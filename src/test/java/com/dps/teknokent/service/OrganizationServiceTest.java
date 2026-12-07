@@ -3,19 +3,25 @@ package com.dps.teknokent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -64,13 +70,13 @@ class OrganizationServiceTest {
 		Organization personal = new Organization();
 		personal.setName("Ayşe Yılmaz");
 		personal.setPersonal(true);
-		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
+		when(organizationRepository.findAll(any(Sort.class)))
 				.thenReturn(List.of(personal, startup));
 
-		when(domainLookupService.requireUser(OTHER_ID))
-				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
+		when(domainLookupService.requireUser(ADMIN_ID))
+				.thenReturn(user(ADMIN_ID, UserRole.ADMIN, UserAccountStatus.APPROVED));
 
-		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
+		assertThat(organizationService.findAll(ADMIN_ID)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 
@@ -81,13 +87,13 @@ class OrganizationServiceTest {
 		Organization archived = new Organization();
 		archived.setName("karar verilmedi");
 		archived.setArchivedAt(Instant.parse("2026-11-17T07:30:58Z"));
-		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class)))
+		when(organizationRepository.findAll(any(Sort.class)))
 				.thenReturn(List.of(startup, archived));
 
-		when(domainLookupService.requireUser(OTHER_ID))
-				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
+		when(domainLookupService.requireUser(ADMIN_ID))
+				.thenReturn(user(ADMIN_ID, UserRole.ADMIN, UserAccountStatus.APPROVED));
 
-		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
+		assertThat(organizationService.findAll(ADMIN_ID)).extracting(OrganizationResponse::name)
 				.containsExactly("Flexvision");
 	}
 
@@ -112,16 +118,61 @@ class OrganizationServiceTest {
 				.isInstanceOf(ResponseStatusException.class)
 				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode())
 						.isEqualTo(HttpStatus.FORBIDDEN));
-		verify(organizationRepository, never()).findAll(any(org.springframework.data.domain.Sort.class));
+		verify(organizationRepository, never()).findAll(any(Sort.class));
 	}
 
 	@Test
-	void findAll_letsAnApprovedMentorBrowseStartups() {
-		when(domainLookupService.requireUser(OTHER_ID))
-				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.APPROVED));
-		when(organizationRepository.findAll(any(org.springframework.data.domain.Sort.class))).thenReturn(List.of());
+	void findAll_givesAnAdminEveryStartup() {
+		Organization startup = new Organization();
+		startup.setName("Flexvision");
+		when(domainLookupService.requireUser(ADMIN_ID))
+				.thenReturn(user(ADMIN_ID, UserRole.ADMIN, UserAccountStatus.APPROVED));
+		when(organizationRepository.findAll(any(Sort.class))).thenReturn(List.of(startup));
+
+		assertThat(organizationService.findAll(ADMIN_ID)).extracting(OrganizationResponse::name)
+				.containsExactly("Flexvision");
+		verify(startupAccessService, never()).listableStartupIds(any());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = UserRole.class, names = { "COORDINATOR", "MENTOR" })
+	void findAll_givesACoordinatorOrMentorOnlyTheStartupsTheyMayList(UserRole role) {
+		AppUser actor = user(OTHER_ID, role, UserAccountStatus.APPROVED);
+		Organization startup = new Organization();
+		startup.setId(ORGANIZATION_ID);
+		startup.setName("Flexvision");
+		Organization personal = new Organization();
+		personal.setName("Ayşe Yılmaz");
+		personal.setPersonal(true);
+		when(domainLookupService.requireUser(OTHER_ID)).thenReturn(actor);
+		when(startupAccessService.listableStartupIds(actor)).thenReturn(Set.of(ORGANIZATION_ID));
+		when(organizationRepository.findByIdIn(eq(Set.of(ORGANIZATION_ID)), any(Sort.class)))
+				.thenReturn(List.of(personal, startup));
+
+		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
+				.containsExactly("Flexvision");
+		verify(organizationRepository, never()).findAll(any(Sort.class));
+	}
+
+	@Test
+	void findAll_answersEmptyWithoutAQueryWhenNothingIsListable() {
+		AppUser coordinator = user(OTHER_ID, UserRole.COORDINATOR, UserAccountStatus.APPROVED);
+		when(domainLookupService.requireUser(OTHER_ID)).thenReturn(coordinator);
+		when(startupAccessService.listableStartupIds(coordinator)).thenReturn(Set.of());
 
 		assertThat(organizationService.findAll(OTHER_ID)).isEmpty();
+		verify(organizationRepository, never()).findByIdIn(any(), any());
+		verify(organizationRepository, never()).findAll(any(Sort.class));
+	}
+
+	@Test
+	void findAll_refusesAMentorWhoseAccountIsNotApproved() {
+		when(domainLookupService.requireUser(OTHER_ID))
+				.thenReturn(user(OTHER_ID, UserRole.MENTOR, UserAccountStatus.PENDING));
+
+		assertThatThrownBy(() -> organizationService.findAll(OTHER_ID))
+				.isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(startupAccessService, organizationRepository);
 	}
 
 	@Test

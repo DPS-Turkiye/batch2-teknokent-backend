@@ -185,4 +185,12 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 			MentorshipRequestStatus status);
 
 	List<MentorshipRequest> findByMentorIdInAndStatus(Collection<UUID> mentorIds, MentorshipRequestStatus status);
+
+	@Query("""
+			select distinct r.organization.id from MentorshipRequest r
+			where r.mentor.id = :mentorId and r.status in :statuses
+			""")
+	List<UUID> findOrganizationIdsByMentorIdAndStatusIn(
+			@Param("mentorId") UUID mentorId,
+			@Param("statuses") Collection<MentorshipRequestStatus> statuses);
 }

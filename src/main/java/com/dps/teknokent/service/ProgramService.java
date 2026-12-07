@@ -95,7 +95,8 @@ public class ProgramService {
 	/**
 	 * A coordinator gets the programs they run and an admin every program, each with its whole mentor roster. A
 	 * mentor gets every launched program but only their own row in each: the list tells them which programs they
-	 * joined or asked to join, never who else did or their e-mails.
+	 * joined or asked to join, never who else did or their e-mails. A program's startups go to a mentor only once
+	 * they are in its mentor pool.
 	 */
 	@Transactional(readOnly = true)
 	public List<ProgramResponse> list(UUID actorId) {
@@ -112,7 +113,7 @@ public class ProgramService {
 			List<Program> launched = programRepository.findAllByOrderByCreatedAtDesc().stream()
 					.filter(program -> program.getStatus() != ProgramStatus.DRAFT)
 					.toList();
-			return toResponses(launched, rowOf(actor));
+			return toMentorResponses(launched, actor);
 		}
 		throw new InvalidRequestException("Only a coordinator or mentor can view programs.");
 	}
@@ -253,7 +254,7 @@ public class ProgramService {
 					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()),
 					"/programs");
 		}
-		return toResponses(List.of(program), rowOf(mentor)).getFirst();
+		return toMentorResponses(List.of(program), mentor).getFirst();
 	}
 
 	@Transactional
@@ -492,22 +493,40 @@ public class ProgramService {
 		return membership -> membership.getMentorId().equals(mentor.getId());
 	}
 
+	/** For a mentor: their own row, and the startups only of the programs whose pool they are in. */
+	private List<ProgramResponse> toMentorResponses(List<Program> programs, AppUser mentor) {
+		Set<UUID> pools = programMentorRepository
+				.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(), ProgramMentorStatus.ACCEPTED).stream()
+				.map(ProgramMentor::getProgramId)
+				.collect(Collectors.toSet());
+		return toResponses(programs, rowOf(mentor), pools::contains);
+	}
+
+	private List<ProgramResponse> toResponses(List<Program> programs, Predicate<ProgramMentor> shown) {
+		return toResponses(programs, shown, programId -> true);
+	}
+
 	/**
 	 * One query per table for the whole list, not one per startup and mentor of every program. {@code shown} picks
-	 * the program-mentor rows the caller may see.
+	 * the program-mentor rows the caller may see, {@code startupsShown} the programs whose startups they may see.
 	 */
-	private List<ProgramResponse> toResponses(List<Program> programs, Predicate<ProgramMentor> shown) {
+	private List<ProgramResponse> toResponses(
+			List<Program> programs,
+			Predicate<ProgramMentor> shown,
+			Predicate<UUID> startupsShown) {
 		if (programs.isEmpty()) {
 			return List.of();
 		}
 		List<UUID> programIds = programs.stream().map(Program::getId).toList();
-		Map<UUID, List<ProgramStartup>> startupRows = programStartupRepository
-				.findByProgramIdInOrderByCreatedAtAsc(programIds).stream()
-				.collect(Collectors.groupingBy(ProgramStartup::getProgramId));
 		Map<UUID, List<ProgramMentor>> mentorRows = programMentorRepository
 				.findByProgramIdInOrderByCreatedAtAsc(programIds).stream()
 				.filter(shown)
 				.collect(Collectors.groupingBy(ProgramMentor::getProgramId));
+		List<UUID> withStartups = programIds.stream().filter(startupsShown).toList();
+		Map<UUID, List<ProgramStartup>> startupRows = withStartups.isEmpty()
+				? Map.of()
+				: programStartupRepository.findByProgramIdInOrderByCreatedAtAsc(withStartups).stream()
+						.collect(Collectors.groupingBy(ProgramStartup::getProgramId));
 		Map<UUID, Organization> organizations = organizationsById(startupRows.values().stream()
 				.flatMap(List::stream)
 				.map(ProgramStartup::getOrganizationId)
