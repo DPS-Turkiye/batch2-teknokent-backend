@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dps.teknokent.dto.requests.CreateProgramAssignmentRequest;
+import com.dps.teknokent.dto.requests.GradeProgramAssignmentRequest;
 import com.dps.teknokent.dto.requests.UpdateProgramAssignmentRequest;
 import com.dps.teknokent.dto.responses.ProgramAssignmentResponse;
 import com.dps.teknokent.security.CurrentActor;
@@ -56,6 +57,17 @@ public class ProgramAssignmentController {
 			@Valid @RequestBody UpdateProgramAssignmentRequest request) {
 		return programAssignmentService.update(CurrentActor.resolve(request.actorId()), programId, assignmentId,
 				request);
+	}
+
+	/** Grades one team's copy; the program's coordinators and admins only, also once the program is archived. */
+	@PutMapping("/{assignmentId}/teams/{organizationId}/grade")
+	public ProgramAssignmentResponse grade(
+			@PathVariable UUID programId,
+			@PathVariable UUID assignmentId,
+			@PathVariable UUID organizationId,
+			@Valid @RequestBody GradeProgramAssignmentRequest request) {
+		return programAssignmentService.grade(CurrentActor.resolve(request.actorId()), programId, assignmentId,
+				organizationId, request);
 	}
 
 	@DeleteMapping("/{assignmentId}")

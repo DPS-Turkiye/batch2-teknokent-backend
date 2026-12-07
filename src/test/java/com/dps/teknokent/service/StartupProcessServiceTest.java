@@ -180,7 +180,7 @@ class StartupProcessServiceTest {
 				.thenReturn(List.of(market, plainActionItem, finance));
 		when(storedDocumentRepository.findAllById(Set.of(documentId))).thenReturn(List.of(document));
 
-		var process = startupProcessService.describe(organization, TODAY);
+		var process = startupProcessService.describe(organization, TODAY, true);
 
 		assertThat(process.assignments()).extracting("title").containsExactly("Finansal model", "Acquisition kanalı");
 		assertThat(process.assignments().get(1).submissionFilename()).isEqualTo("kanal-analizi.pdf");
@@ -501,7 +501,7 @@ class StartupProcessServiceTest {
 
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(ORG_ID)).thenReturn(List.of(finance));
 
-		var process = startupProcessService.describe(organization, TODAY);
+		var process = startupProcessService.describe(organization, TODAY, true);
 
 		assertThat(process.phases()).extracting(ProcessPhaseResponse::id).containsExactly(july.getId(), august.getId());
 		assertThat(process.currentPhaseId()).isEqualTo(august.getId());
@@ -510,7 +510,7 @@ class StartupProcessServiceTest {
 
 	@Test
 	void describe_withoutAProgramHasNoPhasesAndNoCurrentOne() {
-		var process = startupProcessService.describe(startup(), TODAY);
+		var process = startupProcessService.describe(startup(), TODAY, true);
 
 		assertThat(process.phases()).isEmpty();
 		assertThat(process.currentPhaseId()).isNull();
@@ -837,7 +837,7 @@ class StartupProcessServiceTest {
 		when(actionItemRepository.findByOrganizationIdOrderByCreatedAtDesc(ORG_ID)).thenReturn(List.of(closed, open));
 		when(menteeProgramService.programOf(organization)).thenReturn(Optional.empty());
 
-		var process = startupProcessService.describe(organization, TODAY);
+		var process = startupProcessService.describe(organization, TODAY, true);
 
 		assertThat(process.assignments())
 				.extracting(a -> a.title(), a -> a.replaceable())
@@ -927,7 +927,7 @@ class StartupProcessServiceTest {
 				.thenReturn(List.of(finance, homework));
 		when(menteeProgramService.programOf(organization)).thenReturn(Optional.empty());
 
-		var process = startupProcessService.describe(organization, TODAY);
+		var process = startupProcessService.describe(organization, TODAY, true);
 
 		assertThat(process.assignments())
 				.extracting(a -> a.programAssignmentId() != null, a -> a.fileRequired())
