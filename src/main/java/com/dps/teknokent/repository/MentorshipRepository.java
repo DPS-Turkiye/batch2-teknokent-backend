@@ -27,6 +27,11 @@ public interface MentorshipRepository extends JpaRepository<Mentorship, UUID> {
 
 	long countByOrganizationIdAndStatus(UUID organizationId, MentorshipStatus status);
 
+	@Query("select distinct m.organization.id from Mentorship m where m.mentor.id = :mentorId and m.status in :statuses")
+	List<UUID> findOrganizationIdsByMentorIdAndStatusIn(
+			@Param("mentorId") UUID mentorId,
+			@Param("statuses") Collection<MentorshipStatus> statuses);
+
 	@Query("""
 			SELECT m FROM Mentorship m
 			WHERE m.mentor.id = :mentorId

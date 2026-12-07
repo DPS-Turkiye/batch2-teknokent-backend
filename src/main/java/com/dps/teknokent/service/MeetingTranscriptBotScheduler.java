@@ -21,5 +21,6 @@ public class MeetingTranscriptBotScheduler {
 		Instant now = Instant.now();
 		dispatcher.dispatchDueMeetings(now);
 		watchdog.closeFinishedMeetings(now);
+		watchdog.recallCancelledBots(now);
 	}
 }

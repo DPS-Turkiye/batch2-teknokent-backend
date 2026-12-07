@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dps.teknokent.dto.requests.CancelMeetingRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
@@ -155,6 +156,12 @@ public class MeetingController {
 			@RequestParam(required = false) UUID actorId,
 			@RequestBody InviteMeetingGuestRequest request) {
 		return meetingService.inviteGuest(id, CurrentActor.resolve(actorId), request);
+	}
+
+	/** Either side cancels a meeting that has not started; the caller is always the signed-in account. */
+	@PostMapping("/{id}/cancel")
+	public MeetingResponse cancel(@PathVariable UUID id, @Valid @RequestBody CancelMeetingRequest request) {
+		return meetingService.cancel(id, CurrentActor.resolve(null), request);
 	}
 
 	/** How many calendar entries deleting this meeting would remove for the caller; it changes nothing. */

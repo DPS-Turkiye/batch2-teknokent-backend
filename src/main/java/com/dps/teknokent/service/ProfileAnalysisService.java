@@ -61,7 +61,6 @@ public class ProfileAnalysisService {
 	private final AiFeatures aiFeatures;
 	private final DataProcessingConsentService consents;
 	private final StartupAccessService startupAccessService;
-	private final MentorEmailAccess mentorEmailAccess;
 
 	/**
 	 * Parses a CV into a profile analysis filed under the signed-in caller's own startup, never one the request
@@ -283,7 +282,10 @@ public class ProfileAnalysisService {
 				.orElseThrow(() -> new ResourceNotFoundException("No confirmed startup profile was found."));
 	}
 
-	/** Mentors for a confirmed profile, for someone allowed to use it (see {@link #requireUsableBy}). */
+	/**
+	 * Mentors for a confirmed profile, for someone allowed to use it (see {@link #requireUsableBy}): ranked the way a
+	 * request is, so a mentee in a program gets only their program's mentors, with e-mails only where allowed.
+	 */
 	public MentorRecommendationResult recommendations(UUID actorId, UUID id) {
 		ProfileAnalysis analysis = requireUsableBy(actorId, id);
 		if (analysis.getConfirmedProfile() == null) {
@@ -297,7 +299,7 @@ public class ProfileAnalysisService {
 				firstText(profile, "sectors", "industries"), profile.path("stage").asString(""),
 				firstText(profile, "startup_summary", "professional_summary"), textList(profile.path("technologies")),
 				null);
-		return mentorEmailAccess.asSeenBy(actorId, mentorRecommendationService.recommend(request));
+		return mentorRecommendationService.recommendFor(actorId, request);
 	}
 
 	public ProfileAnalysisResponse confirm(UUID actorId, UUID id, ConfirmProfileAnalysisRequest request) {
