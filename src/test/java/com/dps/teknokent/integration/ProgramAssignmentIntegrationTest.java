@@ -614,10 +614,10 @@ class ProgramAssignmentIntegrationTest {
 		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
 		acceptedMentorship(mentor, dongu);
 
-		grade(otherCoordinator, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
-		grade(mentor, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
-		grade(donguFounder, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
-		grade(kumeFounder, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
+		grade(otherCoordinator, id, dongu, gradeBody(90, null)).andExpect(status().isBadRequest());
+		grade(mentor, id, dongu, gradeBody(90, null)).andExpect(status().isBadRequest());
+		grade(donguFounder, id, dongu, gradeBody(90, null)).andExpect(status().isBadRequest());
+		grade(kumeFounder, id, dongu, gradeBody(90, null)).andExpect(status().isBadRequest());
 		assertThat(copiesOf(dongu).getFirst().getGradedAt()).isNull();
 
 		program.setStatus(ProgramStatus.COMPLETED);
@@ -663,6 +663,12 @@ class ProgramAssignmentIntegrationTest {
 				.andExpect(jsonPath("$.assignments[0].gradeNote").value(nullValue()))
 				.andExpect(jsonPath("$.assignments[0].gradedByName").value(nullValue()))
 				.andExpect(jsonPath("$.assignments[0].gradedAt").value(nullValue()));
+		// A change a mentor makes on Süreç answers with the whole process too, still without the grade.
+		submit(dongu, mentor, copiesOf(dongu).getFirst(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignments[0].status").value("COMPLETED"))
+				.andExpect(jsonPath("$.assignments[0].gradeScore").value(nullValue()))
+				.andExpect(jsonPath("$.assignments[0].gradeNote").value(nullValue()));
 		mockMvc.perform(get(PROCESS, dongu.getId())
 				.with(signedInAs(coordinator)))
 				.andExpect(status().isOk())

@@ -226,7 +226,7 @@ public class ProgramAssignmentService {
 
 	/**
 	 * Grades one team's copy with a 0-100 score, a note, or both; a later save replaces the grade. Any team of the
-	 * program may be graded whatever it has handed in, and also once the program is archived. Every member of the
+	 * program may be graded whatever it has handed in, and also once the program is archived. Every mentee of the
 	 * team is told, on the first grade and on each change; a save that changes nothing tells nobody.
 	 */
 	@Transactional
