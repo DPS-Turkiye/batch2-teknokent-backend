@@ -112,19 +112,20 @@ public class MentorshipRequestWorkspaceQuery {
 		};
 	}
 
+	// A cancelled meeting is on record but is no meeting here: its request can be planned again or closed.
 	private String hasRelatedSql() {
 		return """
 				(
 				EXISTS (
-				SELECT 1 FROM meeting lm WHERE lm.mentorship_request_id = r.id
+				SELECT 1 FROM meeting lm WHERE lm.status <> 'CANCELLED' AND lm.mentorship_request_id = r.id
 				)
 				OR (
 				NOT EXISTS (
-				SELECT 1 FROM meeting lm WHERE lm.mentorship_request_id = r.id
+				SELECT 1 FROM meeting lm WHERE lm.status <> 'CANCELLED' AND lm.mentorship_request_id = r.id
 				)
 				AND EXISTS (
 				SELECT 1 FROM meeting cm
-				WHERE cm.mentorship_request_id IS NULL
+				WHERE cm.status <> 'CANCELLED' AND cm.mentorship_request_id IS NULL
 				AND cm.mentor_id = r.mentor_id
 				AND cm.organization_id = r.organization_id
 				)
@@ -139,16 +140,16 @@ public class MentorshipRequestWorkspaceQuery {
 				(
 				EXISTS (
 				SELECT 1 FROM meeting m
-				WHERE m.mentorship_request_id = r.id
+				WHERE m.status <> 'CANCELLED' AND m.mentorship_request_id = r.id
 				AND %s
 				)
 				OR (
 				NOT EXISTS (
-				SELECT 1 FROM meeting lm WHERE lm.mentorship_request_id = r.id
+				SELECT 1 FROM meeting lm WHERE lm.status <> 'CANCELLED' AND lm.mentorship_request_id = r.id
 				)
 				AND EXISTS (
 				SELECT 1 FROM meeting m
-				WHERE m.mentorship_request_id IS NULL
+				WHERE m.status <> 'CANCELLED' AND m.mentorship_request_id IS NULL
 				AND m.mentor_id = r.mentor_id
 				AND m.organization_id = r.organization_id
 				AND %s
@@ -164,16 +165,16 @@ public class MentorshipRequestWorkspaceQuery {
 				(
 				EXISTS (
 				SELECT 1 FROM meeting m
-				WHERE m.mentorship_request_id = r.id
+				WHERE m.status <> 'CANCELLED' AND m.mentorship_request_id = r.id
 				AND %s
 				)
 				OR (
 				NOT EXISTS (
-				SELECT 1 FROM meeting lm WHERE lm.mentorship_request_id = r.id
+				SELECT 1 FROM meeting lm WHERE lm.status <> 'CANCELLED' AND lm.mentorship_request_id = r.id
 				)
 				AND EXISTS (
 				SELECT 1 FROM meeting m
-				WHERE m.mentorship_request_id IS NULL
+				WHERE m.status <> 'CANCELLED' AND m.mentorship_request_id IS NULL
 				AND m.mentor_id = r.mentor_id
 				AND m.organization_id = r.organization_id
 				AND %s

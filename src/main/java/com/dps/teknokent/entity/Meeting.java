@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.util.TextUtils;
@@ -193,6 +194,25 @@ public class Meeting {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private MeetingStatus status;
+
+	/** Set with the other cancel fields when someone cancels the meeting before it starts; the row is kept. */
+	@Column(name = "cancelled_at")
+	private Instant cancelledAt;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "cancelled_by_id")
+	private AppUser cancelledBy;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "cancel_category", length = 32)
+	private MeetingCancelCategory cancelCategory;
+
+	@Column(name = "cancel_note", length = 500)
+	private String cancelNote;
+
+	/** Cancelled less than 24 hours before the start; recorded, with no other consequence. */
+	@Column(name = "cancelled_late", nullable = false)
+	private boolean cancelledLate;
 
 	@CreationTimestamp
 	@Column(name = "created_at", nullable = false, updatable = false)

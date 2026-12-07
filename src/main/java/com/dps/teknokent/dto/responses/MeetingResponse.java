@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.Organization;
@@ -26,7 +27,13 @@ public record MeetingResponse(
 		boolean transcribeRequested,
 		Instant botDispatchedAt,
 		Instant heldConfirmedAt,
-		@Nullable Instant noShowAt) {
+		@Nullable Instant noShowAt,
+		@Nullable Instant cancelledAt,
+		@Nullable UUID cancelledById,
+		@Nullable String cancelledByName,
+		@Nullable MeetingCancelCategory cancelCategory,
+		@Nullable String cancelNote,
+		boolean cancelledLate) {
 
 	public static MeetingResponse fromEntity(Meeting meeting) {
 		return new MeetingResponse(
@@ -38,6 +45,9 @@ public record MeetingResponse(
 				meeting.getScheduledAt(), meeting.getDurationMinutes(), meeting.getAgenda(), meeting.getNotes(),
 				meeting.getOutcomes(), meeting.getMeetLink(), meeting.getStatus(),
 				meeting.isTranscribeRequested(), meeting.getBotDispatchedAt(), meeting.getHeldConfirmedAt(),
-				meeting.getNoShowAt());
+				meeting.getNoShowAt(), meeting.getCancelledAt(),
+				meeting.getCancelledBy() == null ? null : meeting.getCancelledBy().getId(),
+				meeting.getCancelledBy() == null ? null : meeting.getCancelledBy().getFullName(),
+				meeting.getCancelCategory(), meeting.getCancelNote(), meeting.isCancelledLate());
 	}
 }

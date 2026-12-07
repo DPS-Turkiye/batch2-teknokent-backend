@@ -49,6 +49,7 @@ class MeetingTranscriptBotDispatcherTest {
 				any(), any(), any())).thenReturn(List.of(first, copy));
 		when(assistantService.addBot(any())).thenReturn(
 				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(2);
 
 		int sent = dispatcher.dispatchDueMeetings(now);
 
@@ -138,9 +139,24 @@ class MeetingTranscriptBotDispatcherTest {
 				any(), any(), any())).thenReturn(List.of(meeting));
 		when(assistantService.addBot(any())).thenReturn(
 				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(1);
 
 		assertThat(dispatcher.dispatchDueMeetings(now)).isEqualTo(1);
 		verify(meetingRepository).markBotDispatched(List.of(meeting.getId()), now);
+	}
+
+	@Test
+	void callsTheBotBackWhenEveryMeetingInTheRoomWasCancelledWhileItWasOnItsWay() {
+		Instant now = Instant.parse("2026-09-02T11:56:00Z");
+		Meeting meeting = meeting("https://meet.google.com/aaa-bbbb-ccc");
+		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
+				any(), any(), any())).thenReturn(List.of(meeting));
+		when(assistantService.addBot(any())).thenReturn(
+				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(0);
+
+		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
+		verify(assistantService).stopBot("google_meet", "aaa-bbbb-ccc");
 	}
 
 	@Test

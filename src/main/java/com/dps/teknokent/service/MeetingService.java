@@ -1,5 +1,6 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
@@ -20,11 +21,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CancelMeetingRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
@@ -60,6 +63,10 @@ public class MeetingService {
 	private static final int MAX_RATED_LOOKUP = 50;
 	private static final String MENTOR_CALENDAR_HREF = "/mentor-dashboard/calendar";
 	private static final String MENTEE_MEETINGS_HREF = "/mentorships?tab=active";
+	/** A cancel closer to the start than this is recorded as late. */
+	private static final Duration LATE_CANCEL_WINDOW = Duration.ofHours(24);
+	/** {@code notification.body} is VARCHAR(500); the mail carries the whole text. */
+	private static final int NOTIFICATION_BODY_MAX = 500;
 
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
@@ -308,7 +315,7 @@ public class MeetingService {
 					.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 							mentor.getId(), organization.getId(), open);
 			if (openRequest.isPresent()
-					&& meetingRepository.findByMentorshipRequestId(openRequest.get().getId()).isEmpty()) {
+					&& meetingRepository.findLiveByMentorshipRequestId(openRequest.get().getId()).isEmpty()) {
 				MentorshipRequest request = openRequest.get();
 				request.recordDecision(MentorshipRequestStatus.ACCEPTED, "Takvimden oluşturuldu");
 				return mentorshipRequestRepository.saveAndFlush(request);
@@ -327,7 +334,7 @@ public class MeetingService {
 		return mentorshipRequestRepository
 				.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 						mentor.getId(), organization.getId(), MentorshipRequestStatus.ACCEPTED)
-				.filter(request -> meetingRepository.findByMentorshipRequestId(request.getId()).isEmpty());
+				.filter(request -> meetingRepository.findLiveByMentorshipRequestId(request.getId()).isEmpty());
 	}
 
 	/**
@@ -366,8 +373,9 @@ public class MeetingService {
 				? source.getMentor()
 				: requireMentor(request.mentorId());
 		if (mentor != null) {
-			Optional<Meeting> existing = meetingRepository.findByMentorIdAndOrganizationIdAndScheduledAt(
-					mentor.getId(), organization.getId(), source.getScheduledAt());
+			Optional<Meeting> existing = meetingRepository
+					.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(
+							mentor.getId(), organization.getId(), source.getScheduledAt(), MeetingStatus.CANCELLED);
 			if (existing.isPresent()) {
 				return MeetingResponse.fromEntity(existing.get());
 			}
@@ -399,13 +407,17 @@ public class MeetingService {
 	}
 
 	/**
-	 * Removes the session: an admin every copy of it, its creator every copy they planned. A mentor who only received
-	 * a copy takes it off their own calendar and leaves everyone else's. The teams and other mentors who lose a
-	 * meeting still to come are told.
+	 * An admin removes the session for good, every copy of it: the clean-up of an entry made by mistake. Anyone else
+	 * cancels it instead ({@link #cancel}), so the meeting stays on record; this call carries no reason, so it is filed
+	 * as {@link MeetingCancelCategory#OTHER}.
 	 */
 	@Transactional
 	public void deleteRoom(UUID meetingId, UUID actorId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
+		if (!actor.has(UserRole.ADMIN)) {
+			cancel(meetingId, actorId, new CancelMeetingRequest(MeetingCancelCategory.OTHER, null));
+			return;
+		}
 		Meeting meeting = requireMeeting(meetingId);
 		List<Meeting> session = roommates(meeting);
 		List<Meeting> removed = removable(meeting, session, actor);
@@ -417,6 +429,116 @@ public class MeetingService {
 				.collect(Collectors.toSet());
 		meetingRepository.deleteAll(removed);
 		notifyRemoved(actor, removed, teamsKeepingIt);
+	}
+
+	/**
+	 * Cancels a meeting that has not started, for its mentor (every copy they may remove, as {@link #deleteRoom}
+	 * does), a member of its team (the team's own copies) or an admin. The rows stay, CANCELLED, with who, when, why
+	 * and whether it came in the last 24 hours. A meeting cancelled already is returned as it is, so a second click
+	 * tells no one twice; one that has started goes through the held and no-show marks instead. The slot and the
+	 * recording bot are free again because both count scheduled meetings only; a bot already in the room is called
+	 * back by {@link MeetingTranscriptBotWatchdog}.
+	 */
+	@Transactional
+	public MeetingResponse cancel(UUID meetingId, UUID actorId, CancelMeetingRequest request) {
+		AppUser actor = domainLookupService.requireUser(actorId);
+		Meeting meeting = requireMeeting(meetingId);
+		List<Meeting> session = roommates(meeting);
+		List<Meeting> targets = cancellable(meeting, session, actor);
+		if (meeting.getStatus() == MeetingStatus.CANCELLED) {
+			return MeetingResponse.fromEntity(meeting);
+		}
+		Instant now = Instant.now();
+		requireUpcoming(meeting, now);
+
+		// Read before the guarded updates below clear the persistence context.
+		Set<UUID> targetIds = targets.stream().map(Meeting::getId).collect(Collectors.toSet());
+		Set<UUID> teamsKeepingIt = session.stream()
+				.filter(mate -> !targetIds.contains(mate.getId()) && mate.getStatus() == MeetingStatus.SCHEDULED)
+				.map(mate -> mate.getOrganization().getId())
+				.collect(Collectors.toSet());
+		List<CancelledSeat> seats = targets.stream()
+				.map(target -> new CancelledSeat(target.getId(),
+						target.getMentor() == null ? null : target.getMentor().getId(),
+						target.getOrganization().getId(), target.getScheduledAt()))
+				.toList();
+
+		String note = oneLine(request.note());
+		Instant lateBefore = now.plus(LATE_CANCEL_WINDOW);
+		List<CancelledSeat> cancelled = seats.stream()
+				.filter(seat -> meetingRepository.cancelIfUpcoming(seat.meetingId(), actor, request.category(), note,
+						now, lateBefore) == 1)
+				.toList();
+		Meeting result = requireMeeting(meetingId);
+		if (result.getStatus() != MeetingStatus.CANCELLED) {
+			// Held or started between the read and the update.
+			throw new ConflictException(Texts.forRequest("error.meetingCancelStarted"));
+		}
+		notifyCancelled(actor, cancelled, teamsKeepingIt, request.category(), note);
+		return MeetingResponse.fromEntity(result);
+	}
+
+	private record CancelledSeat(UUID meetingId, @Nullable UUID mentorId, UUID organizationId, Instant scheduledAt) {
+	}
+
+	private List<Meeting> cancellable(Meeting meeting, List<Meeting> session, AppUser actor) {
+		boolean admin = actor.has(UserRole.ADMIN);
+		boolean mentorSide = mayRemove(meeting, actor.getId());
+		boolean teamSide = isTeamMember(meeting, actor);
+		if (!admin && !mentorSide && !teamSide) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingNotParticipant"));
+		}
+		return session.stream()
+				.filter(mate -> admin || mayRemove(mate, actor.getId()) || (teamSide && isTeamMember(mate, actor)))
+				.toList();
+	}
+
+	private static void requireUpcoming(Meeting meeting, Instant now) {
+		if (meeting.getStatus() != MeetingStatus.SCHEDULED || !meeting.getScheduledAt().isAfter(now)) {
+			throw new ConflictException(Texts.forRequest("error.meetingCancelStarted"));
+		}
+	}
+
+	/** The note goes into a notification and a mail, so it may not lay out lines of its own there. */
+	private static @Nullable String oneLine(@Nullable String note) {
+		String trimmed = TextUtils.normalizeOptional(note);
+		return trimmed == null ? null : trimmed.replaceAll("\\s+", " ");
+	}
+
+	// The mentors and teams who lost the meeting, each once; the canceller is not told of their own cancel.
+	private void notifyCancelled(AppUser actor, List<CancelledSeat> cancelled, Set<UUID> teamsKeepingIt,
+			MeetingCancelCategory category, @Nullable String note) {
+		Set<UUID> toldMentors = new HashSet<>(Set.of(actor.getId()));
+		Set<UUID> toldTeams = new HashSet<>(teamsKeepingIt);
+		for (CancelledSeat seat : cancelled) {
+			UUID mentorId = seat.mentorId();
+			if (mentorId != null && toldMentors.add(mentorId)) {
+				tellCancelled(domainLookupService.requireUser(mentorId), actor, seat.scheduledAt(), category, note,
+						MENTOR_CALENDAR_HREF);
+			}
+			if (toldTeams.add(seat.organizationId())) {
+				appUserRepository.findByOrganizationIdOrderByFullNameAsc(seat.organizationId()).stream()
+						.filter(user -> user.has(UserRole.MENTEE) && !user.getId().equals(actor.getId()))
+						.forEach(mentee -> tellCancelled(mentee, actor, seat.scheduledAt(), category, note,
+								MENTEE_MEETINGS_HREF));
+			}
+		}
+	}
+
+	private void tellCancelled(AppUser reader, AppUser actor, Instant at, MeetingCancelCategory category,
+			@Nullable String note, String href) {
+		String text = Texts.get(reader, "notification.meetingCancelled.body", actor.getFullName(),
+				MeetingSlotTimes.formatForPeople(at, reader.getPreferredLanguage()),
+				Texts.get(reader, "meeting.cancelCategory." + category.name()));
+		if (note != null) {
+			text += " " + Texts.get(reader, "notification.meetingCancelled.note", note);
+		}
+		notificationService.createAndMail(reader, NotificationCategory.MEETING_CHANGE,
+				Texts.get(reader, "notification.meetingRemoved.title"), clip(text), href, text);
+	}
+
+	private static String clip(String text) {
+		return text.length() <= NOTIFICATION_BODY_MAX ? text : text.substring(0, NOTIFICATION_BODY_MAX - 1) + "…";
 	}
 
 	/** What {@link #deleteRoom} would remove for this caller, so they can confirm it first; changes nothing. */
@@ -504,7 +626,7 @@ public class MeetingService {
 			throw new InvalidRequestException("Only the assigned mentor can log a meeting for this request");
 		}
 		requireStartedIfCompleted(logRequest.status(), logRequest.scheduledAt());
-		Meeting meeting = meetingRepository.findByMentorshipRequestId(request.getId()).orElse(null);
+		Meeting meeting = meetingRepository.findLiveByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
 		if (meeting == null) {
 			meeting = Meeting.forLoggedEntry(
@@ -580,6 +702,14 @@ public class MeetingService {
 				.orElseThrow(() -> new ResourceNotFoundException("Meeting not found: " + meetingId));
 		requireMayUpdate(meeting, actorId, request);
 		requireStartedIfCompleted(request.status(), meeting.getScheduledAt());
+		// A cancel needs its category and tells the other side, so it has its own action; and a cancelled meeting
+		// stays cancelled, since both sides were told so and a new time is a new booking.
+		if (request.status() == MeetingStatus.CANCELLED) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingCancelUseAction"));
+		}
+		if (request.status() != null && meeting.getStatus() == MeetingStatus.CANCELLED) {
+			throw new ConflictException(Texts.forRequest("error.meetingCancelled"));
+		}
 		if (request.notes() != null) {
 			meeting.setNotes(request.notes());
 		}
@@ -610,7 +740,8 @@ public class MeetingService {
 				if (mate.getBotDispatchedAt() == null) {
 					mate.setBotDispatchedAt(dispatched);
 				}
-				if (request.status() == MeetingStatus.COMPLETED) {
+				// A copy someone cancelled stays cancelled; it was never held.
+				if (request.status() == MeetingStatus.COMPLETED && mate.getStatus() != MeetingStatus.CANCELLED) {
 					mate.setStatus(MeetingStatus.COMPLETED);
 				}
 			}

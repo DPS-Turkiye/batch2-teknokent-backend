@@ -402,6 +402,73 @@ class MeetingTranscriptBotWatchdogTest {
 		verify(shareService, never()).storeGeneratedReport(any(), any());
 	}
 
+	@Test
+	void callsBackTheBotOfAMeetingCancelledAfterItsBotWasSent() {
+		cancelledMeetings(cancelledWithBot());
+		liveMeetings();
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+
+		verify(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
+	}
+
+	@Test
+	void leavesTheBotWhenAnotherScheduledMeetingStillUsesTheRoom() {
+		cancelledMeetings(cancelledWithBot());
+		liveMeetings(meeting(now.minus(3, ChronoUnit.MINUTES), 60));
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).stopBot(any(), any());
+	}
+
+	@Test
+	void triesAgainNextTickWhenTheBotCannotBeCalledBack() {
+		cancelledMeetings(cancelledWithBot());
+		liveMeetings();
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+		doThrow(new IllegalStateException("provider down")).doNothing()
+				.when(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+	}
+
+	@Test
+	void asksTheProviderNothingWhenNoCancelledMeetingHadABot() {
+		cancelledMeetings();
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).getRunningBots();
+	}
+
+	@Test
+	void doesNotStopABotThatAlreadyLeft() {
+		cancelledMeetings(cancelledWithBot());
+		liveMeetings();
+		runningBots();
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).stopBot(any(), any());
+	}
+
+	private void cancelledMeetings(Meeting... meetings) {
+		when(meetingRepository.findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(
+				MeetingStatus.CANCELLED, now.minus(4, ChronoUnit.HOURS))).thenReturn(List.of(meetings));
+	}
+
+	private Meeting cancelledWithBot() {
+		Meeting meeting = meeting(now.minus(2, ChronoUnit.MINUTES), 60);
+		meeting.setScheduledAt(now.plus(3, ChronoUnit.MINUTES));
+		meeting.setStatus(MeetingStatus.CANCELLED);
+		meeting.setCancelledAt(now.minus(1, ChronoUnit.MINUTES));
+		return meeting;
+	}
+
 	private void liveMeetings(Meeting... meetings) {
 		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNotNullAndStatus(
 				MeetingStatus.SCHEDULED)).thenReturn(List.of(meetings));

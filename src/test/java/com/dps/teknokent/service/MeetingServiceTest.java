@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -13,10 +15,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,10 +36,12 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CancelMeetingRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
@@ -375,7 +382,7 @@ class MeetingServiceTest {
 	void logMeetingRefusesARecordedMeetingWhenEveryBotIsBusy() {
 		Instant at = Instant.parse("2026-09-10T10:00:00Z");
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
 		recordingBotsBusyAt(at);
 
 		assertThatThrownBy(() -> meetingService.logMeeting(requestId, recordedLogRequest(at, null)))
@@ -392,7 +399,7 @@ class MeetingServiceTest {
 				true);
 		existing.setId(UUID.randomUUID());
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
 		when(meetingRepository.saveAndFlush(existing)).thenReturn(existing);
 
 		MeetingResponse response = meetingService.logMeeting(requestId, recordedLogRequest(at, "Yeni not"));
@@ -437,7 +444,7 @@ class MeetingServiceTest {
 	@Test
 	void logMeetingSavesEntryLinkedToTheRequest() {
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
 		when(meetingRepository.saveAndFlush(any())).thenAnswer(invocation -> {
 			Meeting meeting = invocation.getArgument(0);
 			meeting.setId(UUID.randomUUID());
@@ -456,7 +463,7 @@ class MeetingServiceTest {
 	@Test
 	void logMeetingPersistsTranscriptRequestAndMeetLink() {
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
 		when(meetingRepository.saveAndFlush(any())).thenAnswer(invocation -> {
 			Meeting meeting = invocation.getArgument(0);
 			meeting.setId(UUID.randomUUID());
@@ -496,7 +503,7 @@ class MeetingServiceTest {
 				false);
 		existing.setId(UUID.fromString("00000000-0000-0000-0000-000000000501"));
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
 		when(meetingRepository.saveAndFlush(existing)).thenReturn(existing);
 
 		MeetingResponse response = meetingService.logMeeting(
@@ -731,7 +738,7 @@ class MeetingServiceTest {
 		when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 				demoMentorId, demoOrganizationId, MentorshipRequestStatus.ACCEPTED))
 				.thenReturn(Optional.of(accepted));
-		when(meetingRepository.findByMentorshipRequestId(accepted.getId())).thenReturn(Optional.empty());
+		when(meetingRepository.findLiveByMentorshipRequestId(accepted.getId())).thenReturn(Optional.empty());
 		when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> {
 			Meeting saved = invocation.getArgument(0);
 			saved.setId(meetingId);
@@ -782,7 +789,8 @@ class MeetingServiceTest {
 
 		when(meetingRepository.findById(sourceId)).thenReturn(Optional.of(source));
 		when(domainLookupService.requireOrganization(guestOrgId)).thenReturn(guestOrg);
-		when(meetingRepository.findByMentorIdAndOrganizationIdAndScheduledAt(mentorId, guestOrgId, at))
+		when(meetingRepository.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(mentorId, guestOrgId, at,
+				MeetingStatus.CANCELLED))
 				.thenReturn(Optional.empty());
 		when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> {
 			Meeting saved = invocation.getArgument(0);
@@ -808,8 +816,9 @@ class MeetingServiceTest {
 		when(meetingRepository.findById(sourceId)).thenReturn(Optional.of(source));
 		when(domainLookupService.requireUser(otherMentorId))
 				.thenReturn(namedUser(otherMentorId, "Ayşe Kaya", UserRole.MENTOR));
-		when(meetingRepository.findByMentorIdAndOrganizationIdAndScheduledAt(
-				otherMentorId, organizationId, source.getScheduledAt())).thenReturn(Optional.of(existing));
+		when(meetingRepository.findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(
+				otherMentorId, organizationId, source.getScheduledAt(), MeetingStatus.CANCELLED))
+				.thenReturn(Optional.of(existing));
 
 		MeetingResponse result = meetingService.inviteGuest(sourceId, admin(),
 				new InviteMeetingGuestRequest(null, otherMentorId));
@@ -838,9 +847,10 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void deleteRoomLeavesAnotherTeamsMeetingInTheSameMeetRoomAlone() {
+	void deleteRoomByTheMentorCancelsOnlyThisSessionAndKeepsItOnRecord() {
 		Meeting thisSession = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 60);
+		thisSession.setScheduledAt(upcoming());
 		thisSession.setMeetLink("https://meet.google.com/abc-defg-hij");
 		Meeting nextWeek = namedMeeting(UUID.randomUUID(), UUID.randomUUID(), mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 60);
@@ -853,23 +863,30 @@ class MeetingServiceTest {
 				.thenReturn(List.of(thisSession));
 		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
 
+		cancelsForReal(thisSession, nextWeek);
+
 		meetingService.deleteRoom(thisSession.getId(), mentorId);
 
-		verify(meetingRepository).deleteAll(List.of(thisSession));
+		verify(meetingRepository).cancelIfUpcoming(eq(thisSession.getId()), any(), eq(MeetingCancelCategory.OTHER),
+				isNull(), any(), any());
+		verify(meetingRepository, never()).cancelIfUpcoming(eq(nextWeek.getId()), any(), any(), any(), any(), any());
+		verify(meetingRepository, never()).deleteAll(any());
 	}
 
 	@Test
-	void deleteRoomRefusesATeamMember() {
+	void deleteRoomRefusesSomeoneOutsideTheMeeting() {
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 60);
-		UUID menteeId = UUID.randomUUID();
+		meeting.setScheduledAt(upcoming());
+		UUID strangerId = UUID.randomUUID();
+		AppUser stranger = namedUser(strangerId, "Başka Ekip", UserRole.MENTEE);
+		stranger.setOrganization(namedOrganization(UUID.randomUUID(), "Başka"));
 		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
-		when(domainLookupService.requireUser(menteeId)).thenReturn(teamMember(menteeId));
+		when(domainLookupService.requireUser(strangerId)).thenReturn(stranger);
 
-		assertThatThrownBy(() -> meetingService.deleteRoom(meeting.getId(), menteeId))
-				.isInstanceOfSatisfying(ResponseStatusException.class,
-						error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+		assertForbidden(() -> meetingService.deleteRoom(meeting.getId(), strangerId));
 		verify(meetingRepository, never()).deleteAll(any());
+		verify(meetingRepository, never()).cancelIfUpcoming(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -1020,7 +1037,7 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void updateStillLetsTheMentorCancelOrWriteNotesForAMeetingThatHasNotStarted() {
+	void updateLetsTheMentorWriteNotesButSendsACancelToTheCancelAction() {
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(Instant.now().plus(2, ChronoUnit.DAYS));
@@ -1029,10 +1046,27 @@ class MeetingServiceTest {
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
 		MeetingResponse response = meetingService.update(meeting.getId(), mentorId,
-				new UpdateMeetingRequest("Hazırlık", null, MeetingStatus.CANCELLED, null, null, null));
-
-		assertThat(response.status()).isEqualTo(MeetingStatus.CANCELLED);
+				new UpdateMeetingRequest("Hazırlık", null, null, null, null, null));
 		assertThat(response.notes()).isEqualTo("Hazırlık");
+
+		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentorId,
+				new UpdateMeetingRequest(null, null, MeetingStatus.CANCELLED, null, null, null)))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+	}
+
+	@Test
+	void aCancelledMeetingIsNotReopenedThroughUpdate() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.CANCELLED, 45);
+		meeting.setScheduledAt(Instant.now().minus(2, ChronoUnit.HOURS));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+
+		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentorId,
+				new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, null, null, null)))
+				.isInstanceOf(ConflictException.class);
+		assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
 	}
 
 	private AppUser teamMember(UUID id) {
@@ -1288,10 +1322,11 @@ class MeetingServiceTest {
 				.thenReturn(namedOrganization(organizationId, "Teknokent"));
 		when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 				mentorId, organizationId, MentorshipRequestStatus.ACCEPTED)).thenReturn(Optional.of(alreadyMet));
-		when(meetingRepository.findByMentorshipRequestId(alreadyMet.getId())).thenReturn(Optional.of(new Meeting()));
+		when(meetingRepository.findLiveByMentorshipRequestId(alreadyMet.getId()))
+				.thenReturn(Optional.of(new Meeting()));
 		when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 				mentorId, organizationId, MentorshipRequestStatus.PENDING)).thenReturn(Optional.of(waiting));
-		when(meetingRepository.findByMentorshipRequestId(waiting.getId())).thenReturn(Optional.empty());
+		when(meetingRepository.findLiveByMentorshipRequestId(waiting.getId())).thenReturn(Optional.empty());
 		when(mentorshipRequestRepository.saveAndFlush(waiting)).thenReturn(waiting);
 		savingMeetingsAsTheyAre();
 
@@ -1318,7 +1353,7 @@ class MeetingServiceTest {
 				eq(mentorId), eq(organizationId), any())).thenReturn(Optional.empty());
 		when(mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 				mentorId, organizationId, MentorshipRequestStatus.PENDING)).thenReturn(Optional.of(waiting));
-		when(meetingRepository.findByMentorshipRequestId(waiting.getId())).thenReturn(Optional.of(new Meeting()));
+		when(meetingRepository.findLiveByMentorshipRequestId(waiting.getId())).thenReturn(Optional.of(new Meeting()));
 		when(domainLookupService.requireOrganizationMentee(organizationId)).thenReturn(mentee);
 		when(mentorshipRequestRepository.saveAndFlush(any(MentorshipRequest.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
@@ -1454,7 +1489,8 @@ class MeetingServiceTest {
 		assertThat(result.organizationId()).isEqualTo(guestOrgId);
 		assertThat(result.mentorId()).isNull();
 		assertThat(result.scheduledAt()).isEqualTo(source.getScheduledAt());
-		verify(meetingRepository, never()).findByMentorIdAndOrganizationIdAndScheduledAt(any(), any(), any());
+		verify(meetingRepository, never()).findFirstByMentorIdAndOrganizationIdAndScheduledAtAndStatusNot(any(), any(),
+				any(), any());
 	}
 
 	@Test
@@ -1488,7 +1524,7 @@ class MeetingServiceTest {
 				request, at, 45, "Eski gündem", "Eski not", null, MeetingStatus.SCHEDULED, link, true);
 		existing.setId(UUID.randomUUID());
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
-		when(meetingRepository.findByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
 		when(meetingRepository.saveAndFlush(existing)).thenReturn(existing);
 
 		MeetingResponse response = meetingService.logMeeting(requestId,
@@ -1966,12 +2002,13 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void theCreatorRemovesEveryCopyOfTheSession() {
-		List<Meeting> session = session();
+	void theCreatorCancelsEveryCopyOfTheSession() {
+		List<Meeting> session = upcomingSession();
 
 		meetingService.deleteRoom(session.getFirst().getId(), mentorId);
 
-		verify(meetingRepository).deleteAll(session);
+		assertThat(session).extracting(Meeting::getStatus).containsOnly(MeetingStatus.CANCELLED);
+		verify(meetingRepository, never()).deleteAll(any());
 	}
 
 	@Test
@@ -1988,12 +2025,13 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void aMentorWhoReceivedACopyRemovesOnlyTheirOwn() {
-		List<Meeting> session = session();
+	void aMentorWhoReceivedACopyCancelsOnlyTheirOwn() {
+		List<Meeting> session = upcomingSession();
 
 		meetingService.deleteRoom(session.getLast().getId(), otherMentorId);
 
-		verify(meetingRepository).deleteAll(List.of(session.getLast()));
+		assertThat(session).extracting(Meeting::getStatus)
+				.containsExactly(MeetingStatus.SCHEDULED, MeetingStatus.CANCELLED);
 	}
 
 	@Test
@@ -2006,22 +2044,24 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void inARoomWithoutAKnownCreatorAMentorRemovesOnlyTheirOwnMeeting() {
+	void inARoomWithoutAKnownCreatorAMentorCancelsOnlyTheirOwnMeeting() {
 		Meeting own = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem", MeetingStatus.SCHEDULED, 60);
 		Meeting someoneElses = namedMeeting(UUID.randomUUID(), organizationId, otherMentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 60);
 		for (Meeting meeting : List.of(own, someoneElses)) {
 			meeting.setMeetLink("https://meet.google.com/abc-defg-hij");
-			meeting.setScheduledAt(Instant.parse("2026-11-30T17:00:00Z"));
+			meeting.setScheduledAt(upcoming());
 		}
 		when(meetingRepository.findById(own.getId())).thenReturn(Optional.of(own));
 		when(meetingRepository.findByMeetLinkAndScheduledAt(own.getMeetLink(), own.getScheduledAt()))
 				.thenReturn(List.of(own, someoneElses));
 		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		cancelsForReal(own, someoneElses);
 
 		meetingService.deleteRoom(own.getId(), mentorId);
 
-		verify(meetingRepository).deleteAll(List.of(own));
+		assertThat(own.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
+		assertThat(someoneElses.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
 	}
 
 	@Test
@@ -2096,13 +2136,8 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void removingAnUpcomingSessionTellsTheOtherMentorAndTheTeamOnce() {
-		List<Meeting> session = session();
-		Instant upcoming = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
-		for (Meeting meeting : session) {
-			meeting.setScheduledAt(upcoming);
-		}
-		when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, upcoming)).thenReturn(session);
+	void cancellingAnUpcomingSessionTellsTheOtherMentorAndTheTeamOnce() {
+		List<Meeting> session = upcomingSession();
 		AppUser mentee = menteeOf(organization());
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(mentee));
 
@@ -2110,49 +2145,47 @@ class MeetingServiceTest {
 
 		verify(notificationService).createAndMail(argThat((AppUser user) -> user != null
 				&& otherMentorId.equals(user.getId())), eq(NotificationCategory.MEETING_CHANGE),
-				eq("Görüşme iptal edildi"), any(), eq("/mentor-dashboard/calendar"));
+				eq("Görüşme iptal edildi"), contains("Neden: Diğer."), eq("/mentor-dashboard/calendar"), any());
 		verify(notificationService, times(1)).createAndMail(eq(mentee), eq(NotificationCategory.MEETING_CHANGE),
-				eq("Görüşme iptal edildi"), any(), eq("/mentorships?tab=active"));
+				eq("Görüşme iptal edildi"), any(), eq("/mentorships?tab=active"), any());
 		verify(notificationService, never()).createAndMail(argThat((AppUser user) -> user != null
-				&& mentorId.equals(user.getId())), any(), any(), any(), any());
+				&& mentorId.equals(user.getId())), any(), any(), any(), any(), any());
 	}
 
 	@Test
 	void aMentorTakingTheirCopyOffTellsNoTeamThatStillMeetsTheCreator() {
-		List<Meeting> session = session();
-		Instant upcoming = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
-		for (Meeting meeting : session) {
-			meeting.setScheduledAt(upcoming);
-		}
-		when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, upcoming)).thenReturn(session);
+		List<Meeting> session = upcomingSession();
 
 		meetingService.deleteRoom(session.getLast().getId(), otherMentorId);
 
-		verify(meetingRepository).deleteAll(List.of(session.getLast()));
-		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any());
+		assertThat(session.getLast().getStatus()).isEqualTo(MeetingStatus.CANCELLED);
+		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any(), any());
 		verify(appUserRepository, never()).findByOrganizationIdOrderByFullNameAsc(organizationId);
 	}
 
 	@Test
-	void removingASessionThatIsOverTellsNoOne() {
+	void aSessionThatIsOverIsNotCancelledAndTellsNoOne() {
 		List<Meeting> session = session();
 
-		meetingService.deleteRoom(session.getFirst().getId(), mentorId);
+		assertThatThrownBy(() -> meetingService.deleteRoom(session.getFirst().getId(), mentorId))
+				.isInstanceOf(ConflictException.class);
 
-		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any());
+		assertThat(session).extracting(Meeting::getStatus).containsOnly(MeetingStatus.SCHEDULED);
+		verify(meetingRepository, never()).deleteAll(any());
+		verify(notificationService, never()).createAndMail(any(AppUser.class), any(), any(), any(), any(), any());
 	}
 
 	@Test
-	void cancellingOneCopyLeavesTheOthersPlannedButClosingTheSessionClosesThemAll() {
+	void closingTheSessionClosesEveryCopyButLeavesACancelledOneCancelled() {
 		List<Meeting> session = session();
-
-		meetingService.update(session.getFirst().getId(), mentorId,
-				new UpdateMeetingRequest(null, null, MeetingStatus.CANCELLED, true, null, null));
-		assertThat(session.getLast().getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
+		Meeting cancelledCopy = session.getLast();
+		cancelledCopy.setStatus(MeetingStatus.CANCELLED);
 
 		meetingService.update(session.getFirst().getId(), mentorId,
 				new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, null, null, null));
-		assertThat(session.getLast().getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+
+		assertThat(session.getFirst().getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+		assertThat(cancelledCopy.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
 	}
 
 	@Test
@@ -2237,6 +2270,178 @@ class MeetingServiceTest {
 	}
 
 	/** An admin, who may change and look into any meeting. */
+	@Test
+	void aMenteeCancelsTheirTeamsMeetingAndTheMentorAndTeammatesHearWhyByMail() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(upcoming());
+		AppUser canceller = teamMember(UUID.randomUUID());
+		AppUser teammate = menteeOf(namedOrganization(organizationId, "Teknokent"));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(canceller.getId())).thenReturn(canceller);
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId))
+				.thenReturn(List.of(canceller, teammate));
+		cancelsForReal(meeting);
+
+		MeetingResponse response = meetingService.cancel(meeting.getId(), canceller.getId(),
+				new CancelMeetingRequest(MeetingCancelCategory.ILLNESS, "  Ateşim\nvar  "));
+
+		assertThat(response.status()).isEqualTo(MeetingStatus.CANCELLED);
+		assertThat(response.cancelCategory()).isEqualTo(MeetingCancelCategory.ILLNESS);
+		assertThat(response.cancelNote()).isEqualTo("Ateşim var");
+		assertThat(response.cancelledById()).isEqualTo(canceller.getId());
+		assertThat(response.cancelledByName()).isEqualTo("Ece Öğrenci");
+		assertThat(response.cancelledLate()).isFalse();
+		verify(notificationService).createAndMail(argThat((AppUser user) -> user != null
+				&& mentorId.equals(user.getId())), eq(NotificationCategory.MEETING_CHANGE),
+				eq("Görüşme iptal edildi"), contains("Neden: Hastalık. Not: Ateşim var"),
+				eq("/mentor-dashboard/calendar"), contains("Ateşim var"));
+		verify(notificationService).createAndMail(eq(teammate), any(), any(), any(), eq("/mentorships?tab=active"),
+				any());
+		verify(notificationService, never()).createAndMail(eq(canceller), any(), any(), any(), any(), any());
+		verify(meetingRepository, never()).deleteAll(any());
+	}
+
+	@Test
+	void aCancelInTheLastDayIsRecordedAsLate() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().plus(3, ChronoUnit.HOURS));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		cancelsForReal(meeting);
+
+		MeetingResponse response = meetingService.cancel(meeting.getId(), mentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.EMERGENCY, null));
+
+		assertThat(response.cancelledLate()).isTrue();
+		assertThat(response.cancelNote()).isNull();
+		ArgumentCaptor<Instant> at = ArgumentCaptor.forClass(Instant.class);
+		ArgumentCaptor<Instant> lateBefore = ArgumentCaptor.forClass(Instant.class);
+		verify(meetingRepository).cancelIfUpcoming(eq(meeting.getId()), any(), eq(MeetingCancelCategory.EMERGENCY),
+				isNull(), at.capture(), lateBefore.capture());
+		assertThat(Duration.between(at.getValue(), lateBefore.getValue())).isEqualTo(Duration.ofHours(24));
+	}
+
+	@Test
+	void aSecondCancelChangesNothingAndTellsNoOneAgain() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.CANCELLED, 45);
+		meeting.setScheduledAt(upcoming());
+		meeting.setCancelCategory(MeetingCancelCategory.ILLNESS);
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+
+		MeetingResponse response = meetingService.cancel(meeting.getId(), mentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, null));
+
+		assertThat(response.cancelCategory()).isEqualTo(MeetingCancelCategory.ILLNESS);
+		verify(meetingRepository, never()).cancelIfUpcoming(any(), any(), any(), any(), any(), any());
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void aCancelThatLosesTheRaceToTheStartIsAConflictAndTellsNoOne() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(upcoming());
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(meetingRepository.cancelIfUpcoming(any(), any(), any(), any(), any(), any())).thenReturn(0);
+
+		assertThatThrownBy(() -> meetingService.cancel(meeting.getId(), mentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, null)))
+				.isInstanceOf(ConflictException.class);
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void aMeetingThatHasStartedGoesToHeldOrNoShowInsteadOfCancel() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(Instant.now().minus(5, ChronoUnit.MINUTES));
+		AppUser member = teamMember(UUID.randomUUID());
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+
+		assertThatThrownBy(() -> meetingService.cancel(meeting.getId(), member.getId(),
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, null)))
+				.isInstanceOf(ConflictException.class);
+		verify(meetingRepository, never()).cancelIfUpcoming(any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void anotherMentorCannotCancelSomeoneElsesMeeting() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(upcoming());
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(otherMentorId)).thenReturn(mentor(otherMentorId));
+
+		assertForbidden(() -> meetingService.cancel(meeting.getId(), otherMentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, null)));
+		verify(meetingRepository, never()).cancelIfUpcoming(any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void aLongNoteIsClippedInTheAppButSentWholeByMail() {
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(upcoming());
+		AppUser member = teamMember(UUID.randomUUID());
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(member.getId())).thenReturn(member);
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		cancelsForReal(meeting);
+		String note = "a".repeat(500);
+
+		meetingService.cancel(meeting.getId(), member.getId(),
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, note));
+
+		verify(notificationService).createAndMail(any(), any(), any(), argThat(body -> body.length() == 500),
+				any(), contains(note));
+	}
+
+	private static Instant upcoming() {
+		return Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+	}
+
+	/** {@link #session()} two days ahead, with the guarded update cancelling the copy it is given. */
+	private List<Meeting> upcomingSession() {
+		List<Meeting> session = session();
+		Instant at = upcoming();
+		for (Meeting meeting : session) {
+			meeting.setScheduledAt(at);
+		}
+		lenient().when(meetingRepository.findByCreatedByIdAndScheduledAt(mentorId, at)).thenReturn(session);
+		cancelsForReal(session.toArray(Meeting[]::new));
+		return session;
+	}
+
+	/** The guarded update as the database runs it: only a scheduled meeting that has not started changes. */
+	private void cancelsForReal(Meeting... meetings) {
+		Map<UUID, Meeting> byId = new HashMap<>();
+		for (Meeting meeting : meetings) {
+			byId.put(meeting.getId(), meeting);
+		}
+		lenient().when(meetingRepository.cancelIfUpcoming(any(), any(), any(), any(), any(), any()))
+				.thenAnswer(invocation -> {
+					Meeting meeting = byId.get(invocation.<UUID>getArgument(0));
+					Instant at = invocation.getArgument(4);
+					if (meeting.getStatus() != MeetingStatus.SCHEDULED || !meeting.getScheduledAt().isAfter(at)) {
+						return 0;
+					}
+					meeting.setStatus(MeetingStatus.CANCELLED);
+					meeting.setCancelledAt(at);
+					meeting.setCancelledBy(invocation.getArgument(1));
+					meeting.setCancelCategory(invocation.getArgument(2));
+					meeting.setCancelNote(invocation.getArgument(3));
+					meeting.setCancelledLate(meeting.getScheduledAt().isBefore(invocation.getArgument(5)));
+					return 1;
+				});
+	}
+
 	private UUID admin() {
 		UUID id = UUID.randomUUID();
 		when(domainLookupService.requireUser(id)).thenReturn(namedUser(id, "Yönetici", UserRole.ADMIN));

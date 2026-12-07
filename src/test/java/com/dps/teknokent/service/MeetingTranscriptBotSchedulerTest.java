@@ -25,6 +25,7 @@ class MeetingTranscriptBotSchedulerTest {
 		InOrder order = inOrder(dispatcher, watchdog);
 		order.verify(dispatcher).dispatchDueMeetings(dispatchedAt.capture());
 		order.verify(watchdog).closeFinishedMeetings(closedAt.capture());
+		order.verify(watchdog).recallCancelledBots(closedAt.getValue());
 		assertThat(dispatchedAt.getValue()).isEqualTo(closedAt.getValue()).isBetween(before, Instant.now());
 	}
 }
