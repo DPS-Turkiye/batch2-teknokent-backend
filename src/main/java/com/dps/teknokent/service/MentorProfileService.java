@@ -224,7 +224,7 @@ public class MentorProfileService {
 	@Transactional
 	public void deleteAvailabilityRule(UUID mentorId, UUID ruleId) {
 		requireMentor(mentorId);
-		// Locked so the nightly horizon job cannot add slots to the rule between reading its slots and deleting it.
+		// Locked so the horizon job cannot add slots to the rule between reading its slots and deleting it.
 		MentorAvailabilityRule rule = mentorAvailabilityRuleRepository
 				.findLockedByIdAndMentorId(ruleId, mentorId)
 				.orElseThrow(() -> new ResourceNotFoundException("Availability rule not found: " + ruleId));

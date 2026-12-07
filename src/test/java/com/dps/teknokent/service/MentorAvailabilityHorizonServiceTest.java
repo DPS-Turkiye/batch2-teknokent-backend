@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -39,8 +40,9 @@ import com.dps.teknokent.util.MeetingSlotTimes;
 import jakarta.persistence.EntityManager;
 
 /**
- * Runs the horizon job against a real persistence context, so the unique (mentor, start) key and the rule lock are
- * the database's own. A Tuesday 14:00-16:00 rule makes two hour-long slots a week.
+ * Runs the horizon job against a real persistence context inside the test's transaction, which the job joins, so
+ * nothing here commits; {@link MentorAvailabilityHorizonServiceCommitTest} covers a failing commit. A Tuesday
+ * 14:00-16:00 rule makes two hour-long slots a week.
  */
 @DataJpaTest
 class MentorAvailabilityHorizonServiceTest {
@@ -196,15 +198,17 @@ class MentorAvailabilityHorizonServiceTest {
 	}
 
 	@Test
-	void aRuleThatFailsOrRacesDoesNotStopTheOthers() {
+	void aRuleThatFailsRacesOrIsGoneDoesNotStopTheOthers() {
 		MentorAvailabilityRuleRepository rules = mock(MentorAvailabilityRuleRepository.class);
 		MentorAvailabilitySlotRepository slots = mock(MentorAvailabilitySlotRepository.class);
 		AvailabilitySlotGenerator generator = mock(AvailabilitySlotGenerator.class);
 		UUID broken = UUID.randomUUID();
 		UUID raced = UUID.randomUUID();
+		UUID deletedMeanwhile = UUID.randomUUID();
 		UUID healthy = UUID.randomUUID();
 		MentorAvailabilityRule detached = detachedRule();
-		when(rules.findAllIds()).thenReturn(List.of(broken, raced, healthy));
+		when(rules.findAllIds()).thenReturn(List.of(broken, raced, deletedMeanwhile, healthy));
+		when(rules.findLockedById(deletedMeanwhile)).thenReturn(Optional.empty());
 		when(rules.findLockedById(broken)).thenThrow(new IllegalStateException("database went away"));
 		when(rules.findLockedById(raced)).thenThrow(new DataIntegrityViolationException("uq_mentor_availability_slot"));
 		when(rules.findLockedById(healthy)).thenReturn(Optional.of(detached));
@@ -218,6 +222,7 @@ class MentorAvailabilityHorizonServiceTest {
 		assertThat(added).isEqualTo(3);
 		verify(generator).materialise(detached.getMentor(), detached, SAVED_AT,
 				SAVED_AT.plus(AvailabilitySlotGenerator.HORIZON));
+		verifyNoMoreInteractions(generator);
 	}
 
 	private static MentorAvailabilityRule detachedRule() {

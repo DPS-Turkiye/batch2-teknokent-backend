@@ -22,7 +22,7 @@ import com.dps.teknokent.util.MeetingSlotTimes;
 
 /**
  * Turns a weekly rule into concrete slots. Rules are weekly and local ("Salı 14:00-17:00"), but a bookable slot is
- * an instant, so a rule is materialised over a rolling horizon: when the mentor saves it, and every night after by
+ * an instant, so a rule is materialised over a rolling horizon: when the mentor saves it, and from then on by
  * {@link MentorAvailabilityHorizonService}.
  */
 @Component
