@@ -99,7 +99,7 @@ class MeetingCancellationQueriesTest {
 	@Test
 	void leavesAMeetingThatHasStartedOrWasHeldAlone() {
 		Meeting started = meeting(now.minus(10, ChronoUnit.MINUTES));
-		Meeting held = meeting(now.plus(1, ChronoUnit.DAYS));
+		Meeting held = unlinkedMeeting(now.plus(1, ChronoUnit.DAYS));
 		held.setStatus(MeetingStatus.COMPLETED);
 		entityManager.flush();
 
@@ -130,7 +130,7 @@ class MeetingCancellationQueriesTest {
 	void findsCancelledMeetingsWhoseBotWasAlreadySent() {
 		Meeting withBot = meeting(now.plus(3, ChronoUnit.MINUTES));
 		withBot.setBotDispatchedAt(now.minus(2, ChronoUnit.MINUTES));
-		Meeting withoutBot = meeting(now.plus(1, ChronoUnit.DAYS));
+		Meeting withoutBot = unlinkedMeeting(now.plus(1, ChronoUnit.DAYS));
 		entityManager.flush();
 		for (Meeting meeting : new Meeting[] { withBot, withoutBot }) {
 			meetingRepository.cancelIfUpcoming(meeting.getId(), mentor, MeetingCancelCategory.OTHER, null, now,
@@ -161,11 +161,20 @@ class MeetingCancellationQueriesTest {
 		return user;
 	}
 
+	/** On the request; only one meeting of a request may be live at a time. */
 	private Meeting meeting(Instant scheduledAt) {
+		return persist(scheduledAt, request);
+	}
+
+	private Meeting unlinkedMeeting(Instant scheduledAt) {
+		return persist(scheduledAt, null);
+	}
+
+	private Meeting persist(Instant scheduledAt, MentorshipRequest linkedTo) {
 		Meeting meeting = new Meeting();
 		meeting.setOrganization(organization);
 		meeting.setMentor(mentor);
-		meeting.setMentorshipRequest(request);
+		meeting.setMentorshipRequest(linkedTo);
 		meeting.setScheduledAt(scheduledAt);
 		meeting.setDurationMinutes(45);
 		meeting.setStatus(MeetingStatus.SCHEDULED);

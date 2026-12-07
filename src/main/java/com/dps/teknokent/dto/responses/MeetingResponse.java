@@ -35,6 +35,14 @@ public record MeetingResponse(
 		@Nullable String cancelNote,
 		boolean cancelledLate) {
 
+	/** The same meeting without who cancelled it and their note; the category and the late flag stay. */
+	public MeetingResponse withoutCancelDetails() {
+		return new MeetingResponse(id, mentorshipRequestId, organizationId, organizationName, mentorId, mentorName,
+				scheduledAt, durationMinutes, agenda, notes, outcomes, meetLink, status, transcribeRequested,
+				botDispatchedAt, heldConfirmedAt, noShowAt, cancelledAt, null, null, cancelCategory, null,
+				cancelledLate);
+	}
+
 	public static MeetingResponse fromEntity(Meeting meeting) {
 		return new MeetingResponse(
 				meeting.getId(),

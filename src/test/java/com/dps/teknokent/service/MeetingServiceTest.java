@@ -15,8 +15,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -2401,6 +2403,61 @@ class MeetingServiceTest {
 
 		verify(notificationService).createAndMail(any(), any(), any(), argThat(body -> body.length() == 500),
 				any(), contains(note));
+	}
+
+	@Test
+	void theLateLineIsTwentyFourHoursFromTheCancelOnTheServiceClock() {
+		Instant fixedNow = Instant.parse("2026-12-07T09:00:00Z");
+		MeetingService onClock = new MeetingService(meetingRepository, mentorshipRequestRepository,
+				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
+				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2), eventPublisher,
+				mentorMeetingTargets, startupAccessService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
+				MeetingStatus.SCHEDULED, 45);
+		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		cancelsForReal(meeting);
+
+		MeetingResponse response = onClock.cancel(meeting.getId(), mentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.SCHEDULE_CONFLICT, null));
+
+		verify(meetingRepository).cancelIfUpcoming(eq(meeting.getId()), any(),
+				eq(MeetingCancelCategory.SCHEDULE_CONFLICT), isNull(), eq(fixedNow),
+				eq(fixedNow.plus(Duration.ofHours(24))));
+		assertThat(response.cancelledLate()).as("exactly 24 h ahead is in time").isFalse();
+	}
+
+	@Test
+	void anotherMentorOfTheSessionSeesACopyWasCancelledButNotWhoOrWhy() {
+		List<Meeting> session = session();
+		Meeting cancelledCopy = session.getLast();
+		cancelledCopy.setStatus(MeetingStatus.CANCELLED);
+		cancelledCopy.setCancelCategory(MeetingCancelCategory.ILLNESS);
+		cancelledCopy.setCancelNote("Ateşim var");
+		cancelledCopy.setCancelledBy(teamMember(UUID.randomUUID()));
+
+		List<MeetingResponse> room = meetingService.findRoom(session.getFirst().getId(), mentorId);
+
+		MeetingResponse copy = room.stream().filter(item -> item.id().equals(cancelledCopy.getId())).findFirst()
+				.orElseThrow();
+		assertThat(copy.cancelCategory()).isEqualTo(MeetingCancelCategory.ILLNESS);
+		assertThat(copy.cancelNote()).isNull();
+		assertThat(copy.cancelledByName()).isNull();
+		assertThat(meetingService.findRoom(cancelledCopy.getId(), otherMentorId).stream()
+				.filter(item -> item.id().equals(cancelledCopy.getId())).findFirst().orElseThrow().cancelNote())
+				.isEqualTo("Ateşim var");
+	}
+
+	@Test
+	void loggingAMeetingAsCancelledIsSentToTheCancelAction() {
+		LogMeetingRequest cancelled = new LogMeetingRequest(mentorId, Instant.now().plus(1, ChronoUnit.DAYS), 45,
+				null, null, null, MeetingStatus.CANCELLED, null, false);
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, cancelled))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(meetingRepository, never()).saveAndFlush(any(Meeting.class));
 	}
 
 	private static Instant upcoming() {

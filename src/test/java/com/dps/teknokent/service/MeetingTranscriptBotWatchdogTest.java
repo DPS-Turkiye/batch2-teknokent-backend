@@ -404,8 +404,9 @@ class MeetingTranscriptBotWatchdogTest {
 
 	@Test
 	void callsBackTheBotOfAMeetingCancelledAfterItsBotWasSent() {
-		cancelledMeetings(cancelledWithBot());
-		liveMeetings();
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
 		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
 
 		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
@@ -414,9 +415,13 @@ class MeetingTranscriptBotWatchdogTest {
 	}
 
 	@Test
-	void leavesTheBotWhenAnotherScheduledMeetingStillUsesTheRoom() {
-		cancelledMeetings(cancelledWithBot());
-		liveMeetings(meeting(now.minus(3, ChronoUnit.MINUTES), 60));
+	void leavesTheBotWhileAnotherMeetingInTheRoomCouldBeRunningWhateverItsStatus() {
+		Meeting cancelled = cancelledWithBot();
+		Meeting markedHeldEarly = meeting(now.minus(20, ChronoUnit.MINUTES), 60);
+		markedHeldEarly.setId(UUID.randomUUID());
+		markedHeldEarly.setStatus(MeetingStatus.COMPLETED);
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled, markedHeldEarly);
 		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
 
 		assertThat(watchdog.recallCancelledBots(now)).isZero();
@@ -425,9 +430,34 @@ class MeetingTranscriptBotWatchdogTest {
 	}
 
 	@Test
+	void aMeetingLaterTheSameDayInTheRoomDoesNotKeepTheCancelledOnesBot() {
+		Meeting cancelled = cancelledWithBot();
+		Meeting later = meeting(now.plus(3, ChronoUnit.HOURS), 60);
+		later.setId(UUID.randomUUID());
+		later.setBotDispatchedAt(null);
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled, later);
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+	}
+
+	@Test
+	void forgetsACancelledMeetingOnceItsSlotIsOver() {
+		Meeting cancelled = cancelledWithBot();
+		cancelled.setScheduledAt(now.minus(2, ChronoUnit.HOURS));
+		cancelledMeetings(cancelled);
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).getRunningBots();
+	}
+
+	@Test
 	void triesAgainNextTickWhenTheBotCannotBeCalledBack() {
-		cancelledMeetings(cancelledWithBot());
-		liveMeetings();
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
 		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
 		doThrow(new IllegalStateException("provider down")).doNothing()
 				.when(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
@@ -447,13 +477,18 @@ class MeetingTranscriptBotWatchdogTest {
 
 	@Test
 	void doesNotStopABotThatAlreadyLeft() {
-		cancelledMeetings(cancelledWithBot());
-		liveMeetings();
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
 		runningBots();
 
 		assertThat(watchdog.recallCancelledBots(now)).isZero();
 
 		verify(providerClient, never()).stopBot(any(), any());
+	}
+
+	private void roomMeetings(Meeting... meetings) {
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase("aaa-bbbb-ccc")).thenReturn(List.of(meetings));
 	}
 
 	private void cancelledMeetings(Meeting... meetings) {

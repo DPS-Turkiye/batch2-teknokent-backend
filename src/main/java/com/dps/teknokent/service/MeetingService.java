@@ -1,8 +1,10 @@
 package com.dps.teknokent.service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -67,6 +70,8 @@ public class MeetingService {
 	private static final Duration LATE_CANCEL_WINDOW = Duration.ofHours(24);
 	/** {@code notification.body} is VARCHAR(500); the mail carries the whole text. */
 	private static final int NOTIFICATION_BODY_MAX = 500;
+	/** Line breaks, control and text-direction characters, which could lay a mail out or turn its text around. */
+	private static final String NOTE_SPACING = "[\\s\\p{Cntrl}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+";
 
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
@@ -79,7 +84,9 @@ public class MeetingService {
 	private final ApplicationEventPublisher eventPublisher;
 	private final MentorMeetingTargets mentorMeetingTargets;
 	private final StartupAccessService startupAccessService;
+	private final Clock clock;
 
+	@Autowired
 	public MeetingService(
 			MeetingRepository meetingRepository,
 			MentorshipRequestRepository mentorshipRequestRepository,
@@ -92,6 +99,24 @@ public class MeetingService {
 			ApplicationEventPublisher eventPublisher,
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService) {
+		this(meetingRepository, mentorshipRequestRepository, domainLookupService, meetingFeedbackRepository,
+				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, eventPublisher,
+				mentorMeetingTargets, startupAccessService, Clock.systemUTC());
+	}
+
+	MeetingService(
+			MeetingRepository meetingRepository,
+			MentorshipRequestRepository mentorshipRequestRepository,
+			DomainLookupService domainLookupService,
+			MeetingFeedbackRepository meetingFeedbackRepository,
+			AppUserRepository appUserRepository,
+			NotificationService notificationService,
+			DocumentRequestService documentRequestService,
+			TranscriptBotCapacityService transcriptBotCapacity,
+			ApplicationEventPublisher eventPublisher,
+			MentorMeetingTargets mentorMeetingTargets,
+			StartupAccessService startupAccessService,
+			Clock clock) {
 		this.meetingRepository = meetingRepository;
 		this.mentorshipRequestRepository = mentorshipRequestRepository;
 		this.domainLookupService = domainLookupService;
@@ -103,6 +128,7 @@ public class MeetingService {
 		this.eventPublisher = eventPublisher;
 		this.mentorMeetingTargets = mentorMeetingTargets;
 		this.startupAccessService = startupAccessService;
+		this.clock = clock;
 	}
 
 	/**
@@ -344,8 +370,13 @@ public class MeetingService {
 	public List<MeetingResponse> findRoom(UUID meetingId, UUID actorId) {
 		Meeting meeting = requireMeeting(meetingId);
 		requireMentorOrAdmin(meeting, actorId);
+		// requireMentorOrAdmin lets someone who is not this copy's mentor through only as an admin.
+		boolean admin = !isMeetingMentor(meeting, actorId);
+		// Who cancelled another mentor's copy, and their note, is for that copy's mentor and team.
 		return roommates(meeting).stream()
-				.map(MeetingResponse::fromEntity)
+				.map(mate -> admin || isMeetingMentor(mate, actorId)
+						? MeetingResponse.fromEntity(mate)
+						: MeetingResponse.fromEntity(mate).withoutCancelDetails())
 				.toList();
 	}
 
@@ -448,7 +479,7 @@ public class MeetingService {
 		if (meeting.getStatus() == MeetingStatus.CANCELLED) {
 			return MeetingResponse.fromEntity(meeting);
 		}
-		Instant now = Instant.now();
+		Instant now = clock.instant();
 		requireUpcoming(meeting, now);
 
 		// Read before the guarded updates below clear the persistence context.
@@ -457,7 +488,9 @@ public class MeetingService {
 				.filter(mate -> !targetIds.contains(mate.getId()) && mate.getStatus() == MeetingStatus.SCHEDULED)
 				.map(mate -> mate.getOrganization().getId())
 				.collect(Collectors.toSet());
+		// Rows are updated in id order, so two cancels of one session lock them alike and cannot deadlock.
 		List<CancelledSeat> seats = targets.stream()
+				.sorted(Comparator.comparing(Meeting::getId))
 				.map(target -> new CancelledSeat(target.getId(),
 						target.getMentor() == null ? null : target.getMentor().getId(),
 						target.getOrganization().getId(), target.getScheduledAt()))
@@ -502,7 +535,7 @@ public class MeetingService {
 	/** The note goes into a notification and a mail, so it may not lay out lines of its own there. */
 	private static @Nullable String oneLine(@Nullable String note) {
 		String trimmed = TextUtils.normalizeOptional(note);
-		return trimmed == null ? null : trimmed.replaceAll("\\s+", " ");
+		return trimmed == null ? null : trimmed.replaceAll(NOTE_SPACING, " ").trim();
 	}
 
 	// The mentors and teams who lost the meeting, each once; the canceller is not told of their own cancel.
@@ -626,6 +659,9 @@ public class MeetingService {
 			throw new InvalidRequestException("Only the assigned mentor can log a meeting for this request");
 		}
 		requireStartedIfCompleted(logRequest.status(), logRequest.scheduledAt());
+		if (logRequest.status() == MeetingStatus.CANCELLED) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingCancelUseAction"));
+		}
 		Meeting meeting = meetingRepository.findLiveByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
 		if (meeting == null) {
