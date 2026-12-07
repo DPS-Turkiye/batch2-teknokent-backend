@@ -322,6 +322,8 @@ public class MeetingService {
 	}
 
 	private Optional<MentorshipRequest> unusedAcceptedRequest(Organization organization, AppUser mentor) {
+		// Waits for a decline of one of these requests running at the same moment, which then drops out below.
+		mentorshipRequestRepository.lockAccepted(mentor.getId(), organization.getId());
 		return mentorshipRequestRepository
 				.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 						mentor.getId(), organization.getId(), MentorshipRequestStatus.ACCEPTED)
@@ -492,6 +494,8 @@ public class MeetingService {
 
 	@Transactional
 	public MeetingResponse logMeeting(UUID mentorshipRequestId, LogMeetingRequest logRequest) {
+		// A mentor closing this request at the same moment must not leave a meeting on a declined request.
+		mentorshipRequestRepository.lockById(mentorshipRequestId);
 		MentorshipRequest request = requireMentorshipRequest(mentorshipRequestId);
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("Meetings can only be logged for accepted requests");

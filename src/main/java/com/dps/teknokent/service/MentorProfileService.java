@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -126,6 +127,14 @@ public class MentorProfileService {
 				.stream()
 				.map(MentorAvailabilityRuleResponse::fromEntity)
 				.toList();
+	}
+
+	/** The mentor's own meeting length, or empty for a mentor without a profile. */
+	@Transactional(readOnly = true)
+	public OptionalInt defaultMeetingDurationMinutes(UUID mentorId) {
+		return mentorProfileRepository.findOneById(mentorId)
+				.map(profile -> OptionalInt.of(profile.getDefaultMeetingDurationMinutes()))
+				.orElse(OptionalInt.empty());
 	}
 
 	@Transactional(readOnly = true)

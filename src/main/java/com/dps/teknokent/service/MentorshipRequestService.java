@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -54,6 +55,7 @@ import com.dps.teknokent.entity.MentorshipRequestRecommendationItem;
 import com.dps.teknokent.entity.MentorshipRequestRecommendationRun;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.RecommendationEvidenceSnapshot;
+import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingRepository;
@@ -73,6 +75,9 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class MentorshipRequestService {
+
+	/** A request meeting's length when neither a slot nor the mentor's profile gives one. */
+	static final int FALLBACK_MEETING_MINUTES = 45;
 
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MentorshipRequestWorkspaceQuery mentorshipRequestWorkspaceQuery;
@@ -242,12 +247,19 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse decide(UUID id, DecideMentorshipRequest decision) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		AppUser mentor = domainLookupService.requireUser(decision.mentorId());
 		if (!request.getMentor().getId().equals(mentor.getId()) || !mentor.has(UserRole.MENTOR)) {
 			throw new InvalidRequestException("Only the assigned mentor can decide this request");
 		}
-		if (request.getStatus() != MentorshipRequestStatus.PENDING
+		// An accepted request that never got a meeting would wait in the mentor's Talepler forever; the mentor may
+		// decline it, with a reason the team reads.
+		boolean declinesStuckAccept = request.getStatus() == MentorshipRequestStatus.ACCEPTED
+				&& decision.status() == MentorshipRequestStatus.DECLINED;
+		if (declinesStuckAccept) {
+			requireStuckAccept(request, decision.message());
+		} else if (request.getStatus() != MentorshipRequestStatus.PENDING
 				&& request.getStatus() != MentorshipRequestStatus.MORE_INFO_REQUESTED) {
 			throw new InvalidRequestException("Only pending requests can be decided");
 		}
@@ -306,6 +318,22 @@ public class MentorshipRequestService {
 	}
 
 	/**
+	 * The same "has a meeting" rule as the Talepler tab: a meeting linked to the request, or for a request without
+	 * one, any unlinked meeting between this mentor and team.
+	 */
+	private void requireStuckAccept(MentorshipRequest request, @Nullable String reason) {
+		if (TextUtils.normalizeOptional(reason) == null) {
+			throw new InvalidRequestException(Texts.forRequest("error.declineReasonRequired"));
+		}
+		boolean hasMeeting = meetingRepository.existsByMentorshipRequestId(request.getId())
+				|| meetingRepository.existsByMentorshipRequestIsNullAndMentorIdAndOrganizationId(
+						request.getMentor().getId(), request.getOrganization().getId());
+		if (hasMeeting) {
+			throw new ConflictException(Texts.forRequest("error.acceptedRequestHasMeeting"));
+		}
+	}
+
+	/**
 	 * An acceptance or a counter-proposal carries machine-readable times in its message; the mail says it in words.
 	 * A decline reason or a question is the mentor's own text and goes as written.
 	 */
@@ -323,6 +351,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse acceptProposedSlot(UUID id, AcceptProposedSlotRequest acceptance) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getRequester().getId().equals(acceptance.requesterId())) {
 			throw new InvalidRequestException("Only the requester can accept a proposed slot");
@@ -460,6 +489,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MeetingResponse scheduleMeeting(UUID id, ScheduleMentorshipRequest booking) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getRequester().getId().equals(booking.requesterId())) {
 			throw new InvalidRequestException("Only the requester can schedule this meeting");
@@ -635,7 +665,7 @@ public class MentorshipRequestService {
 			meeting = meetingRepository.saveAndFlush(Meeting.forLoggedEntry(
 					request,
 					scheduledAt,
-					45,
+					meetingMinutes(request, scheduledAt),
 					request.getSupportArea() + " — Mentorluk Görüşmesi",
 					null,
 					null,
@@ -644,6 +674,20 @@ public class MentorshipRequestService {
 					false));
 		}
 		documentRequestService.copyFromRequestToMeeting(request, meeting);
+	}
+
+	/** The length of the mentor's own slot at that time, else the mentor's default, else the fixed length. */
+	private int meetingMinutes(MentorshipRequest request, Instant scheduledAt) {
+		UUID mentorId = request.getMentor().getId();
+		return mentorAvailabilitySlotRepository.findFirstByMentorIdAndStartsAt(mentorId, scheduledAt)
+				.map(MentorAvailabilitySlot::getDurationMinutes)
+				.filter(minutes -> minutes > 0)
+				.orElseGet(() -> {
+					OptionalInt profileMinutes = mentorProfileService.defaultMeetingDurationMinutes(mentorId);
+					return profileMinutes.isPresent() && profileMinutes.getAsInt() > 0
+							? profileMinutes.getAsInt()
+							: FALLBACK_MEETING_MINUTES;
+				});
 	}
 
 	private MentorshipRequestResponse toResponse(MentorshipRequest request) {

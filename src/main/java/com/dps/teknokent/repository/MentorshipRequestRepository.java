@@ -28,6 +28,22 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	List<MentorshipRequest> findByMentorIdOrderByCreatedAtDesc(UUID mentorId);
 
 	/**
+	 * Locks the request's row until the transaction ends, so a decision and a meeting booked on the same request
+	 * at the same moment run one after the other. Call it before the request is first read in the transaction, so
+	 * the read that follows sees the other side's committed change.
+	 */
+	@Query(value = "SELECT id FROM mentorship_request WHERE id = :id FOR UPDATE", nativeQuery = true)
+	Optional<UUID> lockById(@Param("id") UUID id);
+
+	/** The same lock on every accepted request between a mentor and a team. */
+	@Query(value = """
+			SELECT id FROM mentorship_request
+			WHERE mentor_id = :mentorId AND organization_id = :organizationId AND status = 'ACCEPTED'
+			FOR UPDATE
+			""", nativeQuery = true)
+	List<UUID> lockAccepted(@Param("mentorId") UUID mentorId, @Param("organizationId") UUID organizationId);
+
+	/**
 	 * The requests sent to a mentor from inside one program that are in one of {@code statuses}, newest first.
 	 * The rows are locked until the transaction ends, and a row whose status changed while this waited for the
 	 * lock is left out, so an answer given at the same moment is not overwritten.

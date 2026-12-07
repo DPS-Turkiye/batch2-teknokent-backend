@@ -26,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -828,6 +829,18 @@ class MentorProfileServiceTest {
 
 		assertThat(settings.menteeCapacity()).isNull();
 		assertThat(settings.defaultMeetingDurationMinutes()).isEqualTo(45);
+	}
+
+	@Test
+	void defaultMeetingDurationMinutes_isTheMentorsOwnLengthAndEmptyWithoutAProfile() {
+		MentorProfile profile = profile();
+		profile.setDefaultMeetingDurationMinutes(30);
+		when(mentorProfileRepository.findOneById(mentorId)).thenReturn(Optional.of(profile));
+		UUID noProfile = UUID.randomUUID();
+		when(mentorProfileRepository.findOneById(noProfile)).thenReturn(Optional.empty());
+
+		assertThat(mentorProfileService.defaultMeetingDurationMinutes(mentorId)).isEqualTo(OptionalInt.of(30));
+		assertThat(mentorProfileService.defaultMeetingDurationMinutes(noProfile)).isEmpty();
 	}
 
 	@Test
