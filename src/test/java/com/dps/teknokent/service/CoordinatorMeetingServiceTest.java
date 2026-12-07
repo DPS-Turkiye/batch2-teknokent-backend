@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -47,7 +45,6 @@ import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingFeedbackRepository;
-import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.service.CoordinatorProgramService.Snapshot;
 import com.dps.teknokent.util.MeetingSlotTimes;
 
@@ -56,8 +53,6 @@ class CoordinatorMeetingServiceTest {
 
 	@Mock
 	private CoordinatorProgramService programService;
-	@Mock
-	private MentorshipRequestRepository mentorshipRequestRepository;
 	@Mock
 	private MeetingFeedbackRepository meetingFeedbackRepository;
 	@InjectMocks
@@ -174,8 +169,8 @@ class CoordinatorMeetingServiceTest {
 		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
 		when(programService.managedPrograms(coordinator)).thenReturn(List.of(stars, build));
 		when(programService.requireManagedProgram(COORDINATOR_ID, build.getId())).thenReturn(build);
-		when(programService.snapshot(List.of(build)))
-				.thenReturn(snapshot(List.of(build), Map.of(build.getId(), List.of(vega)), Map.of(), inStars));
+		when(programService.snapshot(List.of(build))).thenReturn(
+				snapshot(List.of(build), Map.of(build.getId(), List.of(vega)), Map.of(), Map.of(), inStars));
 
 		var list = service.list(COORDINATOR_ID, null, null, build.getId(), null, null, 0, 25);
 
@@ -211,7 +206,6 @@ class CoordinatorMeetingServiceTest {
 		assertThat(row.mode()).isEqualTo(MeetingMode.IN_PERSON);
 		assertThat(row.cadence()).isEqualTo(MeetingCadence.SINGLE);
 		assertThat(row.durationMinutes()).isEqualTo(45);
-		verifyNoInteractions(mentorshipRequestRepository);
 	}
 
 	@Test
@@ -223,9 +217,13 @@ class CoordinatorMeetingServiceTest {
 		MentorshipRequest newer = request(ahmet, nova, stars, MentorshipRequestFormat.REGULAR);
 		newer.setSupportArea("Yatırım");
 		newer.setCreatedAt(at(TODAY.minusDays(5), 10, 0));
-		stubScope(List.of(stars), Map.of(), booked);
-		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(anyCollection(),
-				eq(MentorshipRequestStatus.ACCEPTED))).thenReturn(List.of(older, newer));
+		MentorshipRequest otherMentors = request(ayse, nova, stars, MentorshipRequestFormat.REGULAR);
+		otherMentors.setSupportArea("Hukuk");
+		otherMentors.setCreatedAt(at(TODAY.minusDays(1), 10, 0));
+		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
+		when(programService.managedPrograms(coordinator)).thenReturn(List.of(stars));
+		when(programService.snapshot(List.of(stars))).thenReturn(snapshot(List.of(stars), Map.of(), Map.of(),
+				Map.of(nova.getId(), List.of(older, otherMentors, newer)), booked));
 
 		var row = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 25).meetings().content().getFirst();
 
@@ -241,7 +239,8 @@ class CoordinatorMeetingServiceTest {
 		mentorship.setId(UUID.randomUUID());
 		mentorship.setMentor(ahmet);
 		mentorship.setOrganization(nova);
-		Snapshot snapshot = snapshot(List.of(stars), Map.of(), Map.of(nova.getId(), List.of(mentorship)), booked);
+		Snapshot snapshot = snapshot(List.of(stars), Map.of(), Map.of(nova.getId(), List.of(mentorship)), Map.of(),
+				booked);
 
 		assertThat(CoordinatorMeetingService.cadenceOf(booked, snapshot)).isEqualTo(MeetingCadence.REGULAR);
 		assertThat(CoordinatorMeetingService.cadenceOf(meeting(ayse, nova, NOW), snapshot)).isNull();
@@ -299,17 +298,111 @@ class CoordinatorMeetingServiceTest {
 		verifyNoInteractions(meetingFeedbackRepository);
 	}
 
+	@Test
+	void aNoShowOrCancelledMeetingIsNeverHeldEvenIfItWasConfirmed() {
+		Meeting noShow = meeting(ahmet, nova, at(TODAY.minusDays(1), 10, 0));
+		noShow.setHeldConfirmedAt(at(TODAY.minusDays(1), 11, 0));
+		noShow.setNoShowAt(at(TODAY.minusDays(1), 11, 30));
+		Meeting cancelled = meeting(ahmet, nova, at(TODAY.minusDays(1), 10, 0));
+		cancelled.setStatus(MeetingStatus.CANCELLED);
+		cancelled.setHeldConfirmedAt(at(TODAY.minusDays(1), 11, 0));
+
+		assertThat(CoordinatorMeetingService.statusOf(noShow, NOW)).isEqualTo(MeetingListStatus.NO_SHOW);
+		assertThat(CoordinatorMeetingService.statusOf(cancelled, NOW)).isEqualTo(MeetingListStatus.CANCELLED);
+	}
+
+	@Test
+	void aShortTermRequestIsRegularAndAnExpertReferralHasNoCadence() {
+		Meeting shortTerm = meeting(ahmet, nova, NOW);
+		shortTerm.setMentorshipRequest(request(ahmet, nova, stars, MentorshipRequestFormat.SHORT_TERM));
+		Meeting referral = meeting(ahmet, nova, NOW);
+		referral.setMentorshipRequest(request(ahmet, nova, stars, MentorshipRequestFormat.EXPERT_REFERRAL));
+		Snapshot snapshot = snapshot(List.of(stars), Map.of(), Map.of(), Map.of());
+
+		assertThat(CoordinatorMeetingService.cadenceOf(shortTerm, snapshot)).isEqualTo(MeetingCadence.REGULAR);
+		assertThat(CoordinatorMeetingService.cadenceOf(referral, snapshot)).isNull();
+	}
+
+	@Test
+	void aMeetingWithoutAMentorIsListedWithoutAMentorTopicOrCadence() {
+		Meeting unassigned = meeting(null, nova, at(TODAY.plusDays(1), 10, 0));
+		stubScope(List.of(stars), Map.of(), unassigned);
+
+		var list = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 25);
+
+		assertThat(list.meetings().content()).singleElement().satisfies(row -> {
+			assertThat(row.mentorId()).isNull();
+			assertThat(row.mentorName()).isNull();
+			assertThat(row.topic()).isNull();
+			assertThat(row.cadence()).isNull();
+		});
+		assertThat(list.mentors()).isEmpty();
+	}
+
+	@Test
+	void meetingsAtTheSameTimeKeepOneOrderSoNoRowMovesBetweenPages() {
+		Instant slot = at(TODAY.plusDays(1), 10, 0);
+		Meeting first = meeting(ahmet, nova, slot);
+		first.setId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+		Meeting second = meeting(ayse, vega, slot);
+		second.setId(UUID.fromString("00000000-0000-0000-0000-000000000002"));
+		stubScope(List.of(stars), Map.of(), second, first);
+
+		var firstPage = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 1);
+		var secondPage = service.list(COORDINATOR_ID, null, null, null, null, null, 1, 1);
+
+		assertThat(firstPage.meetings().content().getFirst().id()).isEqualTo(first.getId());
+		assertThat(secondPage.meetings().content().getFirst().id()).isEqualTo(second.getId());
+	}
+
+	@Test
+	void aRangeWithOneEndGivenRunsSixtyDaysFromIt() {
+		stubScope(List.of(stars), Map.of());
+
+		var fromOnly = service.list(COORDINATOR_ID, LocalDate.of(2027, 2, 1), null, null, null, null, 0, 25);
+		var toOnly = service.list(COORDINATOR_ID, null, LocalDate.of(2025, 1, 31), null, null, null, 0, 25);
+
+		assertThat(fromOnly.to()).isEqualTo(LocalDate.of(2027, 4, 2));
+		assertThat(toOnly.from()).isEqualTo(LocalDate.of(2024, 12, 2));
+	}
+
+	@Test
+	void refusesADayOutsideTheSupportedYears() {
+		stubScope(List.of(stars), Map.of());
+		LocalDate far = LocalDate.of(999_999_999, 12, 31);
+
+		assertThatThrownBy(() -> service.list(COORDINATOR_ID, far, far, null, null, null, 0, 25))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> service.list(COORDINATOR_ID, LocalDate.of(1999, 12, 31), LocalDate.of(2000, 1, 2),
+				null, null, null, 0, 25)).isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void aMeetingBookedWithoutARequestHasNoGoalOrRequesterAndMayHaveNoScores() {
+		Meeting booked = meeting(ahmet, nova, at(TODAY.minusDays(1), 10, 0));
+		stubScope(List.of(stars), Map.of(), booked);
+		when(meetingFeedbackRepository.findByMeetingIdOrderByCreatedAtAsc(booked.getId())).thenReturn(List.of());
+
+		var detail = service.detail(COORDINATOR_ID, booked.getId());
+
+		assertThat(detail.goal()).isNull();
+		assertThat(detail.requesterName()).isNull();
+		assertThat(detail.ratings()).isEmpty();
+		assertThat(detail.meeting().status()).isEqualTo(MeetingListStatus.UNCONFIRMED);
+	}
+
 	/** Every program has nova and vega as its teams unless {@code teams} names them. */
 	private void stubScope(List<Program> programs, Map<UUID, List<Organization>> teams, Meeting... meetings) {
 		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
 		when(programService.managedPrograms(coordinator)).thenReturn(programs);
-		when(programService.snapshot(programs)).thenReturn(snapshot(programs, teams, Map.of(), meetings));
+		when(programService.snapshot(programs)).thenReturn(snapshot(programs, teams, Map.of(), Map.of(), meetings));
 	}
 
 	private Snapshot snapshot(
 			List<Program> programs,
 			Map<UUID, List<Organization>> teams,
 			Map<UUID, List<Mentorship>> mentorships,
+			Map<UUID, List<MentorshipRequest>> acceptedRequests,
 			Meeting... meetings) {
 		Map<UUID, List<ProgramStartup>> startups = programs.stream().collect(Collectors.toMap(
 				Program::getId,
@@ -329,7 +422,9 @@ class CoordinatorMeetingServiceTest {
 				List.of(meetings).stream()
 						.collect(Collectors.groupingBy(meeting -> meeting.getOrganization().getId())),
 				Map.of(),
-				Set.of());
+				Set.of(),
+				Map.of(),
+				acceptedRequests);
 	}
 
 	private static Instant at(LocalDate day, int hour, int minute) {

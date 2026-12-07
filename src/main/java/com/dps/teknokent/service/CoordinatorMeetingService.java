@@ -12,9 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -23,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.dps.teknokent.domain.MeetingCadence;
 import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingStatus;
-import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.dto.responses.CoordinatorMeetingDetailResponse;
 import com.dps.teknokent.dto.responses.CoordinatorMeetingListResponse;
 import com.dps.teknokent.dto.responses.PageResponse;
@@ -35,7 +32,6 @@ import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingFeedbackRepository;
-import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.service.CoordinatorProgramService.Snapshot;
 import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.TextUtils;
@@ -54,17 +50,23 @@ public class CoordinatorMeetingService {
 	static final int DEFAULT_RANGE_DAYS = 30;
 	static final int MAX_RANGE_DAYS = 366;
 	static final int MAX_PAGE_SIZE = 100;
+	static final int MIN_YEAR = 2000;
+	static final int MAX_YEAR = 2100;
+
+	// Meetings of several teams often share a slot; the id keeps their order, and so the pages, the same per call.
+	private static final Comparator<Placed> NEWEST_FIRST = Comparator
+			.comparing((Placed placed) -> placed.meeting().getScheduledAt(), Comparator.reverseOrder())
+			.thenComparing(placed -> placed.meeting().getId());
 
 	private static final Collator TURKISH = Collator.getInstance(Locale.forLanguageTag("tr"));
 
 	private final CoordinatorProgramService programService;
-	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MeetingFeedbackRepository meetingFeedbackRepository;
 
 	/**
 	 * {@code from} and {@code to} are inclusive days in the app's time zone, the last and next
-	 * {@value #DEFAULT_RANGE_DAYS} days when left out; {@code programId}, {@code mentorId} and {@code status} narrow
-	 * the list when given.
+	 * {@value #DEFAULT_RANGE_DAYS} days when both are left out, and a range of the same length from the one given
+	 * otherwise; {@code programId}, {@code mentorId} and {@code status} narrow the list when given.
 	 */
 	@Transactional(readOnly = true)
 	public CoordinatorMeetingListResponse list(
@@ -84,8 +86,14 @@ public class CoordinatorMeetingService {
 				? List.of(programService.requireManagedProgram(actorId, programId))
 				: managed;
 		Snapshot snapshot = programService.snapshot(scope);
-		LocalDate start = from != null ? from : snapshot.today().minusDays(DEFAULT_RANGE_DAYS);
-		LocalDate end = to != null ? to : snapshot.today().plusDays(DEFAULT_RANGE_DAYS);
+		LocalDate start = from != null ? from
+				: to != null ? to.minusDays(2L * DEFAULT_RANGE_DAYS) : snapshot.today().minusDays(DEFAULT_RANGE_DAYS);
+		LocalDate end = to != null ? to
+				: from != null ? from.plusDays(2L * DEFAULT_RANGE_DAYS) : snapshot.today().plusDays(DEFAULT_RANGE_DAYS);
+		if (start.getYear() < MIN_YEAR || end.getYear() > MAX_YEAR) {
+			throw new InvalidRequestException(
+					"The meetings list covers the years " + MIN_YEAR + " to " + MAX_YEAR + ".");
+		}
 		if (end.isBefore(start)) {
 			throw new InvalidRequestException("The range cannot end before it starts.");
 		}
@@ -100,7 +108,7 @@ public class CoordinatorMeetingService {
 					Instant at = placed.meeting().getScheduledAt();
 					return !at.isBefore(rangeStart) && at.isBefore(rangeEnd);
 				})
-				.sorted(Comparator.comparing((Placed placed) -> placed.meeting().getScheduledAt()).reversed())
+				.sorted(NEWEST_FIRST)
 				.toList();
 
 		Map<UUID, String> mentorNames = new HashMap<>();
@@ -118,7 +126,7 @@ public class CoordinatorMeetingService {
 				: ofMentor.stream().filter(placed -> statusOf(placed.meeting(), snapshot.now()) == status).toList();
 
 		List<Placed> pageRows = matching.stream().skip((long) page * size).limit(size).toList();
-		Map<String, MentorshipRequest> pairRequests = latestAcceptedRequests(pageRows);
+		Map<String, MentorshipRequest> pairRequests = latestAcceptedRequests(pageRows, snapshot);
 		List<CoordinatorMeetingListResponse.Row> rows = pageRows.stream()
 				.map(placed -> row(placed, snapshot, pairRequests))
 				.toList();
@@ -157,7 +165,7 @@ public class CoordinatorMeetingService {
 						feedback.submittedAt()))
 				.toList();
 		return new CoordinatorMeetingDetailResponse(
-				row(placed, snapshot, latestAcceptedRequests(List.of(placed))),
+				row(placed, snapshot, latestAcceptedRequests(List.of(placed), snapshot)),
 				request == null ? null : TextUtils.normalizeOptional(request.getExpectedOutcome()),
 				request == null || request.getRequester() == null ? null : request.getRequester().getFullName(),
 				meeting.getHeldConfirmedAt(),
@@ -256,18 +264,14 @@ public class CoordinatorMeetingService {
 	 * A meeting booked without a request takes its topic from the pair's latest accepted request, as the
 	 * Mentörlükler screen does.
 	 */
-	private Map<String, MentorshipRequest> latestAcceptedRequests(List<Placed> rows) {
-		Set<UUID> organizationIds = rows.stream()
+	private static Map<String, MentorshipRequest> latestAcceptedRequests(List<Placed> rows, Snapshot snapshot) {
+		Map<String, MentorshipRequest> latest = new HashMap<>();
+		rows.stream()
 				.filter(placed -> placed.meeting().getMentorshipRequest() == null
 						&& placed.meeting().getMentor() != null)
 				.map(placed -> placed.meeting().getOrganization().getId())
-				.collect(Collectors.toSet());
-		if (organizationIds.isEmpty()) {
-			return Map.of();
-		}
-		Map<String, MentorshipRequest> latest = new HashMap<>();
-		mentorshipRequestRepository.findByOrganizationIdInAndStatus(organizationIds, MentorshipRequestStatus.ACCEPTED)
-				.stream()
+				.distinct()
+				.flatMap(organizationId -> snapshot.acceptedRequests().getOrDefault(organizationId, List.of()).stream())
 				.filter(request -> request.getMentor() != null)
 				.sorted(Comparator.comparing(MentorshipRequest::getCreatedAt,
 						Comparator.nullsLast(Comparator.reverseOrder())))
