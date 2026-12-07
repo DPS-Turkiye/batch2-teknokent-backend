@@ -120,6 +120,24 @@ class MentorshipRequestWorkspaceQueryTest {
 		assertThat(page.getContent().getFirst().getId()).isEqualTo(active.getId());
 	}
 
+	@Test
+	void aRequestWhoseOnlyMeetingWasCancelledIsBackAmongTheRequestsToPlan() {
+		MentorshipRequest request = persistRequest("Cancelled", MentorshipRequestStatus.ACCEPTED,
+				Instant.parse("2026-09-11T09:00:00Z"));
+		persistMeeting(request, MeetingStatus.CANCELLED, Instant.parse("2026-09-12T10:00:00Z"), 45);
+		entityManager.flush();
+		entityManager.clear();
+
+		Instant now = Instant.parse("2026-09-11T12:00:00Z");
+		var requests = workspaceQuery.findPage(mentor.getId(), null, MentorshipWorkspaceTab.REQUESTS,
+				PageRequest.of(0, 7), now);
+		var active = workspaceQuery.findPage(mentor.getId(), null, MentorshipWorkspaceTab.ACTIVE,
+				PageRequest.of(0, 7), now);
+
+		assertThat(requests.getContent()).extracting(MentorshipRequest::getId).containsExactly(request.getId());
+		assertThat(active.getTotalElements()).isZero();
+	}
+
 	private MentorshipRequest persistRequest(
 			String supportArea, MentorshipRequestStatus status, Instant createdAt) {
 		MentorshipRequest request = new MentorshipRequest();

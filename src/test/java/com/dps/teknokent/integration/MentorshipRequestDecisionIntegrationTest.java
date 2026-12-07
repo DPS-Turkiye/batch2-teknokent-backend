@@ -125,7 +125,7 @@ class MentorshipRequestDecisionIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("ACCEPTED"));
 
-		assertThat(meetingRepository.findByMentorshipRequestId(pending.getId()))
+		assertThat(meetingRepository.findLiveByMentorshipRequestId(pending.getId()))
 				.hasValueSatisfying(meeting -> assertThat(meeting.getDurationMinutes()).isEqualTo(30));
 	}
 
