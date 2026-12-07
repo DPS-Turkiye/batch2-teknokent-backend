@@ -168,7 +168,8 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant to);
 
-	@EntityGraph(attributePaths = "mentorshipRequest")
+	/** With each meeting's request and mentor: every caller reads the mentor's name, one select each otherwise. */
+	@EntityGraph(attributePaths = { "mentorshipRequest", "mentor" })
 	List<Meeting> findByOrganizationIdInOrderByScheduledAtDesc(Collection<UUID> organizationIds);
 
 	/** Meetings the mentor confirmed as held, starting in [from, until). */
