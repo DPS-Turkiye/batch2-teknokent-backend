@@ -234,7 +234,8 @@ public class ProgramAssignmentService {
 			GradeProgramAssignmentRequest request) {
 		Program program = coordinatorProgramService.requireManagedProgram(actorId, programId);
 		ProgramAssignment assignment = requireAssignmentOf(program, assignmentId);
-		Integer score = request.score();
+		// Validation has already refused a fraction or a value outside 0-100.
+		Integer score = request.score() == null ? null : request.score().intValueExact();
 		String note = TextUtils.normalizeOptional(request.note());
 		if (score == null && note == null) {
 			throw new InvalidRequestException(Texts.forRequest("error.programAssignmentGradeEmpty"));

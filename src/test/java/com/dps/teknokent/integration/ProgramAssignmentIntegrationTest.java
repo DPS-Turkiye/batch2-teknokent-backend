@@ -592,6 +592,9 @@ class ProgramAssignmentIntegrationTest {
 		grade(coordinator, id, dongu, gradeBody(101, null)).andExpect(status().isBadRequest());
 		grade(coordinator, id, dongu, gradeBody(-1, null)).andExpect(status().isBadRequest());
 		grade(coordinator, id, dongu, gradeBody(null, "x".repeat(2001))).andExpect(status().isBadRequest());
+		// A fraction is refused, never cut to a whole score.
+		grade(coordinator, id, dongu, ",\"score\":87.9").andExpect(status().isBadRequest());
+		grade(coordinator, id, dongu, ",\"score\":87.0").andExpect(status().isBadRequest());
 		assertThat(copiesOf(dongu).getFirst().getGradedAt()).isNull();
 
 		grade(coordinator, id, dongu, gradeBody(null, "Yalnızca not."))
