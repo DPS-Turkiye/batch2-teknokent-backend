@@ -39,6 +39,10 @@ public interface MeetingFeedbackRepository extends JpaRepository<MeetingFeedback
 
 	Optional<MeetingFeedback> findByMeetingIdAndAuthorId(UUID meetingId, UUID authorId);
 
+	/** Every side's feedback on one meeting, oldest first, with the author and meeting its side is read from. */
+	@EntityGraph(attributePaths = { "author", "meeting", "meeting.mentor", "meeting.organization" })
+	List<MeetingFeedback> findByMeetingIdOrderByCreatedAtAsc(UUID meetingId);
+
 	List<MeetingFeedback> findByMeetingIdInAndAuthorId(Collection<UUID> meetingIds, UUID authorId);
 
 	List<MeetingFeedback> findByMeetingIdInAndAuthorRole(Collection<UUID> meetingIds, UserRole role);
