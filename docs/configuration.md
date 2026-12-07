@@ -32,6 +32,7 @@ Never commit `.env`: it holds real keys.
 | `MATCH_PROPOSAL_MAIL_ENABLED` | `true` also e-mails coordinator matches and meeting proposals; off by default. |
 | `ACTIVITY_MAIL_ENABLED`, `ACTIVITY_MAIL_INTERVAL_MS` | `true` e-mails mentors about accepted times, messages unread for 15 minutes and requests unanswered for 2 days, and tells coordinators after 3 days; off by default. |
 | `AVAILABILITY_WEEK_MAIL_ENABLED`, `AVAILABILITY_WEEK_MAIL_INTERVAL_MS` | `true` e-mails mentors of running startup programs on Monday at 10:00 Istanbul time to update or confirm their times, and again from 12:00 if they have not; once each per week. Off by default. |
+| `AVAILABILITY_HORIZON_ENABLED`, `AVAILABILITY_HORIZON_INTERVAL_MS` | Extends every mentor's weekly times to eight weeks ahead, every 6 hours by default, so they never run out without a re-save. On by default. |
 | `EMAIL_CENTER_ENABLED` | Coordinators' and admins' mails to a program's people. Off by default. |
 | `EMAIL_CENTER_ALLOWLIST` | Addresses and domains the email center may write to; `*` is everybody, blank nobody. |
 | `EMAIL_CENTER_REPLY_TO` | Reply-To of an admin's mail; a coordinator's mail is answered to the coordinator. |

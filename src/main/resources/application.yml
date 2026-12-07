@@ -124,6 +124,11 @@ app:
     reminders:
       enabled: ${NOTIFICATION_REMINDERS_ENABLED:true}
       interval-ms: ${NOTIFICATION_REMINDERS_INTERVAL_MS:60000}
+  # Keeps every mentor's weekly times bookable eight weeks ahead without a re-save.
+  availability:
+    horizon:
+      enabled: ${AVAILABILITY_HORIZON_ENABLED:true}
+      interval-ms: ${AVAILABILITY_HORIZON_INTERVAL_MS:21600000}
   s3:
     region: ${AWS_REGION:}
     bucket: ${AWS_S3_BUCKET:}

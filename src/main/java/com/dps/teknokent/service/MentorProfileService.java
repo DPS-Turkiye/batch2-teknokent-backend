@@ -1,10 +1,6 @@
 package com.dps.teknokent.service;
 
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -53,6 +49,7 @@ import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
+import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.TextUtils;
 
 import lombok.RequiredArgsConstructor;
@@ -73,6 +70,7 @@ public class MentorProfileService {
 	private final CoordinatorProgramService coordinatorProgramService;
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	private final MentorEmailAccess mentorEmailAccess;
+	private final AvailabilitySlotGenerator slotGenerator;
 
 	private static final List<MentorshipStatus> ONGOING_MENTORSHIP = List.of(
 			MentorshipStatus.PLANNED, MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
@@ -110,15 +108,6 @@ public class MentorProfileService {
 				.filter(profile -> !profile.getId().equals(excludedMentorId))
 				.toList());
 	}
-
-	/**
-	 * Rules are weekly and local ("Salı 14:00-17:00"), but a bookable slot is a
-	 * concrete instant, so rules are materialised over a rolling horizon. Turkey
-	 * has a single fixed offset, so one business zone is enough here; a mentor
-	 * working from another zone would need this stored per profile.
-	 */
-	private static final ZoneId BUSINESS_ZONE = ZoneId.of("Europe/Istanbul");
-	private static final int HORIZON_WEEKS = 8;
 
 	@Transactional(readOnly = true)
 	public List<MentorAvailabilityRuleResponse> findAvailabilityRules(UUID mentorId) {
@@ -194,7 +183,8 @@ public class MentorProfileService {
 	private void removeUnbookedSlotsInExceptions(UUID mentorId) {
 		mentorAvailabilitySlotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(mentorId, Instant.now())
 				.stream()
-				.filter(slot -> isExcluded(mentorId, slot.getStartsAt().atZone(BUSINESS_ZONE).toLocalDate()))
+				.filter(slot -> slotGenerator.isExcluded(mentorId,
+						slot.getStartsAt().atZone(MeetingSlotTimes.APP_ZONE).toLocalDate()))
 				.filter(slot -> !isBooked(slot))
 				.forEach(mentorAvailabilitySlotRepository::delete);
 	}
@@ -221,7 +211,7 @@ public class MentorProfileService {
 		rule.setCreatedAt(Instant.now());
 		MentorAvailabilityRule saved = mentorAvailabilityRuleRepository.saveAndFlush(rule);
 
-		materialise(mentor, saved);
+		slotGenerator.materialise(mentor, saved);
 		mentorAvailabilityWeekService.markChanged(mentorId);
 		return MentorAvailabilityRuleResponse.fromEntity(saved);
 	}
@@ -234,8 +224,9 @@ public class MentorProfileService {
 	@Transactional
 	public void deleteAvailabilityRule(UUID mentorId, UUID ruleId) {
 		requireMentor(mentorId);
+		// Locked so the nightly horizon job cannot add slots to the rule between reading its slots and deleting it.
 		MentorAvailabilityRule rule = mentorAvailabilityRuleRepository
-				.findByIdAndMentorId(ruleId, mentorId)
+				.findLockedByIdAndMentorId(ruleId, mentorId)
 				.orElseThrow(() -> new ResourceNotFoundException("Availability rule not found: " + ruleId));
 
 		List<MentorAvailabilitySlot> removable = new ArrayList<>();
@@ -269,42 +260,6 @@ public class MentorProfileService {
 	private boolean isBooked(MentorAvailabilitySlot slot) {
 		return meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
 				slot.getMentor().getId(), slot.getStartsAt(), MeetingStatus.SCHEDULED);
-	}
-
-	private void materialise(AppUser mentor, MentorAvailabilityRule rule) {
-		ZonedDateTime cursor = ZonedDateTime.now(BUSINESS_ZONE)
-				.with(TemporalAdjusters.nextOrSame(rule.day()))
-				.with(rule.getStartTime());
-		ZonedDateTime horizon = ZonedDateTime.now(BUSINESS_ZONE).plusWeeks(HORIZON_WEEKS);
-
-		List<MentorAvailabilitySlot> created = new ArrayList<>();
-		while (cursor.isBefore(horizon)) {
-			ZonedDateTime dayEnd = cursor.with(rule.getEndTime());
-			for (ZonedDateTime at = cursor; !at.plusMinutes(rule.getSlotMinutes()).isAfter(dayEnd); at = at
-					.plusMinutes(rule.getSlotMinutes())) {
-				Instant startsAt = at.toInstant();
-				// Skip anything already past, and anything the mentor added by hand.
-				if (!startsAt.isAfter(Instant.now())
-						|| isExcluded(mentor.getId(), at.toLocalDate())
-						|| mentorAvailabilitySlotRepository.existsByMentorIdAndStartsAt(mentor.getId(), startsAt)) {
-					continue;
-				}
-				MentorAvailabilitySlot slot = new MentorAvailabilitySlot();
-				slot.setMentor(mentor);
-				slot.setStartsAt(startsAt);
-				slot.setDurationMinutes(rule.getSlotMinutes());
-				slot.setRule(rule);
-				slot.setCreatedAt(Instant.now());
-				created.add(slot);
-			}
-			cursor = cursor.plusWeeks(1);
-		}
-		mentorAvailabilitySlotRepository.saveAll(created);
-	}
-
-	private boolean isExcluded(UUID mentorId, LocalDate day) {
-		return mentorAvailabilityExceptionRepository
-				.existsByMentorIdAndStartsOnLessThanEqualAndEndsOnGreaterThanEqual(mentorId, day, day);
 	}
 
 	private List<MentorProfile> approvedMentors() {

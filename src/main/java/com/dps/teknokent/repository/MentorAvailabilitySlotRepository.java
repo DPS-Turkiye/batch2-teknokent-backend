@@ -23,6 +23,10 @@ public interface MentorAvailabilitySlotRepository extends JpaRepository<MentorAv
 
 	List<MentorAvailabilitySlot> findByRuleIdAndStartsAtAfter(UUID ruleId, Instant startsAt);
 
+	/** When the rule's latest slot starts, booked or not; empty when it has none left. */
+	@Query("select max(slot.startsAt) from MentorAvailabilitySlot slot where slot.rule.id = :ruleId")
+	Optional<Instant> findLatestStartByRuleId(@Param("ruleId") UUID ruleId);
+
 	/**
 	 * The mentors among {@code mentorIds} with at least one slot starting in [{@code from}, {@code until}) that no
 	 * meeting in {@code booked} status holds, in one query for a whole directory. A slot counts as taken the way
