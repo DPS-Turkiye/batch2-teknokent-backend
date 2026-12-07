@@ -93,9 +93,9 @@ public class StartupProcessService {
 	@Transactional
 	public StartupProcessResponse get(UUID organizationId, UUID actorId) {
 		Organization organization = domainLookupService.requireOrganization(organizationId);
-		requireTeamOrEditor(organization, actorId);
+		AppUser actor = requireTeamOrEditor(organization, actorId);
 		programAssignmentService.catchUp(organization);
-		return describe(organization, today());
+		return describe(organization, today(), seesGrades(organization, actor));
 	}
 
 	@Transactional
@@ -104,7 +104,8 @@ public class StartupProcessService {
 		requireStageEditor(organization, request.actorId());
 
 		organization.setCurrentStage(request.stage());
-		return describe(organizationRepository.save(organization), today());
+		// Only an admin or the program's coordinator gets this far, and both see grades.
+		return describe(organizationRepository.save(organization), today(), true);
 	}
 
 	@Transactional
@@ -125,7 +126,7 @@ public class StartupProcessService {
 		round.setEndsOn(request.endsOn());
 		round.setCreatedBy(actor);
 		startupRoundRepository.saveAndFlush(round);
-		return describe(organization, today());
+		return describe(organization, today(), seesGrades(organization, actor));
 	}
 
 	@Transactional
@@ -166,7 +167,7 @@ public class StartupProcessService {
 					Texts.get(item.getOwner(), "notification.newTask.body", actor.getFullName(), item.getTitle()),
 					"/startup/process");
 		}
-		return describe(organization, today());
+		return describe(organization, today(), seesGrades(organization, actor));
 	}
 
 	@Transactional
@@ -205,7 +206,7 @@ public class StartupProcessService {
 		if (handedIn && previousDocumentId != null && documentId != null && !documentId.equals(previousDocumentId)) {
 			notifyReplaced(item, organization, actor);
 		}
-		return describe(organization, today());
+		return describe(organization, today(), seesGrades(organization, actor));
 	}
 
 	/**
@@ -217,7 +218,7 @@ public class StartupProcessService {
 	@Transactional
 	public StartupProcessResponse withdrawSubmission(UUID organizationId, UUID assignmentId, UUID actorId) {
 		Organization organization = domainLookupService.requireOrganization(organizationId);
-		requireTeamOrEditor(organization, actorId);
+		AppUser actor = requireTeamOrEditor(organization, actorId);
 		ActionItem item = actionItemRepository.findByIdAndOrganizationId(assignmentId, organizationId)
 				.filter(StartupProcessService::isAssignment)
 				.orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
@@ -234,7 +235,7 @@ public class StartupProcessService {
 		item.setStatus(ActionItemStatus.OPEN);
 		actionItemRepository.saveAndFlush(item);
 		homeworkFileCleaner.deleteIfUnused(organizationId, documentId);
-		return describe(organization, today());
+		return describe(organization, today(), seesGrades(organization, actor));
 	}
 
 	/**
@@ -278,7 +279,8 @@ public class StartupProcessService {
 						href));
 	}
 
-	StartupProcessResponse describe(Organization organization, LocalDate today) {
+	/** {@code showGrades}: whether the reader may see coordinators' grades on program Ödevler (see seesGrades). */
+	StartupProcessResponse describe(Organization organization, LocalDate today, boolean showGrades) {
 		List<StartupRound> rounds = startupRoundRepository
 				.findByOrganizationIdOrderByStartsOnDesc(organization.getId());
 		List<ActionItem> assignments = actionItemRepository
@@ -300,7 +302,7 @@ public class StartupProcessService {
 				assignments.stream()
 						.map(item -> ProcessAssignmentResponse.fromEntity(item,
 								filenames.get(item.getSubmissionDocumentId()), phaseOf(item, phases),
-								replaceable(item, today)))
+								replaceable(item, today), showGrades))
 						.toList(),
 				cards.stream()
 						.filter(card -> card.state() == StartupStageState.CURRENT)
@@ -454,6 +456,19 @@ public class StartupProcessService {
 					"Only the startup's team, its mentors, an admin or a coordinator of its program can do this");
 		}
 		return actor;
+	}
+
+	/**
+	 * A grade on a program Ödev is for the team and the program's staff; a mentor who may read the team's Süreç does
+	 * not see it.
+	 */
+	private boolean seesGrades(Organization organization, AppUser actor) {
+		boolean teamMember = actor.getOrganization() != null
+				&& organization.getId().equals(actor.getOrganization().getId());
+		boolean founder = organization.getFounder() != null
+				&& organization.getFounder().getId().equals(actor.getId());
+		return teamMember || founder || actor.has(UserRole.ADMIN)
+				|| startupAccessService.coordinates(actor, organization.getId());
 	}
 
 	private boolean isEditor(Organization organization, AppUser actor) {
