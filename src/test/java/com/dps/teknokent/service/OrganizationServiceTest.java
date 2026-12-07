@@ -16,6 +16,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -132,24 +134,23 @@ class OrganizationServiceTest {
 		verify(startupAccessService, never()).listableStartupIds(any());
 	}
 
-	@Test
-	void findAll_givesACoordinatorOrMentorOnlyTheStartupsTheyMayList() {
-		for (UserRole role : List.of(UserRole.COORDINATOR, UserRole.MENTOR)) {
-			AppUser actor = user(OTHER_ID, role, UserAccountStatus.APPROVED);
-			Organization startup = new Organization();
-			startup.setId(ORGANIZATION_ID);
-			startup.setName("Flexvision");
-			Organization personal = new Organization();
-			personal.setName("Ayşe Yılmaz");
-			personal.setPersonal(true);
-			when(domainLookupService.requireUser(OTHER_ID)).thenReturn(actor);
-			when(startupAccessService.listableStartupIds(actor)).thenReturn(Set.of(ORGANIZATION_ID));
-			when(organizationRepository.findByIdIn(eq(Set.of(ORGANIZATION_ID)), any(Sort.class)))
-					.thenReturn(List.of(personal, startup));
+	@ParameterizedTest
+	@EnumSource(value = UserRole.class, names = { "COORDINATOR", "MENTOR" })
+	void findAll_givesACoordinatorOrMentorOnlyTheStartupsTheyMayList(UserRole role) {
+		AppUser actor = user(OTHER_ID, role, UserAccountStatus.APPROVED);
+		Organization startup = new Organization();
+		startup.setId(ORGANIZATION_ID);
+		startup.setName("Flexvision");
+		Organization personal = new Organization();
+		personal.setName("Ayşe Yılmaz");
+		personal.setPersonal(true);
+		when(domainLookupService.requireUser(OTHER_ID)).thenReturn(actor);
+		when(startupAccessService.listableStartupIds(actor)).thenReturn(Set.of(ORGANIZATION_ID));
+		when(organizationRepository.findByIdIn(eq(Set.of(ORGANIZATION_ID)), any(Sort.class)))
+				.thenReturn(List.of(personal, startup));
 
-			assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
-					.containsExactly("Flexvision");
-		}
+		assertThat(organizationService.findAll(OTHER_ID)).extracting(OrganizationResponse::name)
+				.containsExactly("Flexvision");
 		verify(organizationRepository, never()).findAll(any(Sort.class));
 	}
 

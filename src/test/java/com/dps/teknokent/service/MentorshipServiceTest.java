@@ -490,8 +490,6 @@ class MentorshipServiceTest {
 	void create_refusesAStartupOutsideTheMentorsReach() {
 		AppUser mentor = user(MENTOR_ID, "mentor@tekno.com", "Dr. Kemal Arslan", UserRole.MENTOR);
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
-		when(domainLookupService.requireOrganization(ORGANIZATION_ID))
-				.thenReturn(organization(ORGANIZATION_ID, "Başka Program Girişimi"));
 		when(startupAccessService.mentors(mentor, ORGANIZATION_ID)).thenReturn(false);
 
 		assertThatThrownBy(() -> mentorshipService.create(new CreateMentorshipRequest(MENTOR_ID, ORGANIZATION_ID,
@@ -499,6 +497,7 @@ class MentorshipServiceTest {
 				.isInstanceOfSatisfying(ResponseStatusException.class,
 						error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		verify(mentorshipRepository, never()).save(any(Mentorship.class));
+		verify(domainLookupService, never()).requireOrganization(any());
 		verifyNoInteractions(notificationService);
 	}
 

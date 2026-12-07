@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,17 +25,28 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.MeetingMode;
+import com.dps.teknokent.domain.MentorshipRequestFormat;
+import com.dps.teknokent.domain.MentorshipRequestStatus;
+import com.dps.teknokent.domain.MentorshipRequestUrgency;
+import com.dps.teknokent.domain.MentorshipStatus;
+import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CreateMentorshipRequest;
 import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.Mentorship;
+import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramCoordinator;
 import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.repository.AppUserRepository;
+import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
@@ -66,6 +78,10 @@ class StartupScopeIntegrationTest {
 	private ProgramMentorRepository programMentorRepository;
 	@Autowired
 	private ProgramStartupRepository programStartupRepository;
+	@Autowired
+	private MentorshipRequestRepository mentorshipRequestRepository;
+	@Autowired
+	private MentorshipRepository mentorshipRepository;
 
 	private AppUser admin;
 	private AppUser coordinatorA;
@@ -107,7 +123,7 @@ class StartupScopeIntegrationTest {
 		mockMvc.perform(get("/api/organizations/{id}", startupB.getId()).with(authentication(signedIn(coordinatorA))))
 				.andExpect(status().isForbidden());
 		mockMvc.perform(get("/api/programs/{id}", programB.getId()).with(authentication(signedIn(coordinatorA))))
-				.andExpect(status().is4xxClientError());
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -144,6 +160,32 @@ class StartupScopeIntegrationTest {
 	}
 
 	@Test
+	void aMentorListsTheStartupsOfTheirLiveRequestsAndOngoingMentorshipsOnly() throws Exception {
+		AppUser mentor = user("Deniz Yılmaz", UserRole.MENTOR);
+		Organization pending = startupIn(programB, "Bekleyen Talep");
+		Organization declined = startupIn(programB, "Reddedilen Talep");
+		Organization active = startupIn(programB, "Süren Mentorluk");
+		Organization completed = startupIn(programB, "Biten Mentorluk");
+		request(mentor, pending, MentorshipRequestStatus.PENDING);
+		request(mentor, declined, MentorshipRequestStatus.DECLINED);
+		mentorship(mentor, active, MentorshipStatus.ACTIVE);
+		mentorship(mentor, completed, MentorshipStatus.COMPLETED);
+
+		organizationsAs(mentor).andExpect(status().isOk())
+				.andExpect(jsonPath("$[*].id", containsInAnyOrder(id(pending), id(active))));
+	}
+
+	@Test
+	void aCoordinatorWhoAlsoMentorsListsBothReaches() throws Exception {
+		coordinatorA.grant(UserRole.MENTOR, PermissionSource.ADMIN, Instant.now());
+		userRepository.saveAndFlush(coordinatorA);
+		membership(coordinatorA, programB, ProgramMentorStatus.ACCEPTED);
+
+		organizationsAs(coordinatorA).andExpect(status().isOk())
+				.andExpect(jsonPath("$[*].id", containsInAnyOrder(id(startupA), id(startupB))));
+	}
+
+	@Test
 	void aMentorInNoPoolListsNoStartupAndAskingToJoinShowsNone() throws Exception {
 		AppUser mentor = user("Ece Kaya", UserRole.MENTOR);
 
@@ -159,14 +201,15 @@ class StartupScopeIntegrationTest {
 		AppUser mentor = user("Deniz Yılmaz", UserRole.MENTOR);
 		membership(mentor, programA, ProgramMentorStatus.ACCEPTED);
 
-		startMentorship(mentor, startupB).andExpect(status().isForbidden());
-		startMentorship(mentor, startupA).andExpect(status().isCreated());
+		startMentorship(mentor, startupB.getId()).andExpect(status().isForbidden());
+		startMentorship(mentor, UUID.randomUUID()).andExpect(status().isForbidden());
+		startMentorship(mentor, startupA.getId()).andExpect(status().isCreated());
 	}
 
-	private ResultActions startMentorship(AppUser mentor, Organization startup) throws Exception {
+	private ResultActions startMentorship(AppUser mentor, UUID startupId) throws Exception {
 		String body = """
 				{"organizationId":"%s","status":"ACTIVE","startDate":"2026-12-08","daysPerWeek":1}"""
-				.formatted(startup.getId());
+				.formatted(startupId);
 		return mockMvc.perform(post("/api/mentorships").with(authentication(signedIn(mentor)))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(body));
@@ -217,6 +260,29 @@ class StartupScopeIntegrationTest {
 		row.setCreatedAt(Instant.now());
 		programStartupRepository.saveAndFlush(row);
 		return saved;
+	}
+
+	private void request(AppUser mentor, Organization startup, MentorshipRequestStatus requestStatus) {
+		AppUser founder = user("Kurucu " + startup.getName(), UserRole.MENTEE);
+		founder.setOrganization(startup);
+		userRepository.saveAndFlush(founder);
+		MentorshipRequest request = new MentorshipRequest();
+		request.setRequester(founder);
+		request.setMentor(mentor);
+		request.setOrganization(startup);
+		request.setRequestedForName(startup.getName());
+		request.setSupportArea("Pazar");
+		request.setSummary("Pazar araştırması");
+		request.setUrgency(MentorshipRequestUrgency.THIS_WEEK);
+		request.setMentorshipFormat(MentorshipRequestFormat.SINGLE_MEETING);
+		request.setMeetingMode(MeetingMode.ONLINE);
+		request.setStatus(requestStatus);
+		mentorshipRequestRepository.saveAndFlush(request);
+	}
+
+	private void mentorship(AppUser mentor, Organization startup, MentorshipStatus mentorshipStatus) {
+		mentorshipRepository.saveAndFlush(Mentorship.fromRequest(new CreateMentorshipRequest(mentor.getId(),
+				startup.getId(), mentorshipStatus, LocalDate.of(2026, 11, 2), null, 1, null), mentor, startup));
 	}
 
 	private void coordinate(Program coordinated, AppUser user) {

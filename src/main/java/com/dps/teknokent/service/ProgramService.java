@@ -485,15 +485,6 @@ public class ProgramService {
 		return toResponses(List.of(program), ProgramService::everyRow).getFirst();
 	}
 
-	/** For a mentor: their own row, and the startups only of the programs whose pool they are in. */
-	private List<ProgramResponse> toMentorResponses(List<Program> programs, AppUser mentor) {
-		return toResponses(programs, rowOf(mentor), true);
-	}
-
-	private List<ProgramResponse> toResponses(List<Program> programs, Predicate<ProgramMentor> shown) {
-		return toResponses(programs, shown, false);
-	}
-
 	private static boolean everyRow(ProgramMentor membership) {
 		return true;
 	}
@@ -502,15 +493,27 @@ public class ProgramService {
 		return membership -> membership.getMentorId().equals(mentor.getId());
 	}
 
+	/** For a mentor: their own row, and the startups only of the programs whose pool they are in. */
+	private List<ProgramResponse> toMentorResponses(List<Program> programs, AppUser mentor) {
+		Set<UUID> pools = programMentorRepository
+				.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(), ProgramMentorStatus.ACCEPTED).stream()
+				.map(ProgramMentor::getProgramId)
+				.collect(Collectors.toSet());
+		return toResponses(programs, rowOf(mentor), pools::contains);
+	}
+
+	private List<ProgramResponse> toResponses(List<Program> programs, Predicate<ProgramMentor> shown) {
+		return toResponses(programs, shown, programId -> true);
+	}
+
 	/**
 	 * One query per table for the whole list, not one per startup and mentor of every program. {@code shown} picks
-	 * the program-mentor rows the caller may see; with {@code startupsOnlyWhereAccepted}, a program lists its startups
-	 * only when one of those rows is accepted.
+	 * the program-mentor rows the caller may see, {@code startupsShown} the programs whose startups they may see.
 	 */
 	private List<ProgramResponse> toResponses(
 			List<Program> programs,
 			Predicate<ProgramMentor> shown,
-			boolean startupsOnlyWhereAccepted) {
+			Predicate<UUID> startupsShown) {
 		if (programs.isEmpty()) {
 			return List.of();
 		}
@@ -519,10 +522,7 @@ public class ProgramService {
 				.findByProgramIdInOrderByCreatedAtAsc(programIds).stream()
 				.filter(shown)
 				.collect(Collectors.groupingBy(ProgramMentor::getProgramId));
-		List<UUID> withStartups = startupsOnlyWhereAccepted
-				? programIds.stream().filter(id -> mentorRows.getOrDefault(id, List.of()).stream()
-						.anyMatch(membership -> membership.getStatus() == ProgramMentorStatus.ACCEPTED)).toList()
-				: programIds;
+		List<UUID> withStartups = programIds.stream().filter(startupsShown).toList();
 		Map<UUID, List<ProgramStartup>> startupRows = withStartups.isEmpty()
 				? Map.of()
 				: programStartupRepository.findByProgramIdInOrderByCreatedAtAsc(withStartups).stream()

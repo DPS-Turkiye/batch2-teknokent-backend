@@ -557,6 +557,10 @@ class ProgramServiceTest {
 		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID, OTHER_PROGRAM_ID)))
 				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED),
 						membershipOf(MENTOR_ID, OTHER_PROGRAM_ID, ProgramMentorStatus.PENDING)));
+		when(programMentorRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(MENTOR_ID,
+				ProgramMentorStatus.ACCEPTED)).thenReturn(List.of(
+						membershipOf(MENTOR_ID, PROGRAM_ID,
+								ProgramMentorStatus.ACCEPTED)));
 		when(programStartupRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
 				.thenReturn(List.of(assignment(PROGRAM_ID)));
 		when(organizationRepository.findAllById(any())).thenReturn(List.of(mentee(null).getOrganization()));

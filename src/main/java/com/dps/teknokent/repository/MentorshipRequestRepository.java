@@ -188,7 +188,7 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 
 	@Query("""
 			select distinct r.organization.id from MentorshipRequest r
-			where r.mentor.id = :mentorId and r.status in :statuses and r.organization is not null
+			where r.mentor.id = :mentorId and r.status in :statuses
 			""")
 	List<UUID> findOrganizationIdsByMentorIdAndStatusIn(
 			@Param("mentorId") UUID mentorId,
