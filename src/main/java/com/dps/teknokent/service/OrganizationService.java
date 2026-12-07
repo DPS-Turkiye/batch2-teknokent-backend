@@ -1,6 +1,7 @@
 package com.dps.teknokent.service;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Sort;
@@ -41,7 +42,10 @@ public class OrganizationService {
 	private final InviteCodeGenerator inviteCodeGenerator;
 	private final StartupAccessService startupAccessService;
 
-	/** Every startup's profile, for approved mentors and staff. */
+	/**
+	 * Startup profiles for approved mentors and staff: an admin gets every startup, a coordinator those in the
+	 * programs they run, a mentor those they work with ({@link StartupAccessService#listableStartupIds}).
+	 */
 	@Transactional(readOnly = true)
 	public List<OrganizationResponse> findAll(UUID actorId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
@@ -51,10 +55,19 @@ public class OrganizationService {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
 					Texts.forRequest("error.startupDirectoryForbidden"));
 		}
-		return organizationRepository.findAll(Sort.by(Sort.Direction.ASC, "name")).stream()
+		return listable(actor).stream()
 				.filter(organization -> !organization.isPersonal() && !organization.isArchived())
 				.map(OrganizationResponse::fromEntity)
 				.toList();
+	}
+
+	private List<Organization> listable(AppUser actor) {
+		Sort byName = Sort.by(Sort.Direction.ASC, "name");
+		if (actor.has(UserRole.ADMIN)) {
+			return organizationRepository.findAll(byName);
+		}
+		Set<UUID> ids = startupAccessService.listableStartupIds(actor);
+		return ids.isEmpty() ? List.of() : organizationRepository.findByIdIn(ids, byName);
 	}
 
 	/**

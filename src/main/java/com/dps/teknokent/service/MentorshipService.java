@@ -150,6 +150,12 @@ public class MentorshipService {
 		}
 
 		Organization organization = domainLookupService.requireOrganization(request.organizationId());
+		// A new mentorship opens the startup's profile, team and files to the mentor, so it starts only from a reach
+		// the mentor already has: a program pool the startup is in, or a live request or mentorship with it.
+		if (!startupAccessService.mentors(mentor, organization.getId())) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					Texts.forRequest("error.mentorshipStartupOutOfReach"));
+		}
 		Mentorship mentorship = Mentorship.fromRequest(
 				new CreateMentorshipRequest(
 						request.mentorId(),

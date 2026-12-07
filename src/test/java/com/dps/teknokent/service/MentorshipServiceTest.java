@@ -21,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MentorshipStatus;
@@ -143,6 +144,7 @@ class MentorshipServiceTest {
 
 		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor);
 		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		when(startupAccessService.mentors(mentor, organizationId)).thenReturn(true);
 		when(mentorshipRepository.save(any(Mentorship.class))).thenAnswer(invocation -> {
 			Mentorship saved = invocation.getArgument(0);
 			saved.setId(mentorshipId);
@@ -485,6 +487,22 @@ class MentorshipServiceTest {
 	}
 
 	@Test
+	void create_refusesAStartupOutsideTheMentorsReach() {
+		AppUser mentor = user(MENTOR_ID, "mentor@tekno.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID))
+				.thenReturn(organization(ORGANIZATION_ID, "Başka Program Girişimi"));
+		when(startupAccessService.mentors(mentor, ORGANIZATION_ID)).thenReturn(false);
+
+		assertThatThrownBy(() -> mentorshipService.create(new CreateMentorshipRequest(MENTOR_ID, ORGANIZATION_ID,
+				null, LocalDate.of(2026, 8, 10), null, null, null)))
+				.isInstanceOfSatisfying(ResponseStatusException.class,
+						error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+		verify(mentorshipRepository, never()).save(any(Mentorship.class));
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
 	void create_withoutStatusEndOrFrequencyStartsAnOpenEndedActiveMentorshipOnceAWeek() {
 		AppUser mentor = user(MENTOR_ID, "mentor@tekno.com", "Dr. Kemal Arslan", UserRole.MENTOR);
 		AppUser mentee = user(UUID.randomUUID(), "mentee@tekno.com", "Ayşe Demir", UserRole.MENTEE);
@@ -492,6 +510,7 @@ class MentorshipServiceTest {
 		Organization organization = organization(ORGANIZATION_ID, "Teknokent");
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
 		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+		when(startupAccessService.mentors(mentor, ORGANIZATION_ID)).thenReturn(true);
 		when(mentorshipRepository.save(any(Mentorship.class))).thenAnswer(invocation -> invocation.getArgument(0));
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(ORGANIZATION_ID))
 				.thenReturn(List.of(mentee, coordinator));
@@ -523,6 +542,7 @@ class MentorshipServiceTest {
 		program.setName("METU BİGG 2026");
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
 		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+		when(startupAccessService.mentors(mentor, ORGANIZATION_ID)).thenReturn(true);
 		when(menteeProgramService.programOf(organization)).thenReturn(Optional.of(program.getId()));
 		when(programRepository.findById(program.getId())).thenReturn(Optional.of(program));
 		when(mentorshipRepository.save(any(Mentorship.class))).thenAnswer(invocation -> invocation.getArgument(0));

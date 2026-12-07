@@ -549,6 +549,53 @@ class ProgramServiceTest {
 	}
 
 	@Test
+	void listGivesAMentorTheStartupsOnlyOfTheProgramsWhosePoolTheyAreIn() {
+		Program other = program();
+		other.setId(OTHER_PROGRAM_ID);
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(program(), other));
+		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID, OTHER_PROGRAM_ID)))
+				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED),
+						membershipOf(MENTOR_ID, OTHER_PROGRAM_ID, ProgramMentorStatus.PENDING)));
+		when(programStartupRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
+				.thenReturn(List.of(assignment(PROGRAM_ID)));
+		when(organizationRepository.findAllById(any())).thenReturn(List.of(mentee(null).getOrganization()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator(), mentor()));
+
+		var result = programService.list(MENTOR_ID);
+
+		assertThat(result).extracting(ProgramResponse::id).containsExactly(PROGRAM_ID, OTHER_PROGRAM_ID);
+		assertThat(result.get(0).startups()).extracting(OrganizationResponse::name).containsExactly("NovaMed AI");
+		assertThat(result.get(1).startups()).isEmpty();
+		assertThat(result.get(1).mentors()).singleElement()
+				.satisfies(row -> assertThat(row.status()).isEqualTo(ProgramMentorStatus.PENDING));
+	}
+
+	@Test
+	void listGivesAMentorInNoPoolNoStartupAndAsksForNone() {
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
+
+		assertThat(programService.list(MENTOR_ID)).singleElement()
+				.satisfies(program -> assertThat(program.startups()).isEmpty());
+		verify(programStartupRepository, never()).findByProgramIdInOrderByCreatedAtAsc(any());
+	}
+
+	@Test
+	void requestToJoinAnswersWithoutTheProgramsStartups() {
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator(), mentor()));
+		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
+				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.PENDING)));
+
+		assertThat(programService.requestToJoin(MENTOR_ID, PROGRAM_ID).startups()).isEmpty();
+		verify(programStartupRepository, never()).findByProgramIdInOrderByCreatedAtAsc(any());
+	}
+
+	@Test
 	void setStatusCannotLaunchADraft() {
 		Program draft = program();
 		draft.setStatus(ProgramStatus.DRAFT);

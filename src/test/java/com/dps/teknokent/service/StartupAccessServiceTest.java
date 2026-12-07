@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,8 @@ import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
+import com.dps.teknokent.entity.ProgramCoordinator;
+import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -181,6 +185,79 @@ class StartupAccessServiceTest {
 		assertThat(service.mentors(person(UUID.randomUUID(), UserRole.MENTOR), null)).isFalse();
 		verify(mentorshipRequestRepository, never()).existsByMentorIdAndOrganizationIdAndStatusIn(any(), any(),
 				any());
+	}
+
+	@Test
+	void aCoordinatorListsTheStartupsOfTheProgramsTheyCreatedOrWereAddedTo() {
+		UUID addedTo = UUID.fromString("30000000-0000-0000-0000-000000000002");
+		UUID otherStartup = UUID.fromString("10000000-0000-0000-0000-000000000002");
+		when(programRepository.findByCreatedByOrderByCreatedAtDesc(COORDINATOR_ID))
+				.thenReturn(List.of(program(COORDINATOR_ID)));
+		ProgramCoordinator link = new ProgramCoordinator();
+		link.setProgramId(addedTo);
+		link.setUserId(COORDINATOR_ID);
+		when(programCoordinatorRepository.findByUserId(COORDINATOR_ID)).thenReturn(List.of(link));
+		Program added = program(UUID.randomUUID());
+		added.setId(addedTo);
+		when(programRepository.findAllById(List.of(addedTo))).thenReturn(List.of(added));
+		when(programStartupRepository.findByProgramIdIn(Set.of(PROGRAM_ID, addedTo)))
+				.thenReturn(List.of(row(PROGRAM_ID, ORG_ID), row(addedTo, otherStartup)));
+
+		assertThat(service.listableStartupIds(coordinator())).containsExactlyInAnyOrder(ORG_ID, otherStartup);
+		verify(programMentorRepository, never()).findByMentorIdAndStatusOrderByCreatedAtDesc(any(), any());
+	}
+
+	@Test
+	void aCoordinatorRunningNoProgramListsNoStartup() {
+		when(programRepository.findByCreatedByOrderByCreatedAtDesc(COORDINATOR_ID)).thenReturn(List.of());
+		when(programCoordinatorRepository.findByUserId(COORDINATOR_ID)).thenReturn(List.of());
+
+		assertThat(service.listableStartupIds(coordinator())).isEmpty();
+		verify(programStartupRepository, never()).findByProgramIdIn(any());
+	}
+
+	@Test
+	void aMentorListsTheirAcceptedProgramsStartupsAndTheStartupsTheyWorkWith() {
+		AppUser mentor = person(UUID.randomUUID(), UserRole.MENTOR);
+		UUID requested = UUID.fromString("10000000-0000-0000-0000-000000000003");
+		UUID mentored = UUID.fromString("10000000-0000-0000-0000-000000000004");
+		ProgramMentor accepted = new ProgramMentor();
+		accepted.setProgramId(PROGRAM_ID);
+		when(programMentorRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(),
+				ProgramMentorStatus.ACCEPTED)).thenReturn(List.of(accepted));
+		when(programStartupRepository.findByProgramIdIn(Set.of(PROGRAM_ID)))
+				.thenReturn(List.of(row(PROGRAM_ID, ORG_ID)));
+		when(mentorshipRequestRepository.findOrganizationIdsByMentorIdAndStatusIn(mentor.getId(),
+				PersonAccessService.LIVE_REQUESTS)).thenReturn(List.of(requested));
+		when(mentorshipRepository.findOrganizationIdsByMentorIdAndStatusIn(mentor.getId(),
+				PersonAccessService.ONGOING_MENTORSHIPS)).thenReturn(List.of(mentored, ORG_ID));
+
+		assertThat(service.listableStartupIds(mentor)).containsExactlyInAnyOrder(ORG_ID, requested, mentored);
+		verify(programRepository, never()).findByCreatedByOrderByCreatedAtDesc(any());
+	}
+
+	@Test
+	void aMentorWithNoPoolAndNoTieListsNoStartup() {
+		AppUser mentor = person(UUID.randomUUID(), UserRole.MENTOR);
+		when(programMentorRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentor.getId(),
+				ProgramMentorStatus.ACCEPTED)).thenReturn(List.of());
+
+		assertThat(service.listableStartupIds(mentor)).isEmpty();
+		verify(programStartupRepository, never()).findByProgramIdIn(any());
+	}
+
+	@Test
+	void aMenteeListsNoStartup() {
+		assertThat(service.listableStartupIds(person(UUID.randomUUID(), UserRole.MENTEE))).isEmpty();
+		verifyNoInteractions(programRepository, programMentorRepository, programStartupRepository,
+				mentorshipRequestRepository, mentorshipRepository);
+	}
+
+	private static ProgramStartup row(UUID programId, UUID organizationId) {
+		ProgramStartup link = new ProgramStartup();
+		link.setProgramId(programId);
+		link.setOrganizationId(organizationId);
+		return link;
 	}
 
 	private void startupIn(Program program) {
