@@ -170,6 +170,7 @@ public class CoordinatorMeetingService {
 				request == null || request.getRequester() == null ? null : request.getRequester().getFullName(),
 				meeting.getHeldConfirmedAt(),
 				meeting.getNoShowAt(),
+				meeting.getCancelledAt(),
 				ratings);
 	}
 
@@ -239,6 +240,7 @@ public class CoordinatorMeetingService {
 			Map<String, MentorshipRequest> pairRequests) {
 		Meeting meeting = placed.meeting();
 		AppUser mentor = meeting.getMentor();
+		AppUser cancelledBy = meeting.getCancelledBy();
 		MentorshipRequest own = meeting.getMentorshipRequest();
 		MentorshipRequest topicSource = own != null || mentor == null
 				? own
@@ -257,7 +259,10 @@ public class CoordinatorMeetingService {
 				topicSource == null ? null : TextUtils.normalizeOptional(topicSource.getSupportArea()),
 				own == null ? null : own.getMeetingMode(),
 				cadenceOf(meeting, snapshot),
-				statusOf(meeting, snapshot.now()));
+				statusOf(meeting, snapshot.now()),
+				meeting.getCancelCategory(),
+				cancelledBy == null ? null : cancelledBy.getFullName(),
+				meeting.isCancelledLate());
 	}
 
 	/**

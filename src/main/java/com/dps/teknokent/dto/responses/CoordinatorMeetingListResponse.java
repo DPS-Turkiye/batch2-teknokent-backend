@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import com.dps.teknokent.domain.MeetingCadence;
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingMode;
 
@@ -27,7 +28,9 @@ public record CoordinatorMeetingListResponse(
 
 	/**
 	 * {@code mode} is what the team asked for in its request, and {@code cadence} comes from the request's format or
-	 * an ongoing mentorship; both are null when the meeting says neither, rather than guessed.
+	 * an ongoing mentorship; both are null when the meeting says neither, rather than guessed. A cancelled meeting
+	 * carries its category, who cancelled it and whether it was a late cancel (under 24 hours before the start), but
+	 * never the cancel note; the rest have none.
 	 */
 	public record Row(
 			UUID id,
@@ -42,7 +45,10 @@ public record CoordinatorMeetingListResponse(
 			@Nullable String topic,
 			@Nullable MeetingMode mode,
 			@Nullable MeetingCadence cadence,
-			MeetingListStatus status) {
+			MeetingListStatus status,
+			@Nullable MeetingCancelCategory cancelCategory,
+			@Nullable String cancelledByName,
+			boolean cancelledLate) {
 	}
 
 	public record Option(UUID id, String name) {

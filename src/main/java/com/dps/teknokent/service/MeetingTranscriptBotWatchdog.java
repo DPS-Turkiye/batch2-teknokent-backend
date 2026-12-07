@@ -1,5 +1,6 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -30,6 +31,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class MeetingTranscriptBotWatchdog {
+
+	/** Longer than any slot: a cancel comes before the start, and the bot stays at most for the slot. */
+	private static final Duration RECALL_WINDOW = Duration.ofHours(4);
 
 	private final MeetingRepository meetingRepository;
 	private final MeetingService meetingService;
@@ -80,6 +84,69 @@ public class MeetingTranscriptBotWatchdog {
 			}
 		}
 		return closed;
+	}
+
+	/**
+	 * Calls back the bot of a meeting cancelled after its bot was sent (bots join a few minutes early), while that
+	 * meeting's slot lasts. A room is left alone while any meeting there that is not cancelled could be running,
+	 * whatever its status, since the bot is the same one. Every tick asks again while the bot is there, so a
+	 * provider error is retried rather than leaving a bot in a room nobody comes to.
+	 */
+	public int recallCancelledBots(Instant now) {
+		Map<String, String> platformByRoom = new LinkedHashMap<>();
+		for (Meeting meeting : meetingRepository.findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(
+				MeetingStatus.CANCELLED, now.minus(RECALL_WINDOW))) {
+			if (!isWithinBotWindow(meeting, now)) {
+				continue;
+			}
+			MeetingUrlParser.tryParse(meeting.getMeetLink())
+					.filter(parsed -> !roomInUse(parsed.nativeMeetingId(), now))
+					.ifPresent(parsed -> platformByRoom.putIfAbsent(parsed.nativeMeetingId(), parsed.platform()));
+		}
+		if (platformByRoom.isEmpty()) {
+			return 0;
+		}
+		Optional<Set<String>> running = runningBotKeys();
+		if (running.isEmpty()) {
+			return 0;
+		}
+		int recalled = 0;
+		for (Map.Entry<String, String> room : platformByRoom.entrySet()) {
+			if (!running.get().contains(AssistantService.botKey(room.getValue(), room.getKey()))) {
+				continue;
+			}
+			try {
+				assistantService.stopBot(room.getValue(), room.getKey());
+				recalled++;
+				log.info("Called back the bot of cancelled meeting room {}", room.getKey());
+			} catch (RuntimeException error) {
+				log.warn("Could not call back the bot of cancelled meeting room {}; trying again next tick: {}",
+						room.getKey(), error.getMessage());
+			}
+		}
+		return recalled;
+	}
+
+	private boolean roomInUse(String nativeMeetingId, Instant now) {
+		return meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
+				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
+				.filter(meeting -> MeetingUrlParser.tryParse(meeting.getMeetLink())
+						.map(parsed -> parsed.nativeMeetingId().equals(nativeMeetingId))
+						.orElse(false))
+				.anyMatch(meeting -> isWithinBotWindow(meeting, now));
+	}
+
+	/** From when its bot may be sent until its slot (with the grace) is over. */
+	private static boolean isWithinBotWindow(Meeting meeting, Instant now) {
+		Instant start = meeting.getScheduledAt();
+		if (start == null) {
+			return false;
+		}
+		Integer minutes = meeting.getDurationMinutes();
+		int duration = minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes;
+		Instant opens = start.minus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
+		Instant closes = start.plus(duration + TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES);
+		return !now.isBefore(opens) && now.isBefore(closes);
 	}
 
 	private boolean shouldClose(Candidate candidate, Set<String> running, Instant now) {

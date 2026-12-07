@@ -325,9 +325,11 @@ public class MentorshipRequestService {
 		if (TextUtils.normalizeOptional(reason) == null) {
 			throw new InvalidRequestException(Texts.forRequest("error.declineReasonRequired"));
 		}
-		boolean hasMeeting = meetingRepository.existsByMentorshipRequestId(request.getId())
-				|| meetingRepository.existsByMentorshipRequestIsNullAndMentorIdAndOrganizationId(
-						request.getMentor().getId(), request.getOrganization().getId());
+		// A cancelled meeting is not one: after it the request is as stuck as one that never had a meeting.
+		boolean hasMeeting = meetingRepository.existsByMentorshipRequestIdAndStatusNot(request.getId(),
+				MeetingStatus.CANCELLED)
+				|| meetingRepository.existsByMentorshipRequestIsNullAndMentorIdAndOrganizationIdAndStatusNot(
+						request.getMentor().getId(), request.getOrganization().getId(), MeetingStatus.CANCELLED);
 		if (hasMeeting) {
 			throw new ConflictException(Texts.forRequest("error.acceptedRequestHasMeeting"));
 		}
@@ -497,7 +499,7 @@ public class MentorshipRequestService {
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("A meeting can only be scheduled after the request is accepted");
 		}
-		if (meetingRepository.findByMentorshipRequestId(request.getId()).isPresent()) {
+		if (meetingRepository.findLiveByMentorshipRequestId(request.getId()).isPresent()) {
 			throw new InvalidRequestException("A meeting has already been scheduled for this request");
 		}
 
@@ -657,7 +659,7 @@ public class MentorshipRequestService {
 	}
 
 	private void ensureMeetingForAccepted(MentorshipRequest request, @Nullable Instant scheduledAt) {
-		Meeting meeting = meetingRepository.findByMentorshipRequestId(request.getId()).orElse(null);
+		Meeting meeting = meetingRepository.findLiveByMentorshipRequestId(request.getId()).orElse(null);
 		if (meeting == null) {
 			if (scheduledAt == null) {
 				return;

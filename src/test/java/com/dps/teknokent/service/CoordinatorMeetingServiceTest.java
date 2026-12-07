@@ -26,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.dps.teknokent.domain.MeetingCadence;
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingFeedbackSide;
 import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingMode;
@@ -286,6 +287,34 @@ class CoordinatorMeetingServiceTest {
 				.containsExactly(
 						tuple(MeetingFeedbackSide.MENTOR, List.of(5, 4)),
 						tuple(MeetingFeedbackSide.MENTEE, List.of(3)));
+	}
+
+	@Test
+	void aCancelledMeetingShowsItsCategoryWhoCancelledAndALateCancelButNeverTheNote() {
+		Meeting cancelled = meeting(ahmet, nova, at(TODAY.plusDays(1), 10, 0));
+		cancelled.setStatus(MeetingStatus.CANCELLED);
+		cancelled.setCancelledAt(at(TODAY, 18, 0));
+		cancelled.setCancelledBy(founder);
+		cancelled.setCancelCategory(MeetingCancelCategory.ILLNESS);
+		cancelled.setCancelNote("Ateşim var");
+		cancelled.setCancelledLate(true);
+		Meeting planned = meeting(ahmet, nova, at(TODAY.plusDays(2), 10, 0));
+		stubScope(List.of(stars), Map.of(), cancelled, planned);
+
+		var rows = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 25).meetings().content();
+		var detail = service.detail(COORDINATOR_ID, cancelled.getId());
+
+		assertThat(rows).extracting(CoordinatorMeetingListResponse.Row::id,
+				CoordinatorMeetingListResponse.Row::status,
+				CoordinatorMeetingListResponse.Row::cancelCategory,
+				CoordinatorMeetingListResponse.Row::cancelledByName,
+				CoordinatorMeetingListResponse.Row::cancelledLate)
+				.containsExactly(
+						tuple(planned.getId(), MeetingListStatus.PLANNED, null, null, false),
+						tuple(cancelled.getId(), MeetingListStatus.CANCELLED, MeetingCancelCategory.ILLNESS,
+								"Zeynep Kaya", true));
+		assertThat(detail.cancelledAt()).isEqualTo(cancelled.getCancelledAt());
+		assertThat(detail.toString()).doesNotContain("Ateşim var");
 	}
 
 	@Test

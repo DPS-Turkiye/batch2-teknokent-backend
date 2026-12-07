@@ -101,7 +101,7 @@ class CoordinatorMeetingControllerTest {
 	void theDetailIsTheSignedInCallers() throws Exception {
 		when(coordinatorMeetingService.detail(SIGNED_IN_ID, MEETING_ID))
 				.thenReturn(new CoordinatorMeetingDetailResponse(
-						row(), "Yatırımcı sunumu", "Zeynep Kaya", null, Instant.parse("2026-09-10T08:00:00Z"),
+						row(), "Yatırımcı sunumu", "Zeynep Kaya", null, Instant.parse("2026-09-10T08:00:00Z"), null,
 						List.of(new CoordinatorMeetingDetailResponse.Rating(MeetingFeedbackSide.MENTOR, List.of(5),
 								Instant.parse("2026-09-10T09:00:00Z")))));
 
@@ -122,7 +122,7 @@ class CoordinatorMeetingControllerTest {
 	private static CoordinatorMeetingListResponse.Row row() {
 		return new CoordinatorMeetingListResponse.Row(MEETING_ID, Instant.parse("2026-09-10T07:00:00Z"), 45,
 				PROGRAM_ID, "METU Stars 2026", MENTOR_ID, "Ayşe Demir", UUID.randomUUID(), "Lumen", "Finansal model",
-				MeetingMode.ONLINE, MeetingCadence.SINGLE, MeetingListStatus.NO_SHOW);
+				MeetingMode.ONLINE, MeetingCadence.SINGLE, MeetingListStatus.NO_SHOW, null, null, false);
 	}
 
 	private static UsernamePasswordAuthenticationToken signedIn() {
