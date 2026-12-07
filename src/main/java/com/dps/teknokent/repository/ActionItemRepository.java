@@ -16,7 +16,7 @@ import com.dps.teknokent.entity.ActionItem;
 
 public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 
-	@EntityGraph(attributePaths = "createdBy")
+	@EntityGraph(attributePaths = { "createdBy", "gradedBy" })
 	List<ActionItem> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
 
 	List<ActionItem> findByMentorshipRequestIdInAndMentorshipRequestOrganizationIdOrderByCreatedAtDesc(
@@ -55,8 +55,11 @@ public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 			LocalDate from,
 			LocalDate to);
 
-	@EntityGraph(attributePaths = { "organization", "owner" })
+	@EntityGraph(attributePaths = { "organization", "owner", "gradedBy" })
 	List<ActionItem> findByProgramAssignmentIdIn(Collection<UUID> programAssignmentIds);
+
+	/** One team's copy of a program Ödev; the unique key allows at most one. */
+	Optional<ActionItem> findByProgramAssignmentIdAndOrganizationId(UUID programAssignmentId, UUID organizationId);
 
 	/** The program Ödevler the team already holds a copy of. */
 	@Query("select item.programAssignment.id from ActionItem item"

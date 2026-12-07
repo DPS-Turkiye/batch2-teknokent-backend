@@ -154,6 +154,20 @@ public class ActionItem {
 	@JoinColumn(name = "program_assignment_id")
 	private ProgramAssignment programAssignment;
 
+	// The coordinator's grade on a team's copy of a program Ödev: a 0-100 score, a note, or both; null until graded.
+	@Column(name = "grade_score")
+	private Integer gradeScore;
+
+	@Column(name = "grade_note", length = 2000)
+	private String gradeNote;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "graded_by_id")
+	private AppUser gradedBy;
+
+	@Column(name = "graded_at")
+	private Instant gradedAt;
+
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "created_by_id")
 	private AppUser createdBy;

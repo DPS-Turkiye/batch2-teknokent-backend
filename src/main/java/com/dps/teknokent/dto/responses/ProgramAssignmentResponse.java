@@ -26,7 +26,10 @@ public record ProgramAssignmentResponse(
 		int openCount,
 		List<TeamSubmission> teams) {
 
-	/** One team's copy; {@code documentId} opens the handed-in file through /api/documents/{id}/download-url. */
+	/**
+	 * One team's copy; {@code documentId} opens the handed-in file through /api/documents/{id}/download-url. The
+	 * grade fields stay null until a coordinator grades the copy.
+	 */
 	public record TeamSubmission(
 			UUID organizationId,
 			String organizationName,
@@ -34,6 +37,10 @@ public record ProgramAssignmentResponse(
 			ProgramAssignmentSubmissionState state,
 			@Nullable Instant submittedAt,
 			@Nullable UUID documentId,
-			@Nullable String filename) {
+			@Nullable String filename,
+			@Nullable Integer gradeScore,
+			@Nullable String gradeNote,
+			@Nullable String gradedByName,
+			@Nullable Instant gradedAt) {
 	}
 }

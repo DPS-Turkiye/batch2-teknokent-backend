@@ -2,6 +2,7 @@ package com.dps.teknokent.integration;
 
 import static com.dps.teknokent.security.TestSessions.signedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -520,6 +521,178 @@ class ProgramAssignmentIntegrationTest {
 
 		remove(coordinator, elsewhere.getId()).andExpect(status().isNotFound());
 		assertThat(programAssignmentRepository.findById(elsewhere.getId())).isPresent();
+	}
+
+	@Test
+	void gradesOneTeamWithAScoreAndANoteAndTellsEveryMemberOfThatTeam() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		AppUser donguMember = user("Ece Yıldız", UserRole.MENTEE, dongu);
+		ActionItem copy = copiesOf(dongu).getFirst();
+		int kumeBefore = notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId()).size();
+
+		grade(coordinator, id, dongu, gradeBody(85, "Hedef pazar net, rakipler eksik."))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teams[0].organizationName").value("Döngü"))
+				.andExpect(jsonPath("$.teams[0].gradeScore").value(85))
+				.andExpect(jsonPath("$.teams[0].gradeNote").value("Hedef pazar net, rakipler eksik."))
+				.andExpect(jsonPath("$.teams[0].gradedByName").value("Elif Demir"))
+				.andExpect(jsonPath("$.teams[0].gradedAt").exists())
+				.andExpect(jsonPath("$.teams[1].gradeScore").value(nullValue()))
+				.andExpect(jsonPath("$.teams[1].gradedAt").value(nullValue()));
+
+		for (AppUser member : List.of(donguFounder, donguMember)) {
+			assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(member.getId()).getFirst())
+					.satisfies(notification -> {
+						assertThat(notification.getTitle()).isEqualTo("Ödeviniz değerlendirildi");
+						assertThat(notification.getBody()).contains("Pazar araştırması").contains("85/100");
+						assertThat(notification.getHref()).isEqualTo("/startup/process?assignment=" + copy.getId());
+					});
+		}
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(kumeFounder.getId()))
+				.hasSize(kumeBefore);
+		mockMvc.perform(get(PROCESS, dongu.getId())
+				.with(signedInAs(donguMember)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignments[0].gradeScore").value(85))
+				.andExpect(jsonPath("$.assignments[0].gradeNote").value("Hedef pazar net, rakipler eksik."))
+				.andExpect(jsonPath("$.assignments[0].gradedByName").value("Elif Demir"));
+	}
+
+	@Test
+	void aChangedGradeTellsTheTeamAgainAndAnUnchangedSaveTellsNobody() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		grade(coordinator, id, dongu, gradeBody(70, null)).andExpect(status().isOk());
+		Instant firstGradedAt = copiesOf(dongu).getFirst().getGradedAt();
+
+		grade(admin, id, dongu, gradeBody(75, "Düzeltilmiş hâli daha iyi."))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teams[0].gradeScore").value(75))
+				.andExpect(jsonPath("$.teams[0].gradedByName").value("Admin Test"));
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId()).getFirst()
+				.getTitle()).isEqualTo("Ödev değerlendirmeniz güncellendi");
+		int told = notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId()).size();
+		Instant secondGradedAt = copiesOf(dongu).getFirst().getGradedAt();
+		assertThat(secondGradedAt).isAfterOrEqualTo(firstGradedAt);
+
+		grade(coordinator, id, dongu, gradeBody(75, " Düzeltilmiş hâli daha iyi. ")).andExpect(status().isOk());
+
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId())).hasSize(told);
+		assertThat(copiesOf(dongu).getFirst()).satisfies(item -> {
+			assertThat(item.getGradedAt()).isEqualTo(secondGradedAt);
+			assertThat(item.getGradedBy().getId()).isEqualTo(admin.getId());
+		});
+	}
+
+	@Test
+	void aScoreOrANoteAloneIsEnoughButNeitherAndOutOfRangeValuesAreRefused() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+
+		grade(coordinator, id, dongu, gradeBody(null, null)).andExpect(status().isBadRequest());
+		grade(coordinator, id, dongu, gradeBody(null, "   ")).andExpect(status().isBadRequest());
+		grade(coordinator, id, dongu, gradeBody(101, null)).andExpect(status().isBadRequest());
+		grade(coordinator, id, dongu, gradeBody(-1, null)).andExpect(status().isBadRequest());
+		grade(coordinator, id, dongu, gradeBody(null, "x".repeat(2001))).andExpect(status().isBadRequest());
+		assertThat(copiesOf(dongu).getFirst().getGradedAt()).isNull();
+
+		grade(coordinator, id, dongu, gradeBody(null, "Yalnızca not."))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teams[0].gradeScore").value(nullValue()))
+				.andExpect(jsonPath("$.teams[0].gradeNote").value("Yalnızca not."));
+		assertThat(notificationRepository.findByRecipientIdOrderByCreatedAtDesc(donguFounder.getId()).getFirst()
+				.getBody()).isEqualTo("Pazar araştırması ödevine koordinatör bir not yazdı.");
+
+		grade(coordinator, id, dongu, gradeBody(0, null))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.teams[0].gradeScore").value(0))
+				.andExpect(jsonPath("$.teams[0].gradeNote").value(nullValue()));
+		grade(coordinator, id, dongu, gradeBody(100, "x".repeat(2000))).andExpect(status().isOk());
+	}
+
+	@Test
+	void onlyTheProgramsCoordinatorOrAnAdminMayGradeAlsoOnceTheProgramIsArchived() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
+		acceptedMentorship(mentor, dongu);
+
+		grade(otherCoordinator, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
+		grade(mentor, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
+		grade(donguFounder, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
+		grade(kumeFounder, id, dongu, gradeBody(90, null)).andExpect(status().is4xxClientError());
+		assertThat(copiesOf(dongu).getFirst().getGradedAt()).isNull();
+
+		program.setStatus(ProgramStatus.COMPLETED);
+		programRepository.saveAndFlush(program);
+		grade(coordinator, id, dongu, gradeBody(90, null)).andExpect(status().isOk());
+		assertThat(copiesOf(dongu).getFirst().getGradeScore()).isEqualTo(90);
+	}
+
+	@Test
+	void aTeamOutsideTheProgramOrAnOdevOfAnotherProgramIsNotFound() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		Organization elsewhere = team("Başka", otherProgram);
+		founderOf(elsewhere, "Can Uzak");
+		ProgramAssignment foreign = new ProgramAssignment();
+		foreign.setId(UUID.randomUUID());
+		foreign.setProgramId(otherProgram.getId());
+		foreign.setTitle("Başka ödev");
+		foreign.setCreatedAt(Instant.now());
+		programAssignmentRepository.saveAndFlush(foreign);
+
+		grade(coordinator, id, elsewhere, gradeBody(50, null)).andExpect(status().isNotFound());
+		grade(coordinator, foreign.getId(), dongu, gradeBody(50, null)).andExpect(status().isNotFound());
+
+		programStartupRepository.findByOrganizationIdOrderByCreatedAtAsc(kume.getId())
+				.forEach(programStartupRepository::delete);
+		programStartupRepository.flush();
+		grade(coordinator, id, kume, gradeBody(50, null)).andExpect(status().isNotFound());
+		assertThat(copiesOf(kume).getFirst().getGradedAt()).isNull();
+	}
+
+	@Test
+	void aMentorReadsTheTeamsSurecWithoutTheGradeWhileItsCoordinatorSeesIt() throws Exception {
+		UUID id = createdId(body("Pazar araştırması", tomorrow(), false));
+		AppUser mentor = user("Leyla Aksoy", UserRole.MENTOR, null);
+		acceptedMentorship(mentor, dongu);
+		grade(coordinator, id, dongu, gradeBody(60, "Kaynak ekleyin.")).andExpect(status().isOk());
+
+		mockMvc.perform(get(PROCESS, dongu.getId())
+				.with(signedInAs(mentor)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignments[0].programAssignmentId").value(id.toString()))
+				.andExpect(jsonPath("$.assignments[0].gradeScore").value(nullValue()))
+				.andExpect(jsonPath("$.assignments[0].gradeNote").value(nullValue()))
+				.andExpect(jsonPath("$.assignments[0].gradedByName").value(nullValue()))
+				.andExpect(jsonPath("$.assignments[0].gradedAt").value(nullValue()));
+		mockMvc.perform(get(PROCESS, dongu.getId())
+				.with(signedInAs(coordinator)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.assignments[0].gradeScore").value(60))
+				.andExpect(jsonPath("$.assignments[0].gradeNote").value("Kaynak ekleyin."));
+	}
+
+	@Test
+	void gradingKeepsTheHandInTimeOfACopyMarkedDoneElsewhere() throws Exception {
+		ProgramAssignment past = pastAssignment("Geçmiş ödev");
+		ActionItem done = copy(past, dongu, donguFounder);
+		done.setStatus(ActionItemStatus.COMPLETED);
+		actionItemRepository.saveAndFlush(done);
+		Instant markedAt = actionItemRepository.findById(done.getId()).orElseThrow().getUpdatedAt();
+
+		grade(coordinator, past.getId(), dongu, gradeBody(80, null)).andExpect(status().isOk());
+
+		assertThat(actionItemRepository.findById(done.getId()).orElseThrow().getSubmittedAt()).isEqualTo(markedAt);
+	}
+
+	private ResultActions grade(AppUser actor, UUID assignmentId, Organization team, String body) throws Exception {
+		return mockMvc.perform(put(ASSIGNMENTS + "/{assignmentId}/teams/{organizationId}/grade", program.getId(),
+				assignmentId, team.getId())
+				.with(signedInAs(actor))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"actorId\":\"" + actor.getId() + "\"" + body + "}"));
+	}
+
+	private static String gradeBody(Integer score, String note) {
+		return (score == null ? "" : ",\"score\":" + score) + (note == null ? "" : ",\"note\":\"" + note + "\"");
 	}
 
 	private ResultActions remove(AppUser actor, UUID assignmentId) throws Exception {
