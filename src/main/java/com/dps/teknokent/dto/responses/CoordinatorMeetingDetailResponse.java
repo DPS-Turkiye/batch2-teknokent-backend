@@ -9,7 +9,8 @@ import com.dps.teknokent.domain.MeetingFeedbackSide;
 
 /**
  * What a coordinator or an admin may see of one meeting: its list row, the request's goal and who asked, when it was
- * confirmed held or marked a no-show, and the feedback scores. Never notes, transcripts, AI summaries, action items
+ * confirmed held, marked a no-show or cancelled, and the feedback scores. Never notes, transcripts, AI summaries,
+ * action items
  * or the free text of a feedback.
  */
 public record CoordinatorMeetingDetailResponse(
@@ -18,6 +19,7 @@ public record CoordinatorMeetingDetailResponse(
 		@Nullable String requesterName,
 		@Nullable Instant heldConfirmedAt,
 		@Nullable Instant noShowAt,
+		@Nullable Instant cancelledAt,
 		List<Rating> ratings) {
 
 	/** {@code scores} follow the questions of the side's own form. */
