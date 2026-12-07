@@ -34,6 +34,10 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	Optional<Meeting> findByMentorshipRequestId(UUID mentorshipRequestId);
 
+	boolean existsByMentorshipRequestId(UUID mentorshipRequestId);
+
+	boolean existsByMentorshipRequestIsNullAndMentorIdAndOrganizationId(UUID mentorId, UUID organizationId);
+
 	List<Meeting> findByMentorshipRequestIdIn(Collection<UUID> mentorshipRequestIds);
 
 	/** The meetings booked on requests the user mentors, in [from, to): the peer-mentor reports' calendar. */

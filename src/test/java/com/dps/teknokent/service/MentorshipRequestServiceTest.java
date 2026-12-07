@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -15,8 +16,10 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -67,6 +70,7 @@ import com.dps.teknokent.entity.MentorshipRequestRecommendationItem;
 import com.dps.teknokent.entity.MentorshipRequestRecommendationRun;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
+import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingRepository;
@@ -1536,9 +1540,8 @@ class MentorshipRequestServiceTest {
 
 	@Test
 	void decide_refusesARequestThatIsNoLongerWaitingForTheMentor() {
-		for (MentorshipRequestStatus status : List.of(MentorshipRequestStatus.ACCEPTED,
-				MentorshipRequestStatus.DECLINED, MentorshipRequestStatus.WITHDRAWN,
-				MentorshipRequestStatus.COUNTER_PROPOSED)) {
+		for (MentorshipRequestStatus status : List.of(MentorshipRequestStatus.DECLINED,
+				MentorshipRequestStatus.WITHDRAWN, MentorshipRequestStatus.COUNTER_PROPOSED)) {
 			MentorshipRequest request = stubRequestForItsMentor(status);
 
 			assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID,
@@ -1549,6 +1552,112 @@ class MentorshipRequestServiceTest {
 			assertThat(request.getRejectionReason()).isNull();
 		}
 		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void decide_refusesAnythingButADeclineOnAnAcceptedRequest() {
+		for (MentorshipRequestStatus answer : List.of(MentorshipRequestStatus.ACCEPTED,
+				MentorshipRequestStatus.MORE_INFO_REQUESTED, MentorshipRequestStatus.COUNTER_PROPOSED)) {
+			MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+
+			assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID, decision(answer, "Tekrar")))
+					.isInstanceOf(InvalidRequestException.class)
+					.hasMessageContaining("Only pending requests");
+			assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		}
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+	}
+
+	// --- Closing an accepted request that never got a meeting ---
+
+	@Test
+	void decide_theMentorMayDeclineAnAcceptedRequestWithNoMeetingAndTheTeamIsToldWhy() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		stubResponseLookups();
+
+		var result = mentorshipRequestService.decide(REQUEST_ID,
+				decision(MentorshipRequestStatus.DECLINED, "  Düzenli mentorluğa geçtik  "));
+
+		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.DECLINED);
+		assertThat(result.rejectionReason()).isEqualTo("Düzenli mentorluğa geçtik");
+		verify(meetingRepository, never()).saveAndFlush(any());
+		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
+				Texts.get(request.getRequester(), "notification.requestDeclined.title"), "Düzenli mentorluğa geçtik",
+				"/mentor-request/status?request=" + REQUEST_ID, "Düzenli mentorluğa geçtik");
+	}
+
+	@Test
+	void decide_closingAnAcceptedRequestNeedsAReason() {
+		for (String reason : Arrays.asList(null, "", "   ")) {
+			MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+
+			assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID,
+					decision(MentorshipRequestStatus.DECLINED, reason)))
+					.isInstanceOf(InvalidRequestException.class)
+					.hasMessage(Texts.forRequest("error.declineReasonRequired"));
+			assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		}
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void decide_anAcceptedRequestWithItsOwnMeetingCannotBeClosed() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+		when(meetingRepository.existsByMentorshipRequestId(REQUEST_ID)).thenReturn(true);
+
+		assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID,
+				decision(MentorshipRequestStatus.DECLINED, "Kapatıyorum")))
+				.isInstanceOf(ConflictException.class)
+				.hasMessage(Texts.forRequest("error.acceptedRequestHasMeeting"));
+		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		assertThat(request.getRejectionReason()).isNull();
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void decide_locksTheRequestBeforeReadingIt() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		stubResponseLookups();
+
+		mentorshipRequestService.decide(REQUEST_ID, decision(MentorshipRequestStatus.DECLINED, "Kapatıyorum"));
+
+		var order = inOrder(mentorshipRequestRepository, meetingRepository);
+		order.verify(mentorshipRequestRepository).lockById(REQUEST_ID);
+		order.verify(mentorshipRequestRepository).findById(REQUEST_ID);
+		order.verify(meetingRepository).existsByMentorshipRequestId(REQUEST_ID);
+	}
+
+	@Test
+	void decide_anAcceptedRequestWhoseTeamMetTheMentorWithoutALinkCannotBeClosed() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.ACCEPTED);
+		when(meetingRepository.existsByMentorshipRequestIsNullAndMentorIdAndOrganizationId(MENTOR_ID,
+				request.getOrganization().getId())).thenReturn(true);
+
+		assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID,
+				decision(MentorshipRequestStatus.DECLINED, "Kapatıyorum")))
+				.isInstanceOf(ConflictException.class);
+		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void decide_onlyTheRequestsOwnMentorMayCloseAnAcceptedRequest() {
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.ACCEPTED);
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		when(domainLookupService.requireUser(OTHER_MENTOR_ID))
+				.thenReturn(user(OTHER_MENTOR_ID, "selin@mentor.com", "Selin Aksoy", UserRole.MENTOR));
+
+		assertThatThrownBy(() -> mentorshipRequestService.decide(REQUEST_ID, new DecideMentorshipRequest(
+				OTHER_MENTOR_ID, MentorshipRequestStatus.DECLINED, "Kapatıyorum", null)))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessageContaining("Only the assigned mentor");
+		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+		verifyNoInteractions(notificationService);
 	}
 
 	@Test
@@ -1678,6 +1787,39 @@ class MentorshipRequestServiceTest {
 	}
 
 	@Test
+	void decide_acceptingBooksTheMeetingAtTheMentorsOwnLength() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.PENDING);
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		when(meetingRepository.saveAndFlush(any(Meeting.class))).thenAnswer(call -> call.getArgument(0));
+		when(mentorProfileService.defaultMeetingDurationMinutes(MENTOR_ID)).thenReturn(OptionalInt.of(30));
+		stubResponseLookups();
+
+		mentorshipRequestService.decide(REQUEST_ID,
+				decision(MentorshipRequestStatus.ACCEPTED, "Görüşme saati: 2099-03-04T11:00"));
+
+		verify(meetingRepository).saveAndFlush(argThat((Meeting meeting) -> meeting.getDurationMinutes() == 30));
+	}
+
+	@Test
+	void decide_acceptingAtOneOfTheMentorsOwnSlotsBooksThatSlotsLength() {
+		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.PENDING);
+		Instant startsAt = MeetingSlotTimes.parseMachineSlot("2099-03-04T11:00");
+		MentorAvailabilitySlot hour = slot("00000000-0000-0000-0000-000000000913", request.getMentor(), startsAt);
+		hour.setDurationMinutes(60);
+		when(mentorAvailabilitySlotRepository.findFirstByMentorIdAndStartsAt(MENTOR_ID, startsAt))
+				.thenReturn(Optional.of(hour));
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		when(meetingRepository.saveAndFlush(any(Meeting.class))).thenAnswer(call -> call.getArgument(0));
+		stubResponseLookups();
+
+		mentorshipRequestService.decide(REQUEST_ID,
+				decision(MentorshipRequestStatus.ACCEPTED, "Görüşme saati: 2099-03-04T11:00"));
+
+		verify(meetingRepository).saveAndFlush(argThat((Meeting meeting) -> meeting.getDurationMinutes() == 60));
+		verify(mentorProfileService, never()).defaultMeetingDurationMinutes(any());
+	}
+
+	@Test
 	void decide_acceptingARequestThatAlreadyHasAMeetingKeepsThatMeeting() {
 		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.PENDING);
 		Meeting existing = Meeting.forMentorshipRequest(request, slot("00000000-0000-0000-0000-000000000911",
@@ -1731,6 +1873,22 @@ class MentorshipRequestServiceTest {
 				Texts.get(request.getMentor(), "notification.slotChosen.body", "Ayşe Demir"), "/mentorships");
 		verify(activityMailService).send(request.getMentor(), NotificationCategory.MEETING_CHANGE, "mail.slotChosen",
 				"/mentorships", "Ayşe Demir", MeetingSlotTimes.parseMachineSlot("2099-09-13T10:30"));
+	}
+
+	@Test
+	void acceptProposedSlot_booksTheChosenTimeAtTheMentorsOwnLength() {
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.COUNTER_PROPOSED);
+		request.setMentorMessage("proposedSlots:2099-09-12T15:00");
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		when(meetingRepository.saveAndFlush(any(Meeting.class))).thenAnswer(call -> call.getArgument(0));
+		when(mentorProfileService.defaultMeetingDurationMinutes(MENTOR_ID)).thenReturn(OptionalInt.of(30));
+		stubResponseLookups();
+
+		mentorshipRequestService.acceptProposedSlot(REQUEST_ID,
+				new AcceptProposedSlotRequest(REQUESTER_ID, "2099-09-12T15:00"));
+
+		verify(meetingRepository).saveAndFlush(argThat((Meeting meeting) -> meeting.getDurationMinutes() == 30));
 	}
 
 	@Test
