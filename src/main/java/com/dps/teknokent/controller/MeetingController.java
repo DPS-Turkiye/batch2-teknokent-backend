@@ -30,6 +30,7 @@ import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MeetingPreviewService;
+import com.dps.teknokent.service.MeetingRecordingService;
 import com.dps.teknokent.service.MeetingService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,6 +45,7 @@ public class MeetingController {
 
 	private final MeetingService meetingService;
 	private final MeetingPreviewService meetingPreviewService;
+	private final MeetingRecordingService meetingRecordingService;
 
 	/**
 	 * The caller's own meetings as a mentor ({@code mentorId}), or a startup's ({@code organizationId}) for its team
@@ -112,6 +114,16 @@ public class MeetingController {
 	@PostMapping("/{id}/held")
 	public MeetingResponse confirmHeld(@PathVariable UUID id, @RequestParam(required = false) UUID mentorId) {
 		return meetingService.confirmHeld(id, CurrentActor.resolve(mentorId), true);
+	}
+
+	/**
+	 * The mentor ended the meeting or opened its evaluation: the recording bot leaves and the transcript and report
+	 * follow. Only the meeting's mentor; a meeting without a bot in it is left as it is.
+	 */
+	@PostMapping("/{id}/recording/finish")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void finishRecording(@PathVariable UUID id, @RequestParam(required = false) UUID mentorId) {
+		meetingRecordingService.finishByMentor(id, CurrentActor.resolve(mentorId));
 	}
 
 	@DeleteMapping("/{id}/held")

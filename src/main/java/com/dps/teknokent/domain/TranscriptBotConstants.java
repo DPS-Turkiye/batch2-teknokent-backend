@@ -23,6 +23,8 @@ public final class TranscriptBotConstants {
 	public static final Duration EMPTY_ROOM = Duration.ofSeconds(90);
 	/** A bot that left before anyone spoke is sent again at most this often for one meeting. */
 	public static final int MAX_BOT_RESENDS = 3;
+	/** How long a bot just stopped is given to hand over its last words before the transcript is read. */
+	public static final Duration FLUSH_WAIT = Duration.ofSeconds(10);
 	/** Too little of the slot is left to be worth sending a bot again. */
 	public static final int RESEND_MIN_SLOT_LEFT_MINUTES = 5;
 

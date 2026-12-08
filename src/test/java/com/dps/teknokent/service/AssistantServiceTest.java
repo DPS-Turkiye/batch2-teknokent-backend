@@ -224,11 +224,13 @@ class AssistantServiceTest {
 	@Test
 	void stopBotForACallerStopsTheBotAndClosesTheMeeting() {
 		allowed();
+		UUID closed = UUID.randomUUID();
+		when(meetingService.markBotStopped("abc-defg-hij")).thenReturn(List.of(closed));
 
-		assistantService.stopBot(CALLER, "google_meet", "abc-defg-hij");
+		AssistantService.StoppedRoom room = assistantService.stopBot(CALLER, "google_meet", "abc-defg-hij");
 
 		verify(providerClient).stopBot("google_meet", "abc-defg-hij");
-		verify(meetingService).markBotStopped("abc-defg-hij");
+		assertThat(room).isEqualTo(new AssistantService.StoppedRoom("google_meet", "abc-defg-hij", List.of(closed)));
 	}
 
 	@Test

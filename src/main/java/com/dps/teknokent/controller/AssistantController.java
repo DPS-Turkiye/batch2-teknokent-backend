@@ -16,6 +16,7 @@ import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.AssistantService;
+import com.dps.teknokent.service.MeetingRecordingService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 public class AssistantController {
 
 	private final AssistantService assistantService;
+	private final MeetingRecordingService meetingRecordingService;
 
 	@PostMapping("/api/assistant/bots")
 	@ResponseStatus(HttpStatus.CREATED)
@@ -57,7 +59,7 @@ public class AssistantController {
 	public void stopBot(
 			@PathVariable String platform,
 			@PathVariable String nativeMeetingId) {
-		assistantService.stopBot(CurrentActor.requireSignedIn(), platform, nativeMeetingId);
+		meetingRecordingService.stopByParticipant(CurrentActor.requireSignedIn(), platform, nativeMeetingId);
 	}
 
 	@PostMapping("/api/assistant/bots/{platform}/{nativeMeetingId}/report")
