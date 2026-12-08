@@ -41,6 +41,16 @@ public class NotificationReminderService {
 
 	/** The reminder, in the app and by e-mail, comes an hour before the meeting. */
 	static final Duration MEETING_LEAD = Duration.ofHours(1);
+	/**
+	 * And a day before. A meeting booked less than a day ahead skips it: the booking itself was the news, and the
+	 * hour reminder still comes.
+	 */
+	static final Duration DAY_LEAD = Duration.ofHours(24);
+	/**
+	 * The day-before reminder is not sent closer than this to the start (after a restart, say), so the two never
+	 * arrive minutes apart.
+	 */
+	static final Duration DAY_REMINDER_FLOOR = Duration.ofHours(3);
 	private static final Set<ActionItemStatus> OPEN_TASK_STATUSES = Set.of(ActionItemStatus.OPEN,
 			ActionItemStatus.IN_PROGRESS);
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm")
@@ -81,6 +91,7 @@ public class NotificationReminderService {
 	/** One moment for both, so a meeting and a deadline at the same minute are judged against the same "now". */
 	public void sendDueReminders() {
 		Instant now = clock.instant();
+		remindMeetingsADayAhead(now);
 		remindUpcomingMeetings(now);
 		remindTaskDeadlines(now);
 	}
@@ -99,13 +110,53 @@ public class NotificationReminderService {
 		}
 	}
 
+	/** Meetings starting between three hours and a day from now; closer ones get only the hour reminder. */
+	void remindMeetingsADayAhead(Instant now) {
+		DueMeetings due = reading.execute(status -> dueADayAhead(now));
+		if (due == null || due.meetingIds().isEmpty()) {
+			return;
+		}
+		for (UUID meetingId : due.meetingIds()) {
+			try {
+				writing.executeWithoutResult(status -> remindMeetingADayAhead(meetingId, due.mentees(), now));
+			} catch (RuntimeException failure) {
+				log.warn("Day-before meeting reminder failed for meeting {}", meetingId, failure);
+			}
+		}
+	}
+
 	/** The mentees of every team with a meeting due, read in one query rather than one per meeting. */
 	private record DueMeetings(List<UUID> meetingIds, Map<UUID, List<AppUser>> mentees) {
 	}
 
 	private DueMeetings dueMeetings(Instant now) {
-		List<Meeting> meetings = meetingRepository.findByStatusAndReminderSentAtIsNullAndScheduledAtBetween(
-				MeetingStatus.SCHEDULED, now, now.plus(MEETING_LEAD));
+		return withMentees(meetingRepository.findByStatusAndReminderSentAtIsNullAndScheduledAtBetween(
+				MeetingStatus.SCHEDULED, now, now.plus(MEETING_LEAD)));
+	}
+
+	private DueMeetings dueADayAhead(Instant now) {
+		return withMentees(meetingRepository.findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(
+				MeetingStatus.SCHEDULED, now.plus(DAY_REMINDER_FLOOR), now.plus(DAY_LEAD)).stream()
+				.filter(NotificationReminderService::bookedADayAhead)
+				.toList());
+	}
+
+	/**
+	 * A meeting moved to {@code newStart} is reminded of again. Moved to within a day, its day-before reminder counts
+	 * as given: the notice of the move was the news, and the hour reminder still comes.
+	 */
+	public static void remindAgainOfNewTime(Meeting meeting, Instant newStart, Instant now) {
+		meeting.setReminderSentAt(null);
+		meeting.setDayReminderSentAt(newStart.isAfter(now.plus(DAY_LEAD)) ? null : now);
+	}
+
+	// Not marked when skipped: a mark would read as "reminded" to the session's other copies below.
+	private static boolean bookedADayAhead(Meeting meeting) {
+		return meeting.getCreatedAt() == null
+				|| !meeting.getCreatedAt().isAfter(meeting.getScheduledAt().minus(DAY_LEAD));
+	}
+
+	private DueMeetings withMentees(List<Meeting> meetings) {
 		if (meetings.isEmpty()) {
 			return new DueMeetings(List.of(), Map.of());
 		}
@@ -154,6 +205,45 @@ public class NotificationReminderService {
 					MENTEE_MEETINGS_HREF);
 		}
 		meeting.setReminderSentAt(now);
+	}
+
+	private void remindMeetingADayAhead(UUID meetingId, Map<UUID, List<AppUser>> menteesByTeam, Instant now) {
+		Meeting meeting = meetingRepository.findById(meetingId).orElse(null);
+		// Cancelled, moved or reminded since the list was read.
+		if (meeting == null || meeting.getStatus() != MeetingStatus.SCHEDULED
+				|| meeting.getDayReminderSentAt() != null || meeting.getScheduledAt() == null
+				|| meeting.getScheduledAt().isBefore(now.plus(DAY_REMINDER_FLOOR))
+				|| meeting.getScheduledAt().isAfter(now.plus(DAY_LEAD)) || !bookedADayAhead(meeting)) {
+			return;
+		}
+		Instant startsAt = meeting.getScheduledAt();
+		AppUser mentor = meeting.getMentor();
+		// As for the hour reminder: a team and a mentor hear about one session once, however many rows it has.
+		boolean teamReminded = meetingRepository.existsByOrganizationIdAndScheduledAtAndDayReminderSentAtIsNotNull(
+				meeting.getOrganization().getId(), startsAt);
+		if (mentor != null && !meetingRepository.existsByMentorIdAndScheduledAtAndDayReminderSentAtIsNotNull(
+				mentor.getId(), startsAt)) {
+			notificationService.createAndMail(
+					mentor,
+					NotificationCategory.MEETING_REMINDER,
+					Texts.get(mentor, "notification.meetingADayAhead.title"),
+					Texts.get(mentor, "notification.meetingADayAhead.body", meeting.getOrganization().getName(),
+							startsAt),
+					MENTOR_MEETINGS_HREF);
+		}
+		for (AppUser mentee : teamReminded
+				? List.<AppUser>of()
+				: menteesByTeam.getOrDefault(meeting.getOrganization().getId(), List.of())) {
+			notificationService.createAndMail(
+					mentee,
+					NotificationCategory.MEETING_REMINDER,
+					Texts.get(mentee, "notification.meetingADayAhead.title"),
+					mentor == null
+							? Texts.get(mentee, "notification.meetingADayAheadNoMentor.body", startsAt)
+							: Texts.get(mentee, "notification.meetingADayAhead.body", mentor.getFullName(), startsAt),
+					MENTEE_MEETINGS_HREF);
+		}
+		meeting.setDayReminderSentAt(now);
 	}
 
 	// Tasks due today or tomorrow, so a missed run the day before still reminds on the day.

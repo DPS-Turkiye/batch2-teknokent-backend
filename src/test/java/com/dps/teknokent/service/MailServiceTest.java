@@ -40,6 +40,33 @@ class MailServiceTest {
 		assertThat(sent.content().simple().body().text().data()).isEqualTo("Merhaba");
 	}
 
+	// Mail programs show it as an "unsubscribe" link; the page needs a sign-in, so there is no one-click header.
+	@Test
+	void aMailTheReaderCanTurnOffNamesTheSettingsPageAsItsUnsubscribeLink() {
+		MailService mailService = new MailService(sesClient, "noreply@menton.com.tr", "https://menton.com.tr/",
+				Runnable::run);
+
+		mailService.sendAfterCommit("mentor@tekno.com", "Konu", "Metin", null, () -> true, "/settings/notifications");
+
+		ArgumentCaptor<SendEmailRequest> captor = ArgumentCaptor.forClass(SendEmailRequest.class);
+		verify(sesClient).sendEmail(captor.capture());
+		assertThat(captor.getValue().content().simple().headers())
+				.extracting(header -> header.name() + ": " + header.value())
+				.containsExactly("List-Unsubscribe: <https://menton.com.tr/settings/notifications>");
+	}
+
+	@Test
+	void aMailWithoutASettingCarriesNoUnsubscribeLink() {
+		MailService mailService = new MailService(sesClient, "noreply@menton.com.tr", "https://menton.com.tr",
+				Runnable::run);
+
+		mailService.sendAfterCommit("mentor@tekno.com", "Konu", "Metin");
+
+		ArgumentCaptor<SendEmailRequest> captor = ArgumentCaptor.forClass(SendEmailRequest.class);
+		verify(sesClient).sendEmail(captor.capture());
+		assertThat(captor.getValue().content().simple().headers()).isEmpty();
+	}
+
 	@Test
 	void sendsAfterTheCommitOnAnotherThreadSoTheConnectionIsReleasedFirst() {
 		List<Runnable> queued = new ArrayList<>();

@@ -694,6 +694,8 @@ public class MeetingService {
 			if (logRequest.scheduledAt() != null) {
 				if (!logRequest.scheduledAt().equals(meeting.getScheduledAt())) {
 					meeting.clearNoShow();
+					NotificationReminderService.remindAgainOfNewTime(meeting, logRequest.scheduledAt(),
+							clock.instant());
 				}
 				meeting.leaveSessionIfMoved(logRequest.scheduledAt());
 				meeting.setScheduledAt(logRequest.scheduledAt());
