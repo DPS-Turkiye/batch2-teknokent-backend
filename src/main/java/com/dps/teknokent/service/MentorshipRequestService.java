@@ -1,5 +1,6 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +97,7 @@ public class MentorshipRequestService {
 	private final NotificationPreferenceService notificationPreferenceService;
 	private final StartupAccessService startupAccessService;
 	private final MentorEmailAccess mentorEmailAccess;
+	private final MentorCalendarGuard mentorCalendar;
 
 	/**
 	 * The caller names one of their own scopes; none named is their own team's, never "everyone".
@@ -478,12 +480,18 @@ public class MentorshipRequestService {
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("Availability is available after the request is accepted");
 		}
-		return mentorAvailabilitySlotRepository
+		List<MentorAvailabilitySlot> slots = mentorAvailabilitySlotRepository
 				.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(
-						request.getMentor().getId(), MeetingSlotTimes.earliestBookable())
-				.stream()
-				.filter(slot -> !meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-						request.getMentor().getId(), slot.getStartsAt(), MeetingStatus.SCHEDULED))
+						request.getMentor().getId(), MeetingSlotTimes.earliestBookable());
+		if (slots.isEmpty()) {
+			return List.of();
+		}
+		MentorAvailabilitySlot last = slots.getLast();
+		// One read of the mentor's calendar for every slot; a slot another meeting overlaps is not offered.
+		MentorCalendarGuard.Calendar calendar = mentorCalendar.calendarOf(request.getMentor().getId(),
+				slots.getFirst().getStartsAt(), last.getStartsAt().plus(Duration.ofMinutes(last.getDurationMinutes())));
+		return slots.stream()
+				.filter(slot -> calendar.isFree(slot.getStartsAt(), slot.getDurationMinutes()))
 				.map(slot -> new MentorAvailabilitySlotResponse(slot.getId(), slot.getStartsAt(),
 						slot.getDurationMinutes(), false))
 				.toList();
@@ -511,12 +519,9 @@ public class MentorshipRequestService {
 		if (slot.getStartsAt().isBefore(MeetingSlotTimes.earliestBookable())) {
 			throw new InvalidRequestException(Texts.forRequest("error.slotTooSoon"));
 		}
-		if (meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-				request.getMentor().getId(), slot.getStartsAt(), MeetingStatus.SCHEDULED)) {
-			throw new InvalidRequestException("This slot has just been booked. Please choose another time");
-		}
-
-		Meeting savedMeeting = meetingRepository.saveAndFlush(Meeting.forMentorshipRequest(request, slot));
+		Meeting meeting = Meeting.forMentorshipRequest(request, slot);
+		mentorCalendar.requireFree(meeting);
+		Meeting savedMeeting = meetingRepository.saveAndFlush(meeting);
 		notificationService.createAndMail(
 				request.getMentor(),
 				NotificationCategory.MEETING_CHANGE,
@@ -652,8 +657,8 @@ public class MentorshipRequestService {
 				.map(MeetingSlotTimes::parseMachineSlot)
 				.filter(Objects::nonNull)
 				.filter(startsAt -> startsAt.isAfter(now))
-				.filter(startsAt -> !meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-						request.getMentor().getId(), startsAt, MeetingStatus.SCHEDULED))
+				.filter(startsAt -> mentorCalendar.isFree(request.getMentor().getId(), startsAt,
+						meetingMinutes(request, startsAt)))
 				.findFirst()
 				.orElse(null);
 	}
@@ -664,7 +669,7 @@ public class MentorshipRequestService {
 			if (scheduledAt == null) {
 				return;
 			}
-			meeting = meetingRepository.saveAndFlush(Meeting.forLoggedEntry(
+			meeting = Meeting.forLoggedEntry(
 					request,
 					scheduledAt,
 					meetingMinutes(request, scheduledAt),
@@ -673,7 +678,9 @@ public class MentorshipRequestService {
 					null,
 					MeetingStatus.SCHEDULED,
 					null,
-					false));
+					false);
+			mentorCalendar.requireFree(meeting);
+			meeting = meetingRepository.saveAndFlush(meeting);
 		}
 		documentRequestService.copyFromRequestToMeeting(request, meeting);
 	}
