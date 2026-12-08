@@ -109,6 +109,7 @@ class MeetingServiceTest {
 				notificationService,
 				documentRequestService,
 				new TranscriptBotCapacityService(meetingRepository, 2),
+				new MentorCalendarGuard(meetingRepository, appUserRepository),
 				eventPublisher,
 				mentorMeetingTargets,
 				startupAccessService);
@@ -390,6 +391,42 @@ class MeetingServiceTest {
 		assertThatThrownBy(() -> meetingService.logMeeting(requestId, recordedLogRequest(at, null)))
 				.isInstanceOf(ConflictException.class);
 		verify(meetingRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void logMeetingRefusesATimeThatOverlapsAnotherOfTheMentorsMeetings() {
+		Instant at = Instant.parse("2026-09-10T10:00:00Z");
+		Meeting other = namedMeeting(UUID.randomUUID(), UUID.randomUUID(), mentorId, "Başka ekip",
+				MeetingStatus.SCHEDULED, 45);
+		other.setScheduledAt(at.minus(30, ChronoUnit.MINUTES));
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
+		when(meetingRepository.findByMentorIdInAndStatusAndScheduledAtBetween(eq(List.of(mentorId)),
+				eq(MeetingStatus.SCHEDULED), any(), any())).thenReturn(List.of(other));
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, new LogMeetingRequest(mentorId, at, 45, null,
+				null, null, MeetingStatus.SCHEDULED, null, false)))
+				.isInstanceOf(ConflictException.class)
+				.hasMessageStartingWith("Bu saatte mentorun başka bir planlı görüşmesi var");
+		verify(appUserRepository).findByIdForUpdate(mentorId);
+		verify(meetingRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void logMeetingDoesNotCheckTheMentorsCalendarWhenOnlyTheNotesChange() {
+		Instant at = Instant.parse("2026-09-10T10:00:00Z");
+		MentorshipRequest request = acceptedRequest();
+		Meeting existing = Meeting.forLoggedEntry(request, at, 45, null, null, null, MeetingStatus.SCHEDULED, null,
+				false);
+		existing.setId(UUID.randomUUID());
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+		when(meetingRepository.saveAndFlush(existing)).thenReturn(existing);
+
+		meetingService.logMeeting(requestId, new LogMeetingRequest(mentorId, at, 45, null, "Not", null,
+				MeetingStatus.SCHEDULED, null, false));
+
+		verify(appUserRepository, never()).findByIdForUpdate(any());
 	}
 
 	@Test
@@ -2410,8 +2447,9 @@ class MeetingServiceTest {
 		Instant fixedNow = Instant.parse("2026-12-07T09:00:00Z");
 		MeetingService onClock = new MeetingService(meetingRepository, mentorshipRequestRepository,
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
-				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2), eventPublisher,
-				mentorMeetingTargets, startupAccessService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
+				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
+				startupAccessService, Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));
