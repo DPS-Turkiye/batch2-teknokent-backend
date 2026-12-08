@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.HttpClientErrorException;
 
 import com.dps.teknokent.domain.AiFeature;
@@ -39,6 +40,7 @@ import com.dps.teknokent.dto.provider.ProviderTranscriptSegment;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
 import com.dps.teknokent.entity.Meeting;
+import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +59,12 @@ class MeetingTranscriptBotWatchdogTest {
 	private MeetingAssistantShareService shareService;
 	@Mock
 	private TranscriptCleanupService transcriptCleanupService;
+	@Mock
+	private AppUserRepository appUserRepository;
+	@Mock
+	private NotificationService notificationService;
+	@Mock
+	private PlatformTransactionManager transactionManager;
 
 	private MeetingTranscriptBotWatchdog watchdog;
 
@@ -76,9 +84,10 @@ class MeetingTranscriptBotWatchdogTest {
 	private MeetingTranscriptBotWatchdog watchdogWith(AiFeatures aiFeatures, Executor reportExecutor) {
 		AssistantService assistantService = new AssistantService(providerClient, meetingReportService, null, null,
 				aiFeatures, meetingService);
-		return new MeetingTranscriptBotWatchdog(
-				meetingRepository, meetingService, assistantService, shareService, transcriptCleanupService,
-				aiFeatures, reportExecutor);
+		MeetingRecordingFinisher finisher = new MeetingRecordingFinisher(assistantService, shareService,
+				transcriptCleanupService, aiFeatures, meetingRepository, appUserRepository, notificationService,
+				reportExecutor, transactionManager);
+		return new MeetingTranscriptBotWatchdog(meetingRepository, meetingService, assistantService, finisher);
 	}
 
 	@Test
@@ -97,7 +106,7 @@ class MeetingTranscriptBotWatchdogTest {
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
 		verify(meetingService).markBotStopped("ddd-eeee-fff");
-		verify(shareService).storeGeneratedTranscript(other.getId(), List.of());
+		verify(providerClient).getTranscript("google_meet", "ddd-eeee-fff");
 	}
 
 	@Test
@@ -380,7 +389,7 @@ class MeetingTranscriptBotWatchdogTest {
 	}
 
 	@Test
-	void anEmptyTranscriptIsRecordedButNoReportIsWrittenFromIt() {
+	void anEmptyTranscriptStoresNothingAndWritesNoReport() {
 		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
 		runningBots();
 		when(providerClient.getTranscript("google_meet", "aaa-bbbb-ccc"))
@@ -389,7 +398,7 @@ class MeetingTranscriptBotWatchdogTest {
 
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
-		verify(shareService).storeGeneratedTranscript(meetingId, List.of());
+		verify(shareService, never()).storeGeneratedTranscript(any(), any());
 		verify(meetingReportService, never()).generate(any());
 		verify(shareService, never()).storeGeneratedReport(any(), any());
 	}

@@ -44,6 +44,7 @@ import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.MeetingPreviewService;
+import com.dps.teknokent.service.MeetingRecordingService;
 import com.dps.teknokent.service.MeetingService;
 
 @WebMvcTest(MeetingController.class)
@@ -59,6 +60,8 @@ class MeetingControllerTest {
 	private MeetingService meetingService;
 	@MockitoBean
 	private MeetingPreviewService meetingPreviewService;
+	@MockitoBean
+	private MeetingRecordingService meetingRecordingService;
 
 	@Test
 	void requiresAuthenticationForMeetings() throws Exception {
@@ -347,6 +350,25 @@ class MeetingControllerTest {
 				.andExpect(status().isNoContent());
 
 		verify(meetingService).deleteRoom(meetingId, caller);
+	}
+
+	@Test
+	void finishesTheRecordingForTheSignedInMentor() throws Exception {
+		UUID meetingId = UUID.randomUUID();
+		UUID mentorId = UUID.randomUUID();
+
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/recording/finish").with(signedInAs(mentorId)))
+				.andExpect(status().isNoContent());
+
+		verify(meetingRecordingService).finishByMentor(meetingId, mentorId);
+	}
+
+	@Test
+	void finishingARecordingNeedsASignedInCaller() throws Exception {
+		mockMvc.perform(post("/api/meetings/" + UUID.randomUUID() + "/recording/finish"))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(meetingRecordingService);
 	}
 
 	@Test

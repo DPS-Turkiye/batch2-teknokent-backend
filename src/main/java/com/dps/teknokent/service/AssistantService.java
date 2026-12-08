@@ -202,13 +202,18 @@ public class AssistantService {
 	}
 
 	/** Stops the meeting's bot and closes the meeting, as its recording has ended. */
-	public void stopBot(UUID callerId, String platform, String nativeMeetingId) {
+	public StoppedRoom stopBot(UUID callerId, String platform, String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
 		fromProvider("Could not stop the bot", () -> {
 			stopBot(parsed.platform(), parsed.nativeMeetingId());
 			return null;
 		});
-		meetingService.markBotStopped(parsed.nativeMeetingId());
+		return new StoppedRoom(parsed.platform(), parsed.nativeMeetingId(),
+				meetingService.markBotStopped(parsed.nativeMeetingId()));
+	}
+
+	/** The room whose bot was stopped, and the meetings that closed with it. */
+	public record StoppedRoom(String platform, String nativeMeetingId, List<UUID> closedMeetingIds) {
 	}
 
 	/**

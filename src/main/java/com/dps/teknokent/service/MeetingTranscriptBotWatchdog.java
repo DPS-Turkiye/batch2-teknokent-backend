@@ -13,21 +13,16 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 
-import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.dto.provider.ProviderBotDetails;
 import com.dps.teknokent.dto.requests.AddBotRequest;
-import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptResponse;
-import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
@@ -48,25 +43,17 @@ public class MeetingTranscriptBotWatchdog {
 	private final MeetingRepository meetingRepository;
 	private final MeetingService meetingService;
 	private final AssistantService assistantService;
-	private final MeetingAssistantShareService shareService;
-	private final TranscriptCleanupService transcriptCleanupService;
-	private final AiFeatures aiFeatures;
-	private final Executor reportExecutor;
+	private final MeetingRecordingFinisher finisher;
 	private final ConcurrentHashMap<String, Instant> emptySince = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Boolean> sawHumans = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Integer> resends = new ConcurrentHashMap<>();
 
 	public MeetingTranscriptBotWatchdog(MeetingRepository meetingRepository, MeetingService meetingService,
-			AssistantService assistantService, MeetingAssistantShareService shareService,
-			TranscriptCleanupService transcriptCleanupService, AiFeatures aiFeatures,
-			@Qualifier("aiTaskExecutor") Executor reportExecutor) {
+			AssistantService assistantService, MeetingRecordingFinisher finisher) {
 		this.meetingRepository = meetingRepository;
 		this.meetingService = meetingService;
 		this.assistantService = assistantService;
-		this.shareService = shareService;
-		this.transcriptCleanupService = transcriptCleanupService;
-		this.aiFeatures = aiFeatures;
-		this.reportExecutor = reportExecutor;
+		this.finisher = finisher;
 	}
 
 	public int closeFinishedMeetings(Instant now) {
@@ -261,9 +248,8 @@ public class MeetingTranscriptBotWatchdog {
 		}
 		log.info("Meeting {} ended without a stop request; closing {} row(s)",
 				candidate.nativeMeetingId, stopped.size());
-		// The report is an AI call of up to minutes; off the scheduler thread it does not delay the next bot dispatch.
-		// The meeting is already closed, so it is picked up here only once.
-		reportExecutor.execute(() -> storeTranscriptAndReport(stopped, candidate.platform, candidate.nativeMeetingId));
+		// The bot is already gone, so its transcript is complete. The meeting is closed, so this runs only once.
+		finisher.finishLater(stopped, candidate.platform, candidate.nativeMeetingId, Duration.ZERO);
 		return stopped.size();
 	}
 
@@ -350,35 +336,5 @@ public class MeetingTranscriptBotWatchdog {
 		emptySince.remove(key);
 		sawHumans.remove(key);
 		resends.remove(key);
-	}
-
-	private void storeTranscriptAndReport(List<UUID> meetingIds, String platform, String nativeMeetingId) {
-		List<TranscriptSegmentResponse> segments = List.of();
-		try {
-			TranscriptResponse transcript = assistantService.getTranscript(platform, nativeMeetingId);
-			segments = transcript == null || transcript.segments() == null
-					? List.of()
-					: transcriptCleanupService.clean(transcript.segments());
-			for (UUID meetingId : meetingIds) {
-				shareService.storeGeneratedTranscript(meetingId, segments);
-			}
-		} catch (RuntimeException error) {
-			log.warn("Could not store the transcript for {}: {}", nativeMeetingId, error.getMessage());
-		}
-		if (segments.isEmpty()) {
-			return;
-		}
-		if (!aiFeatures.isEnabled(AiFeature.MEETING_REPORT)) {
-			log.debug("Meeting reports are switched off; kept only the transcript for {}", nativeMeetingId);
-			return;
-		}
-		try {
-			MeetingReportResponse report = assistantService.generateMeetingReport(segments);
-			for (UUID meetingId : meetingIds) {
-				shareService.storeGeneratedReport(meetingId, report);
-			}
-		} catch (RuntimeException error) {
-			log.warn("Could not store the report for {}: {}", nativeMeetingId, error.getMessage());
-		}
 	}
 }
