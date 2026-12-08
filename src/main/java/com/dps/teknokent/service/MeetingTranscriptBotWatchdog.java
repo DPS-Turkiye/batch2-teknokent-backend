@@ -3,8 +3,11 @@ package com.dps.teknokent.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -15,11 +18,13 @@ import java.util.concurrent.Executor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 
 import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.dto.provider.ProviderBotDetails;
+import com.dps.teknokent.dto.requests.AddBotRequest;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
@@ -34,6 +39,11 @@ public class MeetingTranscriptBotWatchdog {
 
 	/** Longer than any slot: a cancel comes before the start, and the bot stays at most for the slot. */
 	private static final Duration RECALL_WINDOW = Duration.ofHours(4);
+	/**
+	 * How a bot leaves a room nobody has spoken in yet: alone too long, nobody came, or it never got in. Being
+	 * removed or refused by someone in the call is left alone, so the bot does not knock again.
+	 */
+	private static final Set<String> EARLY_EXITS = Set.of("left_alone", "startup_alone", "join_failure");
 
 	private final MeetingRepository meetingRepository;
 	private final MeetingService meetingService;
@@ -44,6 +54,7 @@ public class MeetingTranscriptBotWatchdog {
 	private final Executor reportExecutor;
 	private final ConcurrentHashMap<String, Instant> emptySince = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Boolean> sawHumans = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Integer> resends = new ConcurrentHashMap<>();
 
 	public MeetingTranscriptBotWatchdog(MeetingRepository meetingRepository, MeetingService meetingService,
 			AssistantService assistantService, MeetingAssistantShareService shareService,
@@ -61,6 +72,7 @@ public class MeetingTranscriptBotWatchdog {
 	public int closeFinishedMeetings(Instant now) {
 		List<Meeting> live = meetingRepository
 				.findByTranscribeRequestedTrueAndBotDispatchedAtIsNotNullAndStatus(MeetingStatus.SCHEDULED);
+		forgetRoomsNoLongerLive(live);
 		Map<String, Candidate> candidates = candidatesByNativeId(live, now);
 		if (candidates.isEmpty()) {
 			return 0;
@@ -73,17 +85,23 @@ public class MeetingTranscriptBotWatchdog {
 
 		int closed = 0;
 		for (Candidate candidate : candidates.values()) {
-			if (!shouldClose(candidate, running.get(), now)) {
-				continue;
-			}
 			// One meeting that cannot be closed must not keep the rest of this tick's meetings open.
 			try {
-				closed += closeAsStopped(candidate);
+				switch (verdict(candidate, running.get(), now)) {
+				case CLOSE -> closed += closeAsStopped(candidate);
+				case SEND_AGAIN -> sendAgain(candidate, now);
+				case KEEP -> {
+				}
+				}
 			} catch (RuntimeException error) {
-				log.warn("Could not close meeting {}", candidate.nativeMeetingId, error);
+				log.warn("Could not close meeting {} or send its bot again", candidate.nativeMeetingId, error);
 			}
 		}
 		return closed;
+	}
+
+	private enum Verdict {
+		KEEP, CLOSE, SEND_AGAIN
 	}
 
 	/**
@@ -149,18 +167,24 @@ public class MeetingTranscriptBotWatchdog {
 		return !now.isBefore(opens) && now.isBefore(closes);
 	}
 
-	private boolean shouldClose(Candidate candidate, Set<String> running, Instant now) {
+	private Verdict verdict(Candidate candidate, Set<String> running, Instant now) {
 		String key = AssistantService.botKey(candidate.platform, candidate.nativeMeetingId);
 		boolean botStillThere = running.contains(key);
 		if (!botStillThere) {
+			if (leftBeforeAnyoneSpoke(candidate, key, now)) {
+				// Who the old bot saw says nothing about the room the new one finds.
+				emptySince.remove(key);
+				sawHumans.remove(key);
+				return Verdict.SEND_AGAIN;
+			}
 			forget(key);
-			return true;
+			return Verdict.CLOSE;
 		}
 
 		ProviderBotDetails details = botDetails(candidate);
 		if (ProviderMeetingPresence.looksFinished(details == null ? null : details.status())) {
 			forget(key);
-			return true;
+			return Verdict.CLOSE;
 		}
 
 		int humans = ProviderMeetingPresence.humanCount(details);
@@ -172,16 +196,57 @@ public class MeetingTranscriptBotWatchdog {
 			Instant emptyFrom = firstEmpty == null ? now : firstEmpty;
 			if (!now.isBefore(emptyFrom.plus(TranscriptBotConstants.EMPTY_ROOM))) {
 				forget(key);
-				return true;
+				return Verdict.CLOSE;
 			}
 		}
 
 		if (candidate.slotEndsAt != null && now.isAfter(
 				candidate.slotEndsAt.plus(TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES))) {
 			forget(key);
-			return true;
+			return Verdict.CLOSE;
 		}
-		return false;
+		return Verdict.KEEP;
+	}
+
+	/**
+	 * A bot that left on its own while the slot still runs and before anyone was heard is not a finished meeting:
+	 * people come late, and closing it then loses the whole transcript. Anything unclear (the provider cannot say
+	 * why it left, or what it heard) closes as before.
+	 */
+	private boolean leftBeforeAnyoneSpoke(Candidate candidate, String key, Instant now) {
+		if (candidate.slotEndsAt == null || !now.isBefore(candidate.slotEndsAt
+				.minus(TranscriptBotConstants.RESEND_MIN_SLOT_LEFT_MINUTES, ChronoUnit.MINUTES))) {
+			return false;
+		}
+		if (resends.getOrDefault(key, 0) >= TranscriptBotConstants.MAX_BOT_RESENDS) {
+			return false;
+		}
+		try {
+			String reason = assistantService.latestCompletionReason(candidate.platform, candidate.nativeMeetingId);
+			if (reason == null || !EARLY_EXITS.contains(reason.trim().toLowerCase(Locale.ROOT))) {
+				return false;
+			}
+			TranscriptResponse heard = assistantService.getTranscript(candidate.platform, candidate.nativeMeetingId);
+			return heard.segments().stream().allMatch(segment -> segment.text().isBlank());
+		} catch (RuntimeException error) {
+			log.debug("Could not tell why the bot left {}: {}", candidate.nativeMeetingId, error.getMessage());
+			return false;
+		}
+	}
+
+	/** Every attempt counts, sent or not, so a room the provider keeps refusing is closed after a few ticks. */
+	private void sendAgain(Candidate candidate, Instant now) {
+		String key = AssistantService.botKey(candidate.platform, candidate.nativeMeetingId);
+		int attempt = resends.merge(key, 1, Integer::sum);
+		log.info("The bot left {} before anyone spoke; sending it again ({}/{})", candidate.nativeMeetingId, attempt,
+				TranscriptBotConstants.MAX_BOT_RESENDS);
+		try {
+			assistantService.addBot(new AddBotRequest(candidate.meetingUrl));
+		} catch (HttpClientErrorException.Conflict alreadyThere) {
+			log.debug("A bot is already in {}", candidate.nativeMeetingId);
+		}
+		// The join grace starts again, so the new bot gets its minutes to come in before it is judged.
+		meetingRepository.markBotResent(candidate.meetingIds, now);
 	}
 
 	private int closeAsStopped(Candidate candidate) {
@@ -211,7 +276,17 @@ public class MeetingTranscriptBotWatchdog {
 		}
 	}
 
-	private record Candidate(String nativeMeetingId, String platform, @Nullable Instant slotEndsAt) {
+	private record Candidate(String nativeMeetingId, String platform, String meetingUrl, @Nullable Instant slotEndsAt,
+			List<UUID> meetingIds) {
+
+		Candidate with(Candidate other) {
+			List<UUID> ids = new ArrayList<>(meetingIds);
+			ids.addAll(other.meetingIds);
+			boolean otherEndsLater = slotEndsAt == null
+					|| (other.slotEndsAt != null && other.slotEndsAt.isAfter(slotEndsAt));
+			Candidate longer = otherEndsLater && other.slotEndsAt != null ? other : this;
+			return new Candidate(nativeMeetingId, platform, longer.meetingUrl, longer.slotEndsAt, ids);
+		}
 	}
 
 	private Map<String, Candidate> candidatesByNativeId(List<Meeting> live, Instant now) {
@@ -237,16 +312,9 @@ public class MeetingTranscriptBotWatchdog {
 				Instant endsAt = scheduledAt == null
 						? null
 						: scheduledAt.plus(duration, ChronoUnit.MINUTES);
-				Candidate next = new Candidate(parsed.nativeMeetingId(), parsed.platform(), endsAt);
-				candidates.merge(parsed.nativeMeetingId(), next, (left, right) -> {
-					if (left.slotEndsAt == null) {
-						return right;
-					}
-					if (right.slotEndsAt == null) {
-						return left;
-					}
-					return right.slotEndsAt.isAfter(left.slotEndsAt) ? right : left;
-				});
+				Candidate next = new Candidate(parsed.nativeMeetingId(), parsed.platform(), meetLink.trim(), endsAt,
+						List.of(meeting.getId()));
+				candidates.merge(parsed.nativeMeetingId(), next, Candidate::with);
 			} catch (RuntimeException unsupportedLink) {
 				log.debug("Skipping unsupported meeting link {}", meetLink);
 			}
@@ -263,9 +331,25 @@ public class MeetingTranscriptBotWatchdog {
 		}
 	}
 
+	/**
+	 * A meeting closed elsewhere (stopped by hand, cancelled, marked held) never reaches {@link #forget}; without
+	 * this its room would keep its count into next week's meeting there.
+	 */
+	private void forgetRoomsNoLongerLive(List<Meeting> live) {
+		Set<String> liveRooms = new HashSet<>();
+		for (Meeting meeting : live) {
+			MeetingUrlParser.tryParse(meeting.getMeetLink()).ifPresent(
+					parsed -> liveRooms.add(AssistantService.botKey(parsed.platform(), parsed.nativeMeetingId())));
+		}
+		emptySince.keySet().retainAll(liveRooms);
+		sawHumans.keySet().retainAll(liveRooms);
+		resends.keySet().retainAll(liveRooms);
+	}
+
 	private void forget(String key) {
 		emptySince.remove(key);
 		sawHumans.remove(key);
+		resends.remove(key);
 	}
 
 	private void storeTranscriptAndReport(List<UUID> meetingIds, String platform, String nativeMeetingId) {

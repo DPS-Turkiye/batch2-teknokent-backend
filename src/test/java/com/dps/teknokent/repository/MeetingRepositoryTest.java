@@ -45,6 +45,31 @@ class MeetingRepositoryTest {
 		});
 	}
 
+	@Test
+	void markBotResentRestartsTheJoinGraceOnlyOfMeetingsStillRunning() {
+		Instant now = Instant.parse("2026-12-09T07:05:00Z");
+		Instant firstSend = now.minus(7, ChronoUnit.MINUTES);
+		Meeting running = meeting(now.minus(5, ChronoUnit.MINUTES));
+		running.setBotDispatchedAt(firstSend);
+		Meeting cancelled = meeting(now.minus(4, ChronoUnit.MINUTES));
+		cancelled.setBotDispatchedAt(firstSend);
+		cancelled.setStatus(MeetingStatus.CANCELLED);
+		Meeting neverSent = meeting(now.minus(3, ChronoUnit.MINUTES));
+		entityManager.flush();
+
+		int resent = meetingRepository.markBotResent(
+				List.of(running.getId(), cancelled.getId(), neverSent.getId()), now);
+		entityManager.clear();
+
+		assertThat(resent).isEqualTo(1);
+		assertThat(meetingRepository.findById(running.getId())).get()
+				.extracting(Meeting::getBotDispatchedAt).isEqualTo(now);
+		assertThat(meetingRepository.findById(cancelled.getId())).get()
+				.extracting(Meeting::getBotDispatchedAt).isEqualTo(firstSend);
+		assertThat(meetingRepository.findById(neverSent.getId())).get()
+				.extracting(Meeting::getBotDispatchedAt).isNull();
+	}
+
 	private Meeting meeting(Instant scheduledAt) {
 		Organization organization = new Organization();
 		organization.setName("Kubit");
