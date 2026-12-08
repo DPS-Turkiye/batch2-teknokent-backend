@@ -81,6 +81,7 @@ public class MeetingService {
 	private final NotificationService notificationService;
 	private final DocumentRequestService documentRequestService;
 	private final TranscriptBotCapacityService transcriptBotCapacity;
+	private final MentorCalendarGuard mentorCalendar;
 	private final ApplicationEventPublisher eventPublisher;
 	private final MentorMeetingTargets mentorMeetingTargets;
 	private final StartupAccessService startupAccessService;
@@ -96,12 +97,13 @@ public class MeetingService {
 			NotificationService notificationService,
 			DocumentRequestService documentRequestService,
 			TranscriptBotCapacityService transcriptBotCapacity,
+			MentorCalendarGuard mentorCalendar,
 			ApplicationEventPublisher eventPublisher,
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService) {
 		this(meetingRepository, mentorshipRequestRepository, domainLookupService, meetingFeedbackRepository,
-				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, eventPublisher,
-				mentorMeetingTargets, startupAccessService, Clock.systemUTC());
+				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, mentorCalendar,
+				eventPublisher, mentorMeetingTargets, startupAccessService, Clock.systemUTC());
 	}
 
 	MeetingService(
@@ -113,6 +115,7 @@ public class MeetingService {
 			NotificationService notificationService,
 			DocumentRequestService documentRequestService,
 			TranscriptBotCapacityService transcriptBotCapacity,
+			MentorCalendarGuard mentorCalendar,
 			ApplicationEventPublisher eventPublisher,
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
@@ -125,6 +128,7 @@ public class MeetingService {
 		this.notificationService = notificationService;
 		this.documentRequestService = documentRequestService;
 		this.transcriptBotCapacity = transcriptBotCapacity;
+		this.mentorCalendar = mentorCalendar;
 		this.eventPublisher = eventPublisher;
 		this.mentorMeetingTargets = mentorMeetingTargets;
 		this.startupAccessService = startupAccessService;
@@ -211,7 +215,8 @@ public class MeetingService {
 		return byTeam.values().stream().map(MeetingResponse::fromEntity).toList();
 	}
 
-	// A copy that finds no free recording bot is left out rather than failing the session.
+	// A copy whose mentor is busy then, or that finds no free recording bot, is left out rather than failing the
+	// session.
 	private Meeting planWithTeam(UUID mentorId, CreateMeetingRequest request, Set<UUID> copyTo, Set<UUID> copiedTo) {
 		MentorMeetingTargets.Target target = mentorMeetingTargets.resolve(mentorId, request.mentorshipRequestId(),
 				request.programId(), request.organizationId());
@@ -229,9 +234,9 @@ public class MeetingService {
 			try {
 				createMeeting(request.withParties(organizationId, otherMentorId), false, mentorId);
 				copiedTo.add(otherMentorId);
-			} catch (ConflictException noFreeBot) {
+			} catch (ConflictException busy) {
 				log.warn("Program meeting {} not copied to mentor {}: {}", created.getId(), otherMentorId,
-						noFreeBot.getMessage());
+						busy.getMessage());
 			}
 		}
 		if (created.getMeetLink() != null) {
@@ -291,6 +296,7 @@ public class MeetingService {
 					: unusedAcceptedRequest(organization, mentor).orElse(null));
 		}
 		copyBotDispatchIfSameLink(meeting);
+		mentorCalendar.requireFree(meeting);
 		transcriptBotCapacity.requireSlot(meeting);
 		Meeting saved = meetingRepository.save(meeting);
 		if (ownMeeting) {
@@ -421,6 +427,7 @@ public class MeetingService {
 		}
 		Meeting copy = source.copyFor(organization, mentor);
 		copyBotDispatchIfSameLink(copy);
+		mentorCalendar.requireFree(copy);
 		return MeetingResponse.fromEntity(meetingRepository.save(copy));
 	}
 
@@ -664,6 +671,7 @@ public class MeetingService {
 		}
 		Meeting meeting = meetingRepository.findLiveByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
+		CalendarSlot calendarBefore = meeting == null ? null : CalendarSlot.of(meeting);
 		if (meeting == null) {
 			meeting = Meeting.forLoggedEntry(
 					request,
@@ -707,7 +715,11 @@ public class MeetingService {
 			}
 		}
 		copyBotDispatchIfSameLink(meeting);
-		// Only a new time or a newly asked-for bot is checked, so editing notes never trips on an older booking.
+		// Only a new time, a reopened meeting or a newly asked-for bot is checked, so editing notes never trips on an
+		// older booking.
+		if (!CalendarSlot.of(meeting).equals(calendarBefore)) {
+			mentorCalendar.requireFree(meeting);
+		}
 		if (!BotSlot.of(meeting).equals(before)) {
 			transcriptBotCapacity.requireSlot(meeting);
 		}
@@ -724,6 +736,12 @@ public class MeetingService {
 	private record BotSlot(Instant start, Integer durationMinutes, boolean recorded) {
 		static BotSlot of(Meeting meeting) {
 			return new BotSlot(meeting.getScheduledAt(), meeting.getDurationMinutes(), meeting.isTranscribeRequested());
+		}
+	}
+
+	private record CalendarSlot(Instant start, Integer durationMinutes, MeetingStatus status) {
+		static CalendarSlot of(Meeting meeting) {
+			return new CalendarSlot(meeting.getScheduledAt(), meeting.getDurationMinutes(), meeting.getStatus());
 		}
 	}
 
@@ -752,7 +770,10 @@ public class MeetingService {
 		if (request.outcomes() != null) {
 			meeting.setOutcomes(request.outcomes());
 		}
-		if (request.status() != null) {
+		if (request.status() == MeetingStatus.SCHEDULED && meeting.getStatus() != MeetingStatus.SCHEDULED) {
+			meeting.setStatus(MeetingStatus.SCHEDULED);
+			mentorCalendar.requireFree(meeting);
+		} else if (request.status() != null) {
 			meeting.setStatus(request.status());
 		}
 		if (request.meetLink() != null) {

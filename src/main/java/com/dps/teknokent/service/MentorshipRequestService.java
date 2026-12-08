@@ -96,6 +96,7 @@ public class MentorshipRequestService {
 	private final NotificationPreferenceService notificationPreferenceService;
 	private final StartupAccessService startupAccessService;
 	private final MentorEmailAccess mentorEmailAccess;
+	private final MentorCalendarGuard mentorCalendar;
 
 	/**
 	 * The caller names one of their own scopes; none named is their own team's, never "everyone".
@@ -511,12 +512,9 @@ public class MentorshipRequestService {
 		if (slot.getStartsAt().isBefore(MeetingSlotTimes.earliestBookable())) {
 			throw new InvalidRequestException(Texts.forRequest("error.slotTooSoon"));
 		}
-		if (meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-				request.getMentor().getId(), slot.getStartsAt(), MeetingStatus.SCHEDULED)) {
-			throw new InvalidRequestException("This slot has just been booked. Please choose another time");
-		}
-
-		Meeting savedMeeting = meetingRepository.saveAndFlush(Meeting.forMentorshipRequest(request, slot));
+		Meeting meeting = Meeting.forMentorshipRequest(request, slot);
+		mentorCalendar.requireFree(meeting);
+		Meeting savedMeeting = meetingRepository.saveAndFlush(meeting);
 		notificationService.createAndMail(
 				request.getMentor(),
 				NotificationCategory.MEETING_CHANGE,
@@ -652,8 +650,8 @@ public class MentorshipRequestService {
 				.map(MeetingSlotTimes::parseMachineSlot)
 				.filter(Objects::nonNull)
 				.filter(startsAt -> startsAt.isAfter(now))
-				.filter(startsAt -> !meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-						request.getMentor().getId(), startsAt, MeetingStatus.SCHEDULED))
+				.filter(startsAt -> mentorCalendar.isFree(request.getMentor().getId(), startsAt,
+						meetingMinutes(request, startsAt)))
 				.findFirst()
 				.orElse(null);
 	}
@@ -664,7 +662,7 @@ public class MentorshipRequestService {
 			if (scheduledAt == null) {
 				return;
 			}
-			meeting = meetingRepository.saveAndFlush(Meeting.forLoggedEntry(
+			meeting = Meeting.forLoggedEntry(
 					request,
 					scheduledAt,
 					meetingMinutes(request, scheduledAt),
@@ -673,7 +671,9 @@ public class MentorshipRequestService {
 					null,
 					MeetingStatus.SCHEDULED,
 					null,
-					false));
+					false);
+			mentorCalendar.requireFree(meeting);
+			meeting = meetingRepository.saveAndFlush(meeting);
 		}
 		documentRequestService.copyFromRequestToMeeting(request, meeting);
 	}

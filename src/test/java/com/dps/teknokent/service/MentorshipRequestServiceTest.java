@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -133,6 +134,8 @@ class MentorshipRequestServiceTest {
 	private StartupAccessService startupAccessService;
 	@Mock
 	private MentorEmailAccess mentorEmailAccess;
+	@Mock
+	private MentorCalendarGuard mentorCalendar;
 
 	@InjectMocks
 	private MentorshipRequestService mentorshipRequestService;
@@ -364,8 +367,8 @@ class MentorshipRequestServiceTest {
 				.thenReturn(List.of());
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
-		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(mentorId, taken, MeetingStatus.SCHEDULED))
-				.thenReturn(true);
+		when(mentorCalendar.isFree(eq(mentorId), eq(taken), any())).thenReturn(false);
+		when(mentorCalendar.isFree(eq(mentorId), eq(open), any())).thenReturn(true);
 		when(meetingRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
 		mentorshipRequestService.decide(requestId,
@@ -954,8 +957,6 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 		when(meetingRepository.findLiveByMentorshipRequestId(REQUEST_ID)).thenReturn(Optional.empty());
 		when(mentorAvailabilitySlotRepository.findById(chosen.getId())).thenReturn(Optional.of(chosen));
-		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(MENTOR_ID, startsAt,
-				MeetingStatus.SCHEDULED)).thenReturn(false);
 		when(meetingRepository.saveAndFlush(any(Meeting.class))).thenAnswer(call -> call.getArgument(0));
 
 		var meeting = mentorshipRequestService.scheduleMeeting(REQUEST_ID,
@@ -1043,13 +1044,12 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 		when(meetingRepository.findLiveByMentorshipRequestId(REQUEST_ID)).thenReturn(Optional.empty());
 		when(mentorAvailabilitySlotRepository.findById(taken.getId())).thenReturn(Optional.of(taken));
-		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(MENTOR_ID, startsAt,
-				MeetingStatus.SCHEDULED)).thenReturn(true);
+		doThrow(new ConflictException("taken")).when(mentorCalendar)
+				.requireFree(argThat((Meeting meeting) -> startsAt.equals(meeting.getScheduledAt())));
 
 		assertThatThrownBy(() -> mentorshipRequestService.scheduleMeeting(REQUEST_ID,
 				new ScheduleMentorshipRequest(REQUESTER_ID, taken.getId())))
-				.isInstanceOf(InvalidRequestException.class)
-				.hasMessageContaining("just been booked");
+				.isInstanceOf(ConflictException.class);
 		verify(meetingRepository, never()).saveAndFlush(any());
 	}
 

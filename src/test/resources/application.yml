@@ -8,7 +8,7 @@ spring:
       name: test
       password: test
   datasource:
-    url: jdbc:h2:mem:testdb;MODE=PostgreSQL;DATABASE_TO_LOWER=true;DEFAULT_NULL_ORDERING=HIGH
+    url: "jdbc:h2:mem:testdb;MODE=PostgreSQL;DATABASE_TO_LOWER=true;DEFAULT_NULL_ORDERING=HIGH;INIT=CREATE ALIAS IF NOT EXISTS pg_advisory_xact_lock FOR 'com.dps.teknokent.H2PostgresFunctions.advisoryXactLock'"
     driver-class-name: org.h2.Driver
     username: sa
     password:

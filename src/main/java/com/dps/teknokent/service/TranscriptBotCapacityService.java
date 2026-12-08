@@ -13,6 +13,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
@@ -36,6 +38,8 @@ public class TranscriptBotCapacityService {
 	private static final Duration SEARCH_AHEAD = Duration.ofHours(24);
 	/** How long a bot asked for from the assistant is assumed to stay. */
 	private static final Duration AD_HOC_WINDOW = Duration.ofHours(1);
+	/** This database's advisory lock for recorded bookings; no other code takes this number. */
+	static final long BOOKING_LOCK = 0x4d454e544f4e01L;
 
 	private final MeetingRepository meetingRepository;
 	// Vexa refuses a 4th bot for one user, so 3 is the ceiling until more bot accounts are signed in.
@@ -73,11 +77,16 @@ public class TranscriptBotCapacityService {
 	}
 
 	/** Refuses to save a recorded meeting whose time already has every bot taken. */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public void requireSlot(Meeting meeting) {
 		requireSlot(meeting, meeting.getScheduledAt(), meeting.getDurationMinutes());
 	}
 
-	/** The same, for a recorded meeting about to move to {@code start}. */
+	/**
+	 * The same, for a recorded meeting about to move to {@code start}. Recorded bookings are checked one at a time:
+	 * the lock is held until the transaction ends, so the next one counts this one once it is saved.
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public void requireSlot(Meeting meeting, Instant start, Integer durationMinutes) {
 		if (!meeting.isTranscribeRequested()
 				|| meeting.getStatus() != MeetingStatus.SCHEDULED
@@ -87,9 +96,8 @@ public class TranscriptBotCapacityService {
 		}
 		Duration length = Duration.ofMinutes(
 				durationMinutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : durationMinutes);
+		meetingRepository.lockRecordedBookings(BOOKING_LOCK);
 		List<Meeting> recorded = recordedAround(start, start.plus(length).plus(SEARCH_AHEAD));
-		// ponytail: check and save are not locked, so two bookings at the same moment can both pass; the dispatcher
-		// retries on Vexa's 429 until a bot frees up. An advisory lock if that ever shows up in practice.
 		if (peak(recorded, start, start.plus(length), meeting) < capacity) {
 			return;
 		}

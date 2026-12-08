@@ -168,6 +168,13 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant to);
 
+	/**
+	 * Takes PostgreSQL's transaction-level advisory lock {@code key}, waiting while another transaction holds it; it is
+	 * let go when the transaction ends. Always 1.
+	 */
+	@Query(value = "SELECT COUNT(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS taken", nativeQuery = true)
+	long lockRecordedBookings(@Param("key") long key);
+
 	/** With each meeting's request and mentor: every caller reads the mentor's name, one select each otherwise. */
 	@EntityGraph(attributePaths = { "mentorshipRequest", "mentor" })
 	List<Meeting> findByOrganizationIdInOrderByScheduledAtDesc(Collection<UUID> organizationIds);

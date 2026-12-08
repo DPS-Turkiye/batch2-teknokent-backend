@@ -69,6 +69,7 @@ public class MeetingProposalService {
 	private final MeetingProposalRepository proposalRepository;
 	private final MeetingRepository meetingRepository;
 	private final MeetingService meetingService;
+	private final MentorCalendarGuard mentorCalendar;
 	private final AppUserRepository appUserRepository;
 	private final ProgramRepository programRepository;
 	private final NotificationService notificationService;
@@ -102,7 +103,10 @@ public class MeetingProposalService {
 			if (!samePair(replaced, mentorship) || replaced.getStatus() != MeetingStatus.SCHEDULED) {
 				throw new InvalidRequestException(Texts.forRequest("error.rescheduleOnlyPlanned"));
 			}
+			mentorCalendar.requireFree(replaced, request.scheduledAt(), request.durationMinutes());
 			meetingService.requireTranscriptBotSlot(replaced, request.scheduledAt(), request.durationMinutes());
+		} else {
+			mentorCalendar.requireFree(mentorship.getMentor(), request.scheduledAt(), request.durationMinutes());
 		}
 
 		MeetingProposal proposal = new MeetingProposal();
@@ -152,8 +156,9 @@ public class MeetingProposalService {
 		if (proposalRepository.existsByReplacesMeetingIdAndStatus(meetingId, MeetingProposalStatus.PENDING)) {
 			throw new ConflictException(Texts.forRequest("error.meetingHasPendingProposal"));
 		}
-		meetingService.requireTranscriptBotSlot(meeting, request.scheduledAt(),
-				request.durationMinutes() == null ? meeting.getDurationMinutes() : request.durationMinutes());
+		Integer minutes = request.durationMinutes() == null ? meeting.getDurationMinutes() : request.durationMinutes();
+		mentorCalendar.requireFree(meeting, request.scheduledAt(), minutes);
+		meetingService.requireTranscriptBotSlot(meeting, request.scheduledAt(), minutes);
 
 		Instant now = Instant.now();
 		MeetingProposal proposal = new MeetingProposal();
@@ -310,6 +315,7 @@ public class MeetingProposalService {
 			// ponytail: moves only this meeting, not guest copies in a shared room; add roommates if group reschedules
 			// matter.
 			replaced.leaveSessionIfMoved(proposal.getScheduledAt());
+			mentorCalendar.requireFree(replaced, proposal.getScheduledAt(), proposal.getDurationMinutes());
 			replaced.setScheduledAt(proposal.getScheduledAt());
 			replaced.setDurationMinutes(proposal.getDurationMinutes());
 			replaced.setReminderSentAt(null);
