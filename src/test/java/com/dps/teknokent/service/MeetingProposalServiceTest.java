@@ -224,7 +224,7 @@ class MeetingProposalServiceTest {
 		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
 		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
 		doThrow(new ConflictException("taken")).when(mentorCalendar)
-				.requireFree(meeting, nextWeek, meeting.getDurationMinutes());
+				.requireFreeToPropose(mentor, meeting, nextWeek, meeting.getDurationMinutes());
 
 		assertThatThrownBy(() -> service.proposeReschedule(mentor.getId(), meeting.getId(),
 				new RescheduleMeetingRequest(null, nextWeek, null))).isInstanceOf(ConflictException.class);
@@ -235,7 +235,7 @@ class MeetingProposalServiceTest {
 	void aCoordinatorsFirstTimeForAPairIsCheckedAgainstTheMentorsCalendar() {
 		when(coordinatorMentorshipService.requireManagedMentorship(coordinator.getId(), mentorship.getId()))
 				.thenReturn(new Scoped(mentorship, program));
-		doThrow(new ConflictException("taken")).when(mentorCalendar).requireFree(mentor, nextWeek, 45);
+		doThrow(new ConflictException("taken")).when(mentorCalendar).requireFreeToPropose(mentor, null, nextWeek, 45);
 
 		assertThatThrownBy(() -> service.propose(coordinator.getId(), mentorship.getId(),
 				new ProposeMeetingRequest(null, nextWeek, 45, null, null))).isInstanceOf(ConflictException.class);

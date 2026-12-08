@@ -203,6 +203,9 @@ public class MeetingService {
 	public List<MeetingResponse> createBatch(UUID actorId, CreateMeetingBatchRequest batch) {
 		Set<UUID> copyTo = batch.copyToMentorIds() == null ? Set.of() : batch.copyToMentorIds();
 		Set<UUID> copiedTo = new LinkedHashSet<>();
+		Set<UUID> mentors = new HashSet<>(copyTo);
+		mentors.add(actorId);
+		mentorCalendar.lockMentors(mentors);
 		Map<UUID, Meeting> byTeam = new LinkedHashMap<>();
 		for (MeetingRecipient recipient : batch.recipients()) {
 			Meeting meeting = planWithTeam(actorId, batch.forRecipient(actorId, recipient), copyTo, copiedTo);

@@ -32,6 +32,7 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.service.MentorCalendarGuard;
+import com.dps.teknokent.service.TranscriptBotCapacityService;
 
 /** Two teams booking one mentor at once, each in its own real transaction (Trello #151). */
 @SpringBootTest
@@ -45,6 +46,8 @@ class MentorDoubleBookingRaceIntegrationTest {
 	private AppUserRepository userRepository;
 	@Autowired
 	private OrganizationRepository organizationRepository;
+	@Autowired
+	private TranscriptBotCapacityService transcriptBotCapacity;
 	@Autowired
 	private PlatformTransactionManager transactionManager;
 
@@ -103,6 +106,31 @@ class MentorDoubleBookingRaceIntegrationTest {
 
 		assertThatCode(() -> inTransaction(() -> book(teams.get(1), start, MeetingStatus.SCHEDULED)))
 				.doesNotThrowAnyException();
+	}
+
+	// A session's copy to a busy mentor, or one with no free bot, is skipped and the rest of the session saved.
+	@Test
+	void aRefusalTheCallerCatchesLeavesItsTransactionFreeToCommit() {
+		inTransaction(() -> book(teams.get(0), start, MeetingStatus.SCHEDULED));
+		for (int i = 0; i < 3; i++) {
+			Meeting recorded = meeting(teams.get(1), start.plus(Duration.ofHours(4)), MeetingStatus.SCHEDULED);
+			recorded.setTranscribeRequested(true);
+			recorded.setMeetLink("https://meet.google.com/full-room-" + i);
+			inTransaction(() -> meetingRepository.saveAndFlush(recorded));
+		}
+		Meeting noBotLeft = meeting(teams.get(1), start.plus(Duration.ofHours(4)), MeetingStatus.SCHEDULED);
+		noBotLeft.setTranscribeRequested(true);
+		noBotLeft.setMeetLink("https://meet.google.com/one-more");
+
+		assertThatCode(() -> inTransaction(() -> {
+			assertThatThrownBy(() -> book(teams.get(1), start, MeetingStatus.SCHEDULED))
+					.isInstanceOf(ConflictException.class);
+			assertThatThrownBy(() -> transcriptBotCapacity.requireSlot(noBotLeft))
+					.isInstanceOf(ConflictException.class);
+			meetingRepository.saveAndFlush(meeting(teams.get(1), start.plus(Duration.ofHours(2)),
+					MeetingStatus.SCHEDULED));
+		})).doesNotThrowAnyException();
+		assertThat(meetingRepository.findByMentorIdOrderByScheduledAtDesc(mentor.getId())).hasSize(5);
 	}
 
 	// H2 has no advisory locks; the test datasource registers a stand-in so the recorded-booking path runs here.

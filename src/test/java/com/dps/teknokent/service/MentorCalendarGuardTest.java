@@ -23,7 +23,6 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.entity.AppUser;
@@ -31,7 +30,6 @@ import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
-import com.dps.teknokent.util.MeetingSlotTimes;
 
 @ExtendWith(MockitoExtension.class)
 class MentorCalendarGuardTest {
@@ -51,14 +49,14 @@ class MentorCalendarGuardTest {
 		guard = new MentorCalendarGuard(meetingRepository, appUserRepository);
 	}
 
+	// The message says only that the time is taken: a team booking must not learn another team's times.
 	@Test
-	void refusesATimeThatOverlapsAnotherPlannedMeetingAndNamesIt() {
+	void refusesATimeThatOverlapsAnotherPlannedMeeting() {
 		planned(meeting(TEN, 45, null));
 
-		String taken = MeetingSlotTimes.formatForPeople(TEN, AppLanguage.TR);
 		assertThatThrownBy(() -> guard.requireFree(meeting(TEN.plus(Duration.ofMinutes(30)), 45, null)))
 				.isInstanceOf(ConflictException.class)
-				.hasMessageContaining(taken);
+				.hasMessage("Bu saatte mentorun başka bir planlı görüşmesi var. Lütfen başka bir saat seçin.");
 	}
 
 	@Test
@@ -136,12 +134,36 @@ class MentorCalendarGuardTest {
 	}
 
 	@Test
-	void refusesAProposedTimeTheMentorHasTaken() {
+	void refusesAProposedTimeTheMentorHasTakenWithoutLockingAnything() {
 		planned(meeting(TEN, 45, null));
 
-		assertThatThrownBy(() -> guard.requireFree(mentor, TEN.plus(Duration.ofMinutes(10)), 30))
+		assertThatThrownBy(() -> guard.requireFreeToPropose(mentor, null, TEN.plus(Duration.ofMinutes(10)), 30))
 				.isInstanceOf(ConflictException.class);
-		verify(appUserRepository).findByIdForUpdate(mentor.getId());
+		verify(appUserRepository, never()).findByIdForUpdate(any());
+	}
+
+	@Test
+	void locksSeveralMentorsInOneOrderWhateverOrderTheyCameIn() {
+		UUID low = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		UUID high = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
+		guard.lockMentors(List.of(high, low, high));
+
+		InOrder order = inOrder(appUserRepository);
+		order.verify(appUserRepository).findByIdForUpdate(low);
+		order.verify(appUserRepository).findByIdForUpdate(high);
+		order.verifyNoMoreInteractions();
+	}
+
+	@Test
+	void oneReadOfTheCalendarAnswersForManyTimes() {
+		planned(meeting(TEN, 45, null));
+
+		MentorCalendarGuard.Calendar calendar = guard.calendarOf(mentor.getId(), TEN, TEN.plus(Duration.ofHours(3)));
+
+		assertThat(calendar.isFree(TEN.minus(Duration.ofMinutes(45)), 45)).isTrue();
+		assertThat(calendar.isFree(TEN.plus(Duration.ofMinutes(15)), 60)).isFalse();
+		assertThat(calendar.isFree(TEN.plus(Duration.ofMinutes(45)), 60)).isTrue();
 	}
 
 	@Test

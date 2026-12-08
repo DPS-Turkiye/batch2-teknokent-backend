@@ -13,8 +13,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
@@ -77,16 +75,15 @@ public class TranscriptBotCapacityService {
 	}
 
 	/** Refuses to save a recorded meeting whose time already has every bot taken. */
-	@Transactional(propagation = Propagation.MANDATORY)
 	public void requireSlot(Meeting meeting) {
 		requireSlot(meeting, meeting.getScheduledAt(), meeting.getDurationMinutes());
 	}
 
 	/**
 	 * The same, for a recorded meeting about to move to {@code start}. Recorded bookings are checked one at a time:
-	 * the lock is held until the transaction ends, so the next one counts this one once it is saved.
+	 * the lock is held until the caller's transaction ends, so the next one counts this one once it is saved. No
+	 * transaction of its own, so a refusal the caller catches (a session's copy) does not roll the caller back.
 	 */
-	@Transactional(propagation = Propagation.MANDATORY)
 	public void requireSlot(Meeting meeting, Instant start, Integer durationMinutes) {
 		if (!meeting.isTranscribeRequested()
 				|| meeting.getStatus() != MeetingStatus.SCHEDULED

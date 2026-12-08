@@ -1,5 +1,6 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -479,12 +480,18 @@ public class MentorshipRequestService {
 		if (request.getStatus() != MentorshipRequestStatus.ACCEPTED) {
 			throw new InvalidRequestException("Availability is available after the request is accepted");
 		}
-		return mentorAvailabilitySlotRepository
+		List<MentorAvailabilitySlot> slots = mentorAvailabilitySlotRepository
 				.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(
-						request.getMentor().getId(), MeetingSlotTimes.earliestBookable())
-				.stream()
-				.filter(slot -> !meetingRepository.existsByMentorIdAndScheduledAtAndStatus(
-						request.getMentor().getId(), slot.getStartsAt(), MeetingStatus.SCHEDULED))
+						request.getMentor().getId(), MeetingSlotTimes.earliestBookable());
+		if (slots.isEmpty()) {
+			return List.of();
+		}
+		MentorAvailabilitySlot last = slots.getLast();
+		// One read of the mentor's calendar for every slot; a slot another meeting overlaps is not offered.
+		MentorCalendarGuard.Calendar calendar = mentorCalendar.calendarOf(request.getMentor().getId(),
+				slots.getFirst().getStartsAt(), last.getStartsAt().plus(Duration.ofMinutes(last.getDurationMinutes())));
+		return slots.stream()
+				.filter(slot -> calendar.isFree(slot.getStartsAt(), slot.getDurationMinutes()))
 				.map(slot -> new MentorAvailabilitySlotResponse(slot.getId(), slot.getStartsAt(),
 						slot.getDurationMinutes(), false))
 				.toList();

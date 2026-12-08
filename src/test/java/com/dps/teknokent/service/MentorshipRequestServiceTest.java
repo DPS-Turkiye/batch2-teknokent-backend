@@ -938,10 +938,12 @@ class MentorshipRequestServiceTest {
 				any())).thenReturn(List.of(
 						slot("00000000-0000-0000-0000-000000000911", request.getMentor(), free),
 						slot("00000000-0000-0000-0000-000000000912", request.getMentor(), taken)));
-		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(MENTOR_ID, free, MeetingStatus.SCHEDULED))
-				.thenReturn(false);
-		when(meetingRepository.existsByMentorIdAndScheduledAtAndStatus(MENTOR_ID, taken, MeetingStatus.SCHEDULED))
-				.thenReturn(true);
+		Meeting overlapping = new Meeting();
+		overlapping.setScheduledAt(taken.plus(Duration.ofMinutes(15)));
+		overlapping.setDurationMinutes(45);
+		overlapping.setStatus(MeetingStatus.SCHEDULED);
+		when(mentorCalendar.calendarOf(eq(MENTOR_ID), eq(free), any()))
+				.thenReturn(new MentorCalendarGuard.Calendar(List.of(overlapping)));
 
 		var slots = mentorshipRequestService.findAvailability(REQUEST_ID, signedIn(request.getMentor()));
 
