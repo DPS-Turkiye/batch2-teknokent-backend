@@ -106,7 +106,7 @@ class MeetingTranscriptBotWatchdogTest {
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
 		verify(meetingService).markBotStopped("ddd-eeee-fff");
-		verify(shareService).storeGeneratedTranscript(other.getId(), List.of());
+		verify(providerClient).getTranscript("google_meet", "ddd-eeee-fff");
 	}
 
 	@Test
@@ -389,7 +389,7 @@ class MeetingTranscriptBotWatchdogTest {
 	}
 
 	@Test
-	void anEmptyTranscriptIsRecordedButNoReportIsWrittenFromIt() {
+	void anEmptyTranscriptStoresNothingAndWritesNoReport() {
 		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
 		runningBots();
 		when(providerClient.getTranscript("google_meet", "aaa-bbbb-ccc"))
@@ -398,7 +398,7 @@ class MeetingTranscriptBotWatchdogTest {
 
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
-		verify(shareService).storeGeneratedTranscript(meetingId, List.of());
+		verify(shareService, never()).storeGeneratedTranscript(any(), any());
 		verify(meetingReportService, never()).generate(any());
 		verify(shareService, never()).storeGeneratedReport(any(), any());
 	}

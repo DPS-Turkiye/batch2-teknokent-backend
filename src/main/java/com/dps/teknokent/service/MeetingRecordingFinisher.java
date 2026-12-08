@@ -10,10 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -21,9 +20,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.NotificationCategory;
+import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
-import com.dps.teknokent.dto.responses.TranscriptResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
@@ -42,6 +41,8 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class MeetingRecordingFinisher {
 
+	/** Reads of a just-stopped bot's transcript before what there is gets stored. */
+	private static final int TRANSCRIPT_READS = 3;
 	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
 			.withZone(MeetingSlotTimes.APP_ZONE);
 
@@ -75,33 +76,33 @@ public class MeetingRecordingFinisher {
 	}
 
 	/**
-	 * Off the caller's thread: the report is an AI call of up to a minute. {@code flushWait} gives the provider time
-	 * to write the last words of a bot that was just stopped before the transcript is read.
+	 * Off the caller's thread: the report is an AI call of up to a minute. {@code flushWait} is for a bot that was
+	 * just stopped: the provider may still be writing its last words, so the transcript is read only once it stops
+	 * growing. The task is queued at once, so a shutdown waits for it rather than dropping it on a timer.
 	 */
 	public void finishLater(List<UUID> meetingIds, String platform, String nativeMeetingId, Duration flushWait) {
 		if (meetingIds.isEmpty()) {
 			return;
 		}
-		Runnable finish = () -> finish(meetingIds, platform, nativeMeetingId);
-		Executor executor = flushWait.isZero() || flushWait.isNegative()
-				? reportExecutor
-				: CompletableFuture.delayedExecutor(flushWait.toMillis(), TimeUnit.MILLISECONDS, reportExecutor);
-		executor.execute(finish);
+		reportExecutor.execute(() -> finish(meetingIds, platform, nativeMeetingId, flushWait));
 	}
 
-	void finish(List<UUID> meetingIds, String platform, String nativeMeetingId) {
-		List<TranscriptSegmentResponse> segments = List.of();
+	void finish(List<UUID> meetingIds, String platform, String nativeMeetingId, Duration flushWait) {
+		List<TranscriptSegmentResponse> raw = flushWait.isZero() || flushWait.isNegative()
+				? readTranscript(platform, nativeMeetingId)
+				: settledTranscript(platform, nativeMeetingId, flushWait);
+		if (raw == null || raw.isEmpty()) {
+			return;
+		}
+		List<TranscriptSegmentResponse> segments = transcriptCleanupService.clean(raw);
 		boolean stored = false;
-		try {
-			TranscriptResponse transcript = assistantService.getTranscript(platform, nativeMeetingId);
-			segments = transcript.segments().isEmpty()
-					? List.of()
-					: transcriptCleanupService.clean(transcript.segments());
-			for (UUID meetingId : meetingIds) {
+		// Each meeting of a session on its own, so one that cannot be written does not cost the others theirs.
+		for (UUID meetingId : meetingIds) {
+			try {
 				stored |= shareService.storeGeneratedTranscript(meetingId, segments);
+			} catch (RuntimeException error) {
+				log.warn("Could not store the transcript of meeting {}: {}", meetingId, error.getMessage());
 			}
-		} catch (RuntimeException error) {
-			log.warn("Could not store the transcript for {}: {}", nativeMeetingId, error.getMessage());
 		}
 		if (segments.isEmpty()) {
 			return;
@@ -110,10 +111,14 @@ public class MeetingRecordingFinisher {
 			try {
 				MeetingReportResponse report = assistantService.generateMeetingReport(segments);
 				for (UUID meetingId : meetingIds) {
-					stored |= shareService.storeGeneratedReport(meetingId, report);
+					try {
+						stored |= shareService.storeGeneratedReport(meetingId, report);
+					} catch (RuntimeException error) {
+						log.warn("Could not store the report of meeting {}: {}", meetingId, error.getMessage());
+					}
 				}
 			} catch (RuntimeException error) {
-				log.warn("Could not store the report for {}: {}", nativeMeetingId, error.getMessage());
+				log.warn("Could not write the report for {}: {}", nativeMeetingId, error.getMessage());
 			}
 		} else {
 			log.debug("Meeting reports are switched off; kept only the transcript for {}", nativeMeetingId);
@@ -121,6 +126,50 @@ public class MeetingRecordingFinisher {
 		// Only the run that stored something tells people, so a second close of the same room says nothing again.
 		if (stored) {
 			notifyNotesReady(meetingIds);
+		}
+	}
+
+	/** The provider's segments, or null when it could not be read. */
+	private @Nullable List<TranscriptSegmentResponse> readTranscript(String platform, String nativeMeetingId) {
+		try {
+			return assistantService.getTranscript(platform, nativeMeetingId).segments();
+		} catch (RuntimeException error) {
+			log.warn("Could not read the transcript for {}: {}", nativeMeetingId, error.getMessage());
+			return null;
+		}
+	}
+
+	/**
+	 * Reads after {@code wait}, then again until two reads have the same length, at most {@link #TRANSCRIPT_READS}
+	 * times. A transcript is stored once and never topped up, so a read taken while words are still arriving would
+	 * cut its end for good. An empty or failed read is tried again too.
+	 */
+	private @Nullable List<TranscriptSegmentResponse> settledTranscript(String platform, String nativeMeetingId,
+			Duration wait) {
+		List<TranscriptSegmentResponse> latest = null;
+		for (int read = 0; read < TRANSCRIPT_READS; read++) {
+			if (!pause(read == 0 ? wait : wait.dividedBy(2))) {
+				break;
+			}
+			List<TranscriptSegmentResponse> now = readTranscript(platform, nativeMeetingId);
+			boolean settled = now != null && !now.isEmpty() && latest != null && latest.size() == now.size();
+			if (now != null && (latest == null || now.size() >= latest.size())) {
+				latest = now;
+			}
+			if (settled) {
+				break;
+			}
+		}
+		return latest;
+	}
+
+	private static boolean pause(Duration wait) {
+		try {
+			Thread.sleep(wait);
+			return true;
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			return false;
 		}
 	}
 
@@ -155,7 +204,9 @@ public class MeetingRecordingFinisher {
 		}
 		Map<UUID, List<AppUser>> menteesByTeam = new LinkedHashMap<>();
 		for (AppUser user : appUserRepository.findByOrganizationIdInOrderByFullNameAsc(teams)) {
-			if (user.getOrganization() != null && user.has(UserRole.MENTEE)) {
+			// Only an approved account can open the notebook the note points to.
+			if (user.getOrganization() != null && user.has(UserRole.MENTEE)
+					&& user.getStatus() == UserAccountStatus.APPROVED) {
 				menteesByTeam.computeIfAbsent(user.getOrganization().getId(), id -> new ArrayList<>()).add(user);
 			}
 		}

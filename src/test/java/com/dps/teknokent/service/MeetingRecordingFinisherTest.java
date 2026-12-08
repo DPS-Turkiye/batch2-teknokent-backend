@@ -1,6 +1,5 @@
 package com.dps.teknokent.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -15,9 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +27,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.NotificationCategory;
+import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptResponse;
@@ -83,7 +81,8 @@ class MeetingRecordingFinisherTest {
 
 	@Test
 	void storesTheTranscriptThenTheReportAndTellsTheMentorAndTheTeamWhereToFindThem() {
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
 
 		verify(shareService).storeGeneratedTranscript(meeting.getId(), heard);
 		verify(shareService).storeGeneratedReport(meeting.getId(), report());
@@ -98,7 +97,8 @@ class MeetingRecordingFinisherTest {
 	void tellsNobodyWhenTheBotHeardNothing() {
 		when(assistantService.getTranscript("google_meet", ROOM)).thenReturn(new TranscriptResponse(List.of()));
 
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
 
 		verify(assistantService, never()).generateMeetingReport(any());
 		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
@@ -109,7 +109,8 @@ class MeetingRecordingFinisherTest {
 		when(shareService.storeGeneratedTranscript(any(), any())).thenReturn(false);
 		when(shareService.storeGeneratedReport(any(), any())).thenReturn(false);
 
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
 
 		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
 	}
@@ -117,7 +118,7 @@ class MeetingRecordingFinisherTest {
 	@Test
 	void stillTellsPeopleAboutTheTranscriptWhenReportsAreOff() {
 		finisher(TestAiFeatures.allOnExcept(AiFeature.MEETING_REPORT), Runnable::run)
-				.finish(List.of(meeting.getId()), "google_meet", ROOM);
+				.finish(List.of(meeting.getId()), "google_meet", ROOM, Duration.ZERO);
 
 		verify(assistantService, never()).generateMeetingReport(any());
 		verify(notificationService, times(2)).createAndMail(any(), any(), any(), any(), any());
@@ -127,7 +128,8 @@ class MeetingRecordingFinisherTest {
 	void stillTellsPeopleAboutTheTranscriptWhenTheReportFails() {
 		when(assistantService.generateMeetingReport(heard)).thenThrow(new IllegalStateException("model down"));
 
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
 
 		verify(notificationService, times(2)).createAndMail(any(), any(), any(), any(), any());
 	}
@@ -143,7 +145,7 @@ class MeetingRecordingFinisherTest {
 				.thenReturn(List.of(mentee, otherMentee));
 		knows(otherMentee);
 
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(ids, "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(ids, "google_meet", ROOM, Duration.ZERO);
 
 		verify(notificationService).createAndMail(eq(mentor), any(), any(), any(), any());
 		verify(notificationService).createAndMail(eq(mentee), any(), any(), any(),
@@ -157,21 +159,86 @@ class MeetingRecordingFinisherTest {
 		when(notificationService.createAndMail(eq(mentor), any(), any(), any(), any()))
 				.thenThrow(new IllegalStateException("mail down"));
 
-		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM);
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
 
 		verify(notificationService).createAndMail(eq(mentee), any(), any(), any(), any());
 	}
 
 	@Test
-	void givesAJustStoppedBotTimeToHandOverItsLastWords() throws InterruptedException {
-		CountDownLatch started = new CountDownLatch(1);
-		Executor executor = task -> started.countDown();
+	void readsAJustStoppedBotsTranscriptUntilItStopsGrowing() {
+		List<TranscriptSegmentResponse> more = List.of(heard.get(0),
+				new TranscriptSegmentResponse("s2", "Nihan", "Görüşürüz", "00:40"));
+		when(assistantService.getTranscript("google_meet", ROOM)).thenReturn(new TranscriptResponse(heard),
+				new TranscriptResponse(more), new TranscriptResponse(more));
 
-		finisher(TestAiFeatures.allOn(), executor).finishLater(List.of(meeting.getId()), "google_meet", ROOM,
-				Duration.ofMillis(200));
+		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ofMillis(2));
 
-		assertThat(started.getCount()).isEqualTo(1);
-		assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+		verify(assistantService, times(3)).getTranscript("google_meet", ROOM);
+		verify(shareService).storeGeneratedTranscript(meeting.getId(), more);
+	}
+
+	@Test
+	void readsAgainWhenAJustStoppedBotsFirstReadIsEmptyOrFails() {
+		when(assistantService.getTranscript("google_meet", ROOM))
+				.thenThrow(new IllegalStateException("provider busy"))
+				.thenReturn(new TranscriptResponse(List.of()), new TranscriptResponse(heard));
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ofMillis(2));
+
+		verify(shareService).storeGeneratedTranscript(meeting.getId(), heard);
+	}
+
+	@Test
+	void storesNothingWhenTheTranscriptCannotBeRead() {
+		when(assistantService.getTranscript("google_meet", ROOM)).thenThrow(new IllegalStateException("down"));
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
+
+		verify(shareService, never()).storeGeneratedTranscript(any(), any());
+		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void oneSeatThatCannotBeWrittenDoesNotCostTheOthersTheirNotes() {
+		Meeting otherMeeting = meeting(team);
+		List<UUID> ids = List.of(meeting.getId(), otherMeeting.getId());
+		when(meetingRepository.findAllById(ids)).thenReturn(List.of(meeting, otherMeeting));
+		when(shareService.storeGeneratedTranscript(eq(meeting.getId()), any()))
+				.thenThrow(new IllegalStateException("S3 down"));
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(ids, "google_meet", ROOM, Duration.ZERO);
+
+		verify(shareService).storeGeneratedTranscript(otherMeeting.getId(), heard);
+		verify(shareService).storeGeneratedReport(otherMeeting.getId(), report());
+	}
+
+	@Test
+	void tellsOnlyApprovedTeamMembers() {
+		AppUser pending = user("Bekleyen Üye", UserRole.MENTEE, team);
+		pending.setStatus(UserAccountStatus.PENDING);
+		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(any())).thenReturn(List.of(mentee, pending));
+		knows(pending);
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
+
+		verify(notificationService, never()).createAndMail(eq(pending), any(), any(), any(), any());
+		verify(notificationService).createAndMail(eq(mentee), any(), any(), any(), any());
+	}
+
+	@Test
+	void aMeetingWithoutAMentorStillTellsItsTeam() {
+		meeting.setMentor(null);
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
+				Duration.ZERO);
+
+		verify(notificationService, times(1)).createAndMail(any(), any(), any(), any(), any());
+		verify(notificationService).createAndMail(eq(mentee), any(), any(), any(), any());
 	}
 
 	@Test
