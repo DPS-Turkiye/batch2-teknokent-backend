@@ -246,6 +246,13 @@ public class AssistantService {
 		return providerClient.getBot(platform, nativeMeetingId);
 	}
 
+	/** Why the meeting's newest bot stopped, as the provider words it, or null when it has none or cannot say. */
+	@Nullable
+	String latestCompletionReason(String platform, String nativeMeetingId) {
+		ProviderBotSummary latest = providerClient.findLatestBot(platform, nativeMeetingId);
+		return latest == null ? null : latest.completionReason();
+	}
+
 	private static String normalized(@Nullable String value) {
 		return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
 	}

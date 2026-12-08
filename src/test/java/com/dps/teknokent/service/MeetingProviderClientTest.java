@@ -53,7 +53,7 @@ class MeetingProviderClientTest {
 						  "bot_name": "Mentor Bot",
 						  "automatic_leave": {
 						    "max_wait_for_admission": 900000,
-						    "max_time_left_alone": 90000
+						    "max_time_left_alone": 900000
 						  }
 						}
 						"""))
