@@ -181,6 +181,9 @@ public class Meeting {
 	@Column(name = "reminder_sent_at")
 	private Instant reminderSentAt;
 
+	@Column(name = "day_reminder_sent_at")
+	private Instant dayReminderSentAt;
+
 	@Column(name = "held_confirmed_at")
 	private Instant heldConfirmedAt;
 

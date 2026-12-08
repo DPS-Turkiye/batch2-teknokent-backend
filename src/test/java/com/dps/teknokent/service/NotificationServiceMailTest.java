@@ -63,8 +63,8 @@ class NotificationServiceMailTest {
 						Bu e-postaları almak istemiyorsanız menton'da Bildirim tercihleri'nden "E-posta \
 						bildirimleri"ni kapatabilirsiniz.
 
-						menton"""),
-				any());
+						menton"""), any(),
+				any(), any());
 	}
 
 	@Test
@@ -76,7 +76,7 @@ class NotificationServiceMailTest {
 
 		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
 		verify(mailService).sendAfterCommit(eq("deniz@tekno.test"), eq("menton: Your meeting is coming up"),
-				body.capture(), any());
+				body.capture(), any(), any(), any());
 		assertThat(body.getValue()).startsWith("Hello Deniz Ak,")
 				.contains("To see it on menton: https://menton.com.tr/mentorships?tab=active");
 	}
@@ -86,7 +86,7 @@ class NotificationServiceMailTest {
 		service(true).createAndMail(reader, NotificationCategory.GENERAL, "Başvurunuz onaylandı", null, null);
 
 		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-		verify(mailService).sendAfterCommit(anyString(), anyString(), body.capture(), any());
+		verify(mailService).sendAfterCommit(anyString(), anyString(), body.capture(), any(), any(), any());
 		assertThat(body.getValue()).contains("menton'da görmek için: https://menton.com.tr/")
 				.doesNotContain("null");
 	}
@@ -99,7 +99,7 @@ class NotificationServiceMailTest {
 				"Pitch deck · bugün", "/startup/process");
 
 		ArgumentCaptor<BooleanSupplier> wanted = ArgumentCaptor.forClass(BooleanSupplier.class);
-		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), wanted.capture());
+		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), any(), wanted.capture(), any());
 		assertThat(wanted.getValue().getAsBoolean()).isFalse();
 	}
 

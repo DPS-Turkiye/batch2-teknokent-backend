@@ -77,6 +77,11 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	boolean existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(UUID organizationId, Instant scheduledAt);
 
+	boolean existsByMentorIdAndScheduledAtAndDayReminderSentAtIsNotNull(UUID mentorId, Instant scheduledAt);
+
+	boolean existsByOrganizationIdAndScheduledAtAndDayReminderSentAtIsNotNull(UUID organizationId,
+			Instant scheduledAt);
+
 	/** Every copy of the session a mentor planned for that start, on all the mentors' calendars. */
 	List<Meeting> findByCreatedByIdAndScheduledAt(UUID createdById, Instant scheduledAt);
 
@@ -178,6 +183,9 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			Collection<UUID> organizationIds, Instant from, Instant until);
 
 	List<Meeting> findByStatusAndReminderSentAtIsNullAndScheduledAtBetween(
+			MeetingStatus status, Instant from, Instant until);
+
+	List<Meeting> findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant until);
 
 	/** A mentor's sessions confirmed as held, for their achievement badges. */

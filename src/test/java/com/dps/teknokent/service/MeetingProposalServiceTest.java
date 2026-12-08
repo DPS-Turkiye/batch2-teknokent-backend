@@ -184,6 +184,7 @@ class MeetingProposalServiceTest {
 		existing.setStatus(MeetingStatus.SCHEDULED);
 		existing.setScheduledAt(Instant.now().plus(1, ChronoUnit.DAYS));
 		existing.setReminderSentAt(Instant.now());
+		existing.setDayReminderSentAt(Instant.now());
 		existing.markNoShow(Instant.now(), "Haber vermedi");
 		MeetingProposal proposal = pending(existing.getId());
 		proposal.setMentorAcceptedAt(Instant.now());
@@ -196,6 +197,7 @@ class MeetingProposalServiceTest {
 		assertThat(response.meetingId()).isEqualTo(existing.getId());
 		assertThat(existing.getScheduledAt()).isEqualTo(nextWeek);
 		assertThat(existing.getReminderSentAt()).isNull();
+		assertThat(existing.getDayReminderSentAt()).isNull();
 		assertThat(existing.didNotTakePlace()).isFalse();
 		assertThat(existing.getNoShowNote()).isNull();
 		verify(meetingService, never()).createSettled(any());

@@ -312,7 +312,7 @@ public class MeetingProposalService {
 			replaced.leaveSessionIfMoved(proposal.getScheduledAt());
 			replaced.setScheduledAt(proposal.getScheduledAt());
 			replaced.setDurationMinutes(proposal.getDurationMinutes());
-			replaced.setReminderSentAt(null);
+			NotificationReminderService.remindAgainOfNewTime(replaced, proposal.getScheduledAt(), Instant.now());
 			// A missed meeting booked again is a meeting still to come.
 			replaced.clearNoShow();
 			meetingRepository.save(replaced);

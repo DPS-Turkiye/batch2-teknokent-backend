@@ -39,6 +39,7 @@ import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.repository.ActionItemRepository;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
+import com.dps.teknokent.util.MeetingSlotTimes;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationReminderServiceTest {
@@ -239,6 +240,107 @@ class NotificationReminderServiceTest {
 		verify(notificationService).createAndMail(eq(mentor), eq(NotificationCategory.MEETING_REMINDER),
 				eq("Görüşmen yaklaşıyor"), anyString(), eq("/mentor-dashboard/calendar"));
 		assertThat(meeting.getReminderSentAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void remindsBothSidesADayAheadOfAMeetingBookedEarlier() {
+		Organization organization = organization();
+		AppUser mentor = user("Selin Aydın", UserRole.MENTOR);
+		AppUser founder = member("Gamze Kozak", UserRole.MENTEE, organization);
+		Instant at = NOW.plus(Duration.ofHours(23));
+		Meeting meeting = meeting(organization, mentor, at);
+		meeting.setCreatedAt(NOW.minus(Duration.ofDays(3)));
+		dueADayAhead(meeting);
+		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(Set.of(organization.getId())))
+				.thenReturn(List.of(founder));
+
+		reminderService.sendDueReminders();
+
+		String when = MeetingSlotTimes.formatForPeople(at, AppLanguage.TR);
+		verify(notificationService).createAndMail(mentor, NotificationCategory.MEETING_REMINDER,
+				"Görüşmen 24 saat içinde",
+				"Döngü ile görüşmen · " + when, "/mentor-dashboard/calendar");
+		verify(notificationService).createAndMail(founder, NotificationCategory.MEETING_REMINDER,
+				"Görüşmen 24 saat içinde",
+				"Selin Aydın ile görüşmen · " + when, "/mentorships?tab=active");
+		assertThat(meeting.getDayReminderSentAt()).isEqualTo(NOW);
+		assertThat(meeting.getReminderSentAt()).isNull();
+	}
+
+	// From three hours out, so after a restart the two reminders never arrive minutes apart.
+	@Test
+	void looksADayAheadButNotCloserThanThreeHours() {
+		reminderService.sendDueReminders();
+
+		verify(meetingRepository).findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(MeetingStatus.SCHEDULED,
+				NOW.plus(Duration.ofHours(3)), NOW.plus(Duration.ofHours(24)));
+	}
+
+	@Test
+	void aMeetingMovedToWithinADayCountsItsDayReminderAsGivenAndGetsTheHourOneAgain() {
+		Meeting meeting = meeting(organization(), user("Selin Aydın", UserRole.MENTOR), NOW);
+		meeting.setReminderSentAt(NOW.minus(Duration.ofDays(2)));
+
+		NotificationReminderService.remindAgainOfNewTime(meeting, NOW.plus(Duration.ofHours(5)), NOW);
+
+		assertThat(meeting.getReminderSentAt()).isNull();
+		assertThat(meeting.getDayReminderSentAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void aMeetingMovedFurtherThanADayIsRemindedOfBothAgain() {
+		Meeting meeting = meeting(organization(), user("Selin Aydın", UserRole.MENTOR), NOW);
+		meeting.setReminderSentAt(NOW);
+		meeting.setDayReminderSentAt(NOW);
+
+		NotificationReminderService.remindAgainOfNewTime(meeting, NOW.plus(Duration.ofDays(3)), NOW);
+
+		assertThat(meeting.getReminderSentAt()).isNull();
+		assertThat(meeting.getDayReminderSentAt()).isNull();
+	}
+
+	@Test
+	void aMeetingBookedLessThanADayAheadGetsOnlyTheHourReminder() {
+		Meeting meeting = meeting(organization(), user("Selin Aydın", UserRole.MENTOR),
+				NOW.plus(Duration.ofHours(10)));
+		meeting.setCreatedAt(NOW.minus(Duration.ofHours(2)));
+		when(meetingRepository.findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(
+				MeetingStatus.SCHEDULED, NOW.plus(NotificationReminderService.DAY_REMINDER_FLOOR),
+				NOW.plus(NotificationReminderService.DAY_LEAD))).thenReturn(List.of(meeting));
+
+		reminderService.sendDueReminders();
+
+		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
+		assertThat(meeting.getDayReminderSentAt()).isNull();
+	}
+
+	@Test
+	void aTeamAndAMentorHearOnceADayAheadAboutASessionWithSeveralRows() {
+		Organization organization = organization();
+		AppUser mentor = user("Selin Aydın", UserRole.MENTOR);
+		AppUser founder = member("Gamze Kozak", UserRole.MENTEE, organization);
+		Instant at = NOW.plus(Duration.ofHours(20));
+		Meeting own = meeting(organization, mentor, at);
+		Meeting secondTeam = meeting(organization(), mentor, at);
+		dueADayAhead(own, secondTeam);
+		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(any())).thenReturn(List.of(founder));
+		when(meetingRepository.existsByMentorIdAndScheduledAtAndDayReminderSentAtIsNotNull(mentor.getId(), at))
+				.thenReturn(false, true);
+
+		reminderService.sendDueReminders();
+
+		verify(notificationService, times(1)).createAndMail(eq(mentor), any(), any(), any(), any());
+		verify(notificationService, times(1)).createAndMail(eq(founder), any(), any(), any(), any());
+		assertThat(List.of(own, secondTeam)).extracting(Meeting::getDayReminderSentAt).containsOnly(NOW);
+	}
+
+	private void dueADayAhead(Meeting... meetings) {
+		when(meetingRepository.findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(
+				MeetingStatus.SCHEDULED, NOW.plus(NotificationReminderService.DAY_REMINDER_FLOOR),
+				NOW.plus(NotificationReminderService.DAY_LEAD))).thenReturn(List.of(meetings));
+		for (Meeting meeting : meetings) {
+			when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		}
 	}
 
 	private void dueMeetings(Meeting... meetings) {

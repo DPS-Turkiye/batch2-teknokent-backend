@@ -116,7 +116,7 @@ class MessageMailServiceTest {
 
 		assertThat(mailed(founder, 1).getFirst()).contains("Leyla Aksoy",
 				"https://menton.com.tr/mentor-request/status?request=" + request.getId());
-		verify(mailService, never()).sendAfterCommit(eq(mentor.getEmail()), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(mentor.getEmail()), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -133,7 +133,7 @@ class MessageMailServiceTest {
 
 		service(MORNING).mailRequesters(MORNING);
 
-		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -147,7 +147,7 @@ class MessageMailServiceTest {
 		assertThat(mailed(founder, 1).getFirst()).contains("Sena Koray",
 				"https://menton.com.tr/messages?conversation=" + thread.getId());
 		mailed(member, 1);
-		verify(mailService, never()).sendAfterCommit(eq(coordinator.getEmail()), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(coordinator.getEmail()), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -161,8 +161,8 @@ class MessageMailServiceTest {
 
 		assertThat(mailed(coordinator, 1).getFirst()).contains("Deniz Ak",
 				"https://menton.com.tr/coordinator/messages?conversation=" + thread.getId());
-		verify(mailService, never()).sendAfterCommit(eq(founder.getEmail()), any(), any(), any());
-		verify(mailService, never()).sendAfterCommit(eq(member.getEmail()), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(founder.getEmail()), any(), any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(member.getEmail()), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -189,7 +189,7 @@ class MessageMailServiceTest {
 
 		service(MORNING).mailConversations(MORNING);
 
-		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -220,8 +220,8 @@ class MessageMailServiceTest {
 		service(MORNING).mailConversations(MORNING);
 
 		assertThat(mailed(founder, 1).getFirst()).contains("Ece Tan");
-		verify(mailService, never()).sendAfterCommit(eq(insider.getEmail()), any(), any(), any());
-		verify(mailService, never()).sendAfterCommit(eq(coordinator.getEmail()), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(insider.getEmail()), any(), any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(eq(coordinator.getEmail()), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -246,7 +246,8 @@ class MessageMailServiceTest {
 
 	private List<String> mailed(AppUser reader, int times) {
 		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-		verify(mailService, times(times)).sendAfterCommit(eq(reader.getEmail()), anyString(), body.capture(), any());
+		verify(mailService, times(times)).sendAfterCommit(eq(reader.getEmail()), anyString(), body.capture(), any(),
+				any(), any());
 		return body.getAllValues();
 	}
 

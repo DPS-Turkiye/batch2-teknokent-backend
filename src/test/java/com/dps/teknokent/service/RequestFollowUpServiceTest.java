@@ -148,7 +148,7 @@ class RequestFollowUpServiceTest {
 
 		assertThat(notifications(mentor)).isEmpty();
 		assertThat(notifications(coordinator)).isEmpty();
-		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -228,7 +228,7 @@ class RequestFollowUpServiceTest {
 
 		service(MORNING).mailUnreadMessages(MORNING);
 
-		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -236,7 +236,8 @@ class RequestFollowUpServiceTest {
 		request(MentorshipRequestStatus.PENDING, MORNING.minus(Duration.ofDays(2)));
 		service(MORNING).remindMentors(MORNING);
 		ArgumentCaptor<BooleanSupplier> wanted = ArgumentCaptor.forClass(BooleanSupplier.class);
-		verify(mailService).sendAfterCommit(eq(mentor.getEmail()), anyString(), anyString(), wanted.capture());
+		verify(mailService).sendAfterCommit(eq(mentor.getEmail()), anyString(), anyString(), any(), wanted.capture(),
+				any());
 
 		assertThat(wanted.getValue().getAsBoolean()).isTrue();
 		NotificationPreference off = NotificationPreference.defaultsFor(mentor.getId());
@@ -250,7 +251,7 @@ class RequestFollowUpServiceTest {
 		new ActivityMailService(new NotificationMailer(mailService, preferenceService), false)
 				.send(mentor, NotificationCategory.GENERAL, "mail.requestsWaiting", "/", 1);
 
-		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any());
+		verify(mailService, never()).sendAfterCommit(any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -275,7 +276,8 @@ class RequestFollowUpServiceTest {
 
 	private List<String> mailed(AppUser reader, int times) {
 		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-		verify(mailService, times(times)).sendAfterCommit(eq(reader.getEmail()), anyString(), body.capture(), any());
+		verify(mailService, times(times)).sendAfterCommit(eq(reader.getEmail()), anyString(), body.capture(), any(),
+				any(), any());
 		return body.getAllValues();
 	}
 
