@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -39,7 +40,8 @@ import com.dps.teknokent.security.AppUserPrincipal;
 
 /**
  * An admin rejecting a mentor's account at /admin closes the program applications and invitations nobody answered,
- * so no coordinator can still accept a mentor whose account was turned down.
+ * so no coordinator can still accept a mentor whose account was turned down. The test runs in one transaction, so
+ * the row lock that keeps the admin's and a coordinator's decisions apart is never contested here.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -105,6 +107,14 @@ class AdminMentorRejectionIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.mentors.length()").value(1))
 				.andExpect(jsonPath("$.mentors[0].id").value(otherApplicant.getId().toString()));
+		mockMvc.perform(post("/api/coordinator/programs/{id}/approvals/mentors/{m}", incubation.getId(),
+				applicant.getId())
+				.with(authentication(signedIn(coordinator)))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"accepted\":true}"))
+				.andExpect(status().is4xxClientError());
+		assertThat(programMentorRepository.findByProgramIdAndMentorId(incubation.getId(), applicant.getId()))
+				.hasValueSatisfying(closed -> assertThat(closed.getStatus()).isEqualTo(ProgramMentorStatus.REJECTED));
 	}
 
 	@Test
