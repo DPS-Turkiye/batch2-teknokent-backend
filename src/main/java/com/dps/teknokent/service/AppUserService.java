@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.AppLanguage;
+import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateOrganizationMemberRequest;
@@ -25,11 +26,13 @@ import com.dps.teknokent.dto.responses.UserResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.OrganizationPendingMember;
+import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.OrganizationPendingMemberRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
+import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.security.AdminAccess;
 import com.dps.teknokent.security.LoginProvisioner;
 import com.dps.teknokent.util.InviteCodeGenerator;
@@ -57,6 +60,7 @@ public class AppUserService {
 	private final MenteeProgramService menteeProgramService;
 	private final PersonAccessService personAccessService;
 	private final StartupAccessService startupAccessService;
+	private final ProgramMentorRepository programMentorRepository;
 
 	/** The admin's account list. */
 	@Transactional(readOnly = true)
@@ -226,7 +230,10 @@ public class AppUserService {
 	@Transactional
 	public AccountDecisionResponse decideStatus(UUID userId, DecideAccountStatusRequest request) {
 		AdminAccess.requireAdmin(domainLookupService.requireUser(request.actorId()));
-		return decide(domainLookupService.requireUser(userId), request.status());
+		// The lock a coordinator's program decision takes too, so the two cannot cross: one waits and sees the other.
+		AppUser target = appUserRepository.findByIdForUpdate(userId)
+				.orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
+		return decide(target, request.status());
 	}
 
 	/** Shared by the admin's account list and a coordinator's "Onaylar" tab. */
@@ -241,6 +248,9 @@ public class AppUserService {
 
 		target.setStatus(status);
 		appUserRepository.save(target);
+		if (status == UserAccountStatus.REJECTED) {
+			declineOpenProgramMemberships(target);
+		}
 
 		String inviteCode = null;
 		if (status == UserAccountStatus.APPROVED) {
@@ -258,6 +268,21 @@ public class AppUserService {
 						: Texts.get(target, "notification.applicationRejected.body"),
 				"/application-status");
 		return new AccountDecisionResponse(UserResponse.fromEntity(target), inviteCode);
+	}
+
+	/**
+	 * A rejected account cannot join a program, so the program applications and invitations still waiting are
+	 * declined as a coordinator's "no" would decline them, and leave the coordinators' queues. The coordinators are
+	 * not told separately: the account decision settles them.
+	 */
+	private void declineOpenProgramMemberships(AppUser rejected) {
+		Instant now = Instant.now();
+		for (ProgramMentor membership : programMentorRepository
+				.findByMentorIdAndStatusOrderByCreatedAtDesc(rejected.getId(), ProgramMentorStatus.PENDING)) {
+			membership.setStatus(ProgramMentorStatus.REJECTED);
+			membership.setDecidedAt(now);
+			programMentorRepository.save(membership);
+		}
 	}
 
 	/**

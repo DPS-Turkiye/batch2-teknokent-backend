@@ -69,7 +69,9 @@ public class ProgramApprovalService {
 	@Transactional
 	public ProgramApprovalsResponse decidePerson(UUID actorId, UUID programId, UUID userId, boolean accepted) {
 		coordinatorProgramService.requireManagedProgram(actorId, programId);
-		AppUser person = domainLookupService.requireUser(userId);
+		// Locked like the admin's account decision, which a rejection here can also trigger for the same person.
+		AppUser person = appUserRepository.findByIdForUpdate(userId)
+				.orElseThrow(() -> new ResourceNotFoundException("No applicant " + userId + " in this program"));
 		if (!person.has(UserRole.MENTEE) || !programId.equals(person.getProgramId())) {
 			throw new ResourceNotFoundException("No applicant " + userId + " in this program");
 		}
