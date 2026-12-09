@@ -135,7 +135,7 @@ class ProgramApprovalServiceTest {
 	@Test
 	void decidePerson_approvesAnApplicantOfTheProgram() {
 		AppUser person = mentee(PROGRAM_ID);
-		when(domainLookupService.requireUser(USER_ID)).thenReturn(person);
+		when(appUserRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(person));
 
 		service.decidePerson(ACTOR_ID, PROGRAM_ID, USER_ID, true);
 
@@ -144,7 +144,7 @@ class ProgramApprovalServiceTest {
 
 	@Test
 	void decidePerson_refusesSomeoneWhoChoseAnotherProgram() {
-		when(domainLookupService.requireUser(USER_ID)).thenReturn(mentee(OTHER_PROGRAM_ID));
+		when(appUserRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(mentee(OTHER_PROGRAM_ID)));
 
 		assertThatThrownBy(() -> service.decidePerson(ACTOR_ID, PROGRAM_ID, USER_ID, true))
 				.isInstanceOf(ResourceNotFoundException.class);
