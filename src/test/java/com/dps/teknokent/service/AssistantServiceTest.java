@@ -125,6 +125,22 @@ class AssistantServiceTest {
 	}
 
 	@Test
+	void hadBotSinceCountsOnlyABotTheProviderMadeForTheRoomSinceThen() {
+		java.time.Instant since = java.time.Instant.parse("2026-12-09T14:58:00Z");
+		when(providerClient.findLatestBot("google_meet", "abc-defg-hij")).thenReturn(null,
+				new ProviderBotSummary(61L, "google_meet", "abc-defg-hij", "completed", "left_alone",
+						since.minusSeconds(60)),
+				new ProviderBotSummary(62L, "google_meet", "abc-defg-hij", "active", null, since),
+				new ProviderBotSummary(63L, "google_meet", "abc-defg-hij", "active", null, null));
+
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isFalse();
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isFalse();
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isTrue();
+		// An undated bot is taken as this meeting's, so an unclear answer closes the meeting as before.
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isTrue();
+	}
+
+	@Test
 	void addAdHocBotAsksFirstWhenTheMeetingIsAlreadyOver() {
 		allowed();
 		running();

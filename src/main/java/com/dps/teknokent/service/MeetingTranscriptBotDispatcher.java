@@ -59,6 +59,9 @@ public class MeetingTranscriptBotDispatcher {
 			byLink.computeIfAbsent(link.trim(), ignored -> new ArrayList<>()).add(meeting);
 		}
 
+		// A room that is no longer due (cancelled, or its slot ended while it waited) is logged afresh if it comes
+		// back.
+		waitingRooms.retainAll(byLink.keySet());
 		int sent = 0;
 		Instant dispatchedAt = now;
 		for (Map.Entry<String, List<Meeting>> entry : byLink.entrySet()) {
@@ -95,19 +98,25 @@ public class MeetingTranscriptBotDispatcher {
 	 */
 	private void onConflict(String link, List<UUID> ids, Instant now) {
 		Optional<MeetingUrlParser.Parsed> room = MeetingUrlParser.tryParse(link);
+		if (room.isEmpty()) {
+			log.warn("Vexa refused a bot for a link the app cannot read; trying again next tick");
+			return;
+		}
+		String nativeMeetingId = room.get().nativeMeetingId();
 		Optional<Set<String>> running;
 		try {
 			running = assistantService.runningBotKeys();
 		} catch (RuntimeException error) {
 			log.warn("Vexa refused the bot for {} and its running bots are unknown; trying again next tick: {}",
-					link, error.getMessage());
+					nativeMeetingId, error.getMessage());
 			return;
 		}
-		if (room.isEmpty() || running.isEmpty()) {
-			log.warn("Vexa refused the bot for {} and its running bots are unknown; trying again next tick", link);
+		if (running.isEmpty()) {
+			log.warn("Vexa refused the bot for {} and its running bots are unknown; trying again next tick",
+					nativeMeetingId);
 			return;
 		}
-		String key = AssistantService.botKey(room.get().platform(), room.get().nativeMeetingId());
+		String key = AssistantService.botKey(room.get().platform(), nativeMeetingId);
 		if (running.get().contains(key)) {
 			// Recorded so the watchdog tracks that bot instead of this dispatcher re-sending every tick.
 			waitingRooms.remove(link);
@@ -116,7 +125,7 @@ public class MeetingTranscriptBotDispatcher {
 		}
 		if (waitingRooms.add(link)) {
 			log.warn("The recording bot is busy in another room; {} waits for it and is tried again every tick",
-					room.get().nativeMeetingId());
+					nativeMeetingId);
 		}
 		for (String other : running.get()) {
 			freeForBookedRecording(other, now);
