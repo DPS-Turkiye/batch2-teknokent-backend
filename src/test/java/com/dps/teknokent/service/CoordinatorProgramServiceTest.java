@@ -1026,6 +1026,18 @@ class CoordinatorProgramServiceTest {
 		ownTask.setTitle("Sunumu güncelle");
 		ownTask.setDueDate(today.plusDays(3));
 		copies.add(ownTask);
+		// A second Ödev with the same title is its own row: copies are grouped by Ödev, not by title.
+		ProgramAssignment rerun = new ProgramAssignment();
+		rerun.setId(UUID.randomUUID());
+		rerun.setProgramId(PROGRAM_ID);
+		rerun.setTitle("Pazar analizi");
+		for (UUID team : List.of(TERRA_ID, LUMEN_ID)) {
+			ActionItem copy = actionItem(team);
+			copy.setTitle("Pazar analizi");
+			copy.setDueDate(today.plusDays(5));
+			copy.setProgramAssignment(rerun);
+			copies.add(copy);
+		}
 		when(actionItemRepository.findByOrganizationIdInAndStatusNotInAndDueDateBetween(
 				anyCollection(), anyCollection(), any(), any()))
 				.thenReturn(copies);
@@ -1039,7 +1051,8 @@ class CoordinatorProgramServiceTest {
 						CoordinatorOverviewResponse.AgendaItem::allDay)
 				.containsExactly(
 						tuple(CoordinatorAgendaKind.DEADLINE, "Pazar analizi", "METU Stars 2026", true),
-						tuple(CoordinatorAgendaKind.ACTION, "Sunumu güncelle", "Takım", true));
+						tuple(CoordinatorAgendaKind.ACTION, "Sunumu güncelle", "Takım", true),
+						tuple(CoordinatorAgendaKind.DEADLINE, "Pazar analizi", "METU Stars 2026", true));
 		assertThat(home.agenda().getFirst().at())
 				.isEqualTo(today.plusDays(2).atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant());
 	}
