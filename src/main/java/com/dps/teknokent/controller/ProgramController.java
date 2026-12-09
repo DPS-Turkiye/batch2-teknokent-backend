@@ -173,18 +173,6 @@ public class ProgramController {
 		return programService.requestToJoin(CurrentActor.resolve(actorId), id);
 	}
 
-	@PostMapping("/{id}/mentor-requests/{mentorId}/decide")
-	public ProgramResponse decideMentorRequest(
-			@PathVariable UUID id,
-			@PathVariable UUID mentorId,
-			@Valid @RequestBody DecideProgramMembershipRequest request) {
-		return programService.decideMentorRequest(
-				CurrentActor.resolve(request.actorId()),
-				id,
-				mentorId,
-				Boolean.TRUE.equals(request.accepted()));
-	}
-
 	@PostMapping("/{id}/invitations/decide")
 	public ProgramInvitationResponse decideInvitation(
 			@PathVariable UUID id,

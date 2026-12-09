@@ -280,14 +280,10 @@ public class ProgramService {
 		return toInvitation(membership);
 	}
 
-	@Transactional
-	public ProgramResponse decideMentorRequest(UUID actorId, UUID programId, UUID mentorId, boolean accepted) {
-		Program program = requireOwnedProgram(actorId, programId);
-		settleMentorRequest(program, mentorId, accepted);
-		return toResponse(program);
-	}
-
-	/** Decides a mentor's request once the caller's right to the program was checked (coordinator or admin). */
+	/**
+	 * Decides a mentor's request once the caller's right to the program was checked (coordinator or admin). Its one
+	 * caller, MentorPoolService#decide, holds the mentor's row lock and settles their account with it.
+	 */
 	@Transactional
 	public void settleMentorRequest(Program program, UUID mentorId, boolean accepted) {
 		ProgramMentor membership = programMentorRepository

@@ -258,6 +258,18 @@ class ProgramControllerTest {
 		verify(programService).decideInvitation(ACTOR_ID, PROGRAM_ID, true);
 	}
 
+	// The old program mentor decision settled no account and took no lock; the Mentor Havuzu's decision replaced it.
+	@Test
+	void theOldMentorRequestDecisionIsGone() throws Exception {
+		mockMvc.perform(post("/api/programs/{id}/mentor-requests/{mentorId}/decide", PROGRAM_ID, FORGED)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"accepted\":true}")
+				.with(signedInAs(ACTOR_ID)))
+				.andExpect(status().isNotFound());
+
+		verifyNoInteractions(programService);
+	}
+
 	private static ProgramResponse program() {
 		return new ProgramResponse(
 				PROGRAM_ID,
