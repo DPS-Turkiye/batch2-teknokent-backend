@@ -98,6 +98,7 @@ public class MentorshipRequestService {
 	private final StartupAccessService startupAccessService;
 	private final MentorEmailAccess mentorEmailAccess;
 	private final MentorCalendarGuard mentorCalendar;
+	private final NotificationMailer notificationMailer;
 
 	/**
 	 * The caller names one of their own scopes; none named is their own team's, never "everyone".
@@ -468,7 +469,23 @@ public class MentorshipRequestService {
 			throw new InvalidRequestException("Only an unanswered request can be withdrawn");
 		}
 		request.withdraw();
-		return toResponse(mentorshipRequestRepository.saveAndFlush(request));
+		MentorshipRequest savedRequest = mentorshipRequestRepository.saveAndFlush(request);
+		notifyMentorOfWithdrawal(savedRequest);
+		return toResponse(savedRequest);
+	}
+
+	/**
+	 * The mentor was told when the request came in, so they are told when it is taken back: in the app, and by
+	 * e-mail like the new-request one, which follows only their own e-mail switch.
+	 */
+	private void notifyMentorOfWithdrawal(MentorshipRequest request) {
+		AppUser mentor = request.getMentor();
+		String title = Texts.get(mentor, "notification.requestWithdrawn.title");
+		String body = Texts.get(mentor, "notification.requestWithdrawn.body", request.getRequester().getFullName(),
+				request.getSupportArea());
+		notificationService.create(mentor, NotificationCategory.GENERAL, title, body, "/mentor-dashboard");
+		notificationMailer.send(mentor, NotificationCategory.GENERAL, "mail.notification", "/mentor-dashboard",
+				title, body);
 	}
 
 	/**

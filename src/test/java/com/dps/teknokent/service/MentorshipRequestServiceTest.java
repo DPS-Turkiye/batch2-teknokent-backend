@@ -136,6 +136,8 @@ class MentorshipRequestServiceTest {
 	private MentorEmailAccess mentorEmailAccess;
 	@Mock
 	private MentorCalendarGuard mentorCalendar;
+	@Mock
+	private NotificationMailer notificationMailer;
 
 	@InjectMocks
 	private MentorshipRequestService mentorshipRequestService;
@@ -891,6 +893,29 @@ class MentorshipRequestServiceTest {
 	}
 
 	@Test
+	void withdraw_tellsTheMentorInTheAppAndByMail() {
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.PENDING);
+		AppUser mentor = request.getMentor();
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
+		stubResponseLookups();
+
+		mentorshipRequestService.withdraw(REQUEST_ID, new WithdrawMentorshipRequest(REQUESTER_ID));
+
+		String title = Texts.get(mentor, "notification.requestWithdrawn.title");
+		String body = Texts.get(mentor, "notification.requestWithdrawn.body", "Ayşe Demir", "Product strategy");
+		assertThat(title).isEqualTo("Mentorluk talebi geri çekildi");
+		assertThat(body).isEqualTo("Ayşe Demir, Product strategy konusundaki talebini geri çekti.");
+		var order = inOrder(mentorshipRequestRepository, notificationService, notificationMailer);
+		order.verify(mentorshipRequestRepository).saveAndFlush(request);
+		order.verify(notificationService).create(mentor, NotificationCategory.GENERAL, title, body,
+				"/mentor-dashboard");
+		order.verify(notificationMailer).send(mentor, NotificationCategory.GENERAL, "mail.notification",
+				"/mentor-dashboard", title, body);
+		verify(notificationService, never()).create(eq(request.getRequester()), any(), any(), any(), any());
+	}
+
+	@Test
 	void withdraw_rejectsAnyoneButTheRequester() {
 		MentorshipRequest request = requestIn(MentorshipRequestStatus.PENDING);
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
@@ -900,6 +925,7 @@ class MentorshipRequestServiceTest {
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("Only the requester");
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
+		verifyNoInteractions(notificationService, notificationMailer);
 	}
 
 	@Test
@@ -915,6 +941,7 @@ class MentorshipRequestServiceTest {
 					.hasMessageContaining("unanswered");
 			assertThat(request.getStatus()).isEqualTo(status);
 		}
+		verifyNoInteractions(notificationService, notificationMailer);
 	}
 
 	@Test
