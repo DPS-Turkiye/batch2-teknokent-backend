@@ -487,16 +487,13 @@ class ProgramServiceTest {
 	}
 
 	@Test
-	void decideMentorRequestAcceptsAMentorsRequestAndTellsThem() {
-		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
+	void settleMentorRequestAcceptsAMentorsRequestAndTellsThem() {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
 		ProgramMentor request = membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.MENTOR);
-		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(request));
 
-		programService.decideMentorRequest(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID, true);
+		programService.settleMentorRequest(program(), MENTOR_ID, true);
 
 		assertThat(request.getStatus()).isEqualTo(ProgramMentorStatus.ACCEPTED);
 		assertThat(request.getDecidedAt()).isNotNull();
@@ -506,32 +503,15 @@ class ProgramServiceTest {
 
 	// A coordinator's own invitation is the mentor's to answer, not the coordinator's.
 	@Test
-	void decideMentorRequestRefusesToDecideACoordinatorsInvitation() {
-		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+	void settleMentorRequestRefusesToDecideACoordinatorsInvitation() {
 		ProgramMentor invitation = membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.COORDINATOR);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(invitation));
 
-		assertThatThrownBy(() -> programService.decideMentorRequest(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID, true))
+		assertThatThrownBy(() -> programService.settleMentorRequest(program(), MENTOR_ID, true))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("cannot be decided");
 		assertThat(invitation.getStatus()).isEqualTo(ProgramMentorStatus.PENDING);
-	}
-
-	@Test
-	void decideMentorRequestRefusesAnotherCoordinator() {
-		UUID otherCoordinatorId = UUID.fromString("00000000-0000-0000-0000-0000000000c2");
-		AppUser other = coordinator();
-		other.setId(otherCoordinatorId);
-		when(domainLookupService.requireUser(otherCoordinatorId)).thenReturn(other);
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programCoordinatorRepository.existsByProgramIdAndUserId(PROGRAM_ID, otherCoordinatorId))
-				.thenReturn(false);
-
-		assertThatThrownBy(() -> programService.decideMentorRequest(otherCoordinatorId, PROGRAM_ID, MENTOR_ID, true))
-				.isInstanceOf(InvalidRequestException.class)
-				.hasMessageContaining("Only the program coordinator");
 	}
 
 	@Test
