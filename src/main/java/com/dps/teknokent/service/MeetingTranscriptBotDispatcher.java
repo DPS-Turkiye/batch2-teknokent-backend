@@ -7,7 +7,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -28,6 +31,8 @@ public class MeetingTranscriptBotDispatcher {
 
 	private final MeetingRepository meetingRepository;
 	private final AssistantService assistantService;
+	/** Rooms already logged as waiting for the busy bot account, so a wait is logged once, not every tick. */
+	private final Set<String> waitingRooms = ConcurrentHashMap.newKeySet();
 
 	// No transaction around the Vexa calls: each is a network round trip that must not hold a pool connection.
 	public int dispatchDueMeetings(Instant now) {
@@ -60,10 +65,8 @@ public class MeetingTranscriptBotDispatcher {
 			List<UUID> ids = entry.getValue().stream().map(Meeting::getId).toList();
 			try {
 				assistantService.addBot(new AddBotRequest(entry.getKey()));
-			} catch (HttpClientErrorException.Conflict alreadyThere) {
-				// Vexa answers 409 when a bot is already in this meeting, e.g. a previous send that outran the read
-				// timeout. Record it so the watchdog tracks that bot instead of re-sending every tick.
-				meetingRepository.markBotDispatched(ids, dispatchedAt);
+			} catch (HttpClientErrorException.Conflict refused) {
+				onConflict(entry.getKey(), ids, now);
 				continue;
 			} catch (RuntimeException error) {
 				log.warn("Transcript bot could not join {}: {}", entry.getKey(), error.getMessage());
@@ -72,6 +75,7 @@ public class MeetingTranscriptBotDispatcher {
 				}
 				continue;
 			}
+			waitingRooms.remove(entry.getKey());
 			if (meetingRepository.markBotDispatched(ids, dispatchedAt) == 0) {
 				// Every meeting in the room was cancelled while the bot was on its way; nothing else would call it
 				// back.
@@ -81,6 +85,70 @@ public class MeetingTranscriptBotDispatcher {
 			sent++;
 		}
 		return sent;
+	}
+
+	/**
+	 * Vexa answers 409 both when this room already has a bot (a previous send that outran the read timeout) and when
+	 * the signed-in bot account is busy in another room. Only the first is a dispatch; the second is retried next tick.
+	 * A booked recording outranks a bot elsewhere unless that bot is itself recording another booked meeting now (Arya,
+	 * 9 Dec), so such a bot is called back to free the account.
+	 */
+	private void onConflict(String link, List<UUID> ids, Instant now) {
+		Optional<MeetingUrlParser.Parsed> room = MeetingUrlParser.tryParse(link);
+		Optional<Set<String>> running;
+		try {
+			running = assistantService.runningBotKeys();
+		} catch (RuntimeException error) {
+			log.warn("Vexa refused the bot for {} and its running bots are unknown; trying again next tick: {}",
+					link, error.getMessage());
+			return;
+		}
+		if (room.isEmpty() || running.isEmpty()) {
+			log.warn("Vexa refused the bot for {} and its running bots are unknown; trying again next tick", link);
+			return;
+		}
+		String key = AssistantService.botKey(room.get().platform(), room.get().nativeMeetingId());
+		if (running.get().contains(key)) {
+			// Recorded so the watchdog tracks that bot instead of this dispatcher re-sending every tick.
+			waitingRooms.remove(link);
+			meetingRepository.markBotDispatched(ids, now);
+			return;
+		}
+		if (waitingRooms.add(link)) {
+			log.warn("The recording bot is busy in another room; {} waits for it and is tried again every tick",
+					room.get().nativeMeetingId());
+		}
+		for (String other : running.get()) {
+			freeForBookedRecording(other, now);
+		}
+	}
+
+	private void freeForBookedRecording(String botKey, Instant now) {
+		int split = botKey.indexOf(':');
+		if (split <= 0 || split == botKey.length() - 1) {
+			return;
+		}
+		String platform = botKey.substring(0, split);
+		String nativeMeetingId = botKey.substring(split + 1);
+		if (recordsBookedMeetingNow(nativeMeetingId, now)) {
+			return;
+		}
+		try {
+			assistantService.stopBot(platform, nativeMeetingId);
+			log.warn("Called back the bot in {} so a booked recording can start", nativeMeetingId);
+		} catch (RuntimeException error) {
+			log.warn("Could not call back the bot in {}: {}", nativeMeetingId, error.getMessage());
+		}
+	}
+
+	/** A meeting in that room with recording on, whose bot was sent and whose slot is on now. */
+	private boolean recordsBookedMeetingNow(String nativeMeetingId, Instant now) {
+		return meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, nativeMeetingId)
+				.stream()
+				.filter(meeting -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
+				.anyMatch(meeting -> meeting.isTranscribeRequested()
+						&& meeting.getBotDispatchedAt() != null
+						&& MeetingRooms.withinBotWindow(meeting, now));
 	}
 
 	private void leave(String link) {

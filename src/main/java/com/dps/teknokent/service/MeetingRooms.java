@@ -1,6 +1,7 @@
 package com.dps.teknokent.service;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +9,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
@@ -64,6 +66,27 @@ final class MeetingRooms {
 		return MeetingUrlParser.tryParse(meeting.getMeetLink())
 				.map(MeetingUrlParser.Parsed::nativeMeetingId)
 				.orElse(null);
+	}
+
+	/** From when its bot may be sent until its slot, with the grace, is over. */
+	static boolean withinBotWindow(Meeting meeting, Instant now) {
+		Instant start = meeting.getScheduledAt();
+		if (start == null) {
+			return false;
+		}
+		Instant opens = start.minus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
+		return !now.isBefore(opens) && !slotOver(meeting, now);
+	}
+
+	/** Its slot, with the grace, is over; a meeting without a start never is. */
+	static boolean slotOver(Meeting meeting, Instant now) {
+		Instant start = meeting.getScheduledAt();
+		if (start == null) {
+			return false;
+		}
+		Integer minutes = meeting.getDurationMinutes();
+		int duration = minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes;
+		return !now.isBefore(start.plus(duration + TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
 	}
 
 	private static boolean hasText(@Nullable String value) {

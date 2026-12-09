@@ -91,6 +91,16 @@ public class AssistantMeetingAccessService {
 		return parsed;
 	}
 
+	/**
+	 * True when the room's session, the one the assistant would show, is over: a link a past meeting left behind. A
+	 * bot sent there sits in an empty room and holds the only bot account from the meetings that are on (9 Dec).
+	 */
+	public boolean sessionOver(MeetingUrlParser.Parsed room) {
+		List<Meeting> session = currentSession(meetingsOn(room.nativeMeetingId()));
+		Instant now = clock.instant();
+		return !session.isEmpty() && session.stream().allMatch(meeting -> MeetingRooms.slotOver(meeting, now));
+	}
+
 	private List<Meeting> meetingsOn(String code) {
 		return meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)

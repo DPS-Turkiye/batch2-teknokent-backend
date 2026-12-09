@@ -125,6 +125,31 @@ class AssistantServiceTest {
 	}
 
 	@Test
+	void addAdHocBotAsksFirstWhenTheMeetingIsAlreadyOver() {
+		allowed();
+		running();
+		when(accessService.sessionOver(new MeetingUrlParser.Parsed("google_meet", "abc-defg-hij"))).thenReturn(true);
+
+		assertThatThrownBy(() -> assistantService.addAdHocBot(CALLER, new AddBotRequest(URL)))
+				.isInstanceOfSatisfying(ConflictException.class,
+						conflict -> assertThat(conflict.code()).isEqualTo(AssistantService.MEETING_ENDED))
+				.hasMessageContaining("saati geçti");
+		verify(providerClient, never()).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void addAdHocBotSendsToAnOverMeetingOnceTheCallerConfirms() {
+		allowed();
+		running();
+		when(capacityService.capacity()).thenReturn(1);
+		when(providerClient.sendBot("google_meet", "abc-defg-hij", URL))
+				.thenReturn(new ProviderBotResponse("bot-1", "requested", "New meeting bot"));
+
+		assertThat(assistantService.addAdHocBot(CALLER, new AddBotRequest(URL, true)).id()).isEqualTo("bot-1");
+		verify(accessService, never()).sessionOver(any());
+	}
+
+	@Test
 	void addAdHocBotLeavesTheSlotsOfBookedRecordingsDueWithinTheHour() {
 		allowed();
 		running("aaa-bbbb-ccc");

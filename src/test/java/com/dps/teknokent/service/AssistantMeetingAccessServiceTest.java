@@ -51,6 +51,38 @@ class AssistantMeetingAccessServiceTest {
 	}
 
 	@Test
+	void aRoomWhoseLastSessionIsOverHasItsSessionOver() {
+		// 9 Dec: a 5 Dec link that still showed as scheduled.
+		inTheRoom(meeting(teamLastWeek, NOW.minus(4, ChronoUnit.DAYS), ROOM));
+
+		assertThat(service().sessionOver(new MeetingUrlParser.Parsed("google_meet", CODE))).isTrue();
+	}
+
+	@Test
+	void aSessionStillInItsGraceIsNotOver() {
+		inTheRoom(meeting(teamNow, NOW.minus(61, ChronoUnit.MINUTES), ROOM));
+
+		assertThat(service().sessionOver(new MeetingUrlParser.Parsed("google_meet", CODE))).isFalse();
+	}
+
+	@Test
+	void aRoomWithASessionOnNowOrAheadIsNotOver() {
+		inTheRoom(meeting(teamNow, NOW.minus(10, ChronoUnit.MINUTES), ROOM),
+				meeting(teamLastWeek, NOW.minus(7, ChronoUnit.DAYS), ROOM));
+		assertThat(service().sessionOver(new MeetingUrlParser.Parsed("google_meet", CODE))).isFalse();
+
+		inTheRoom(meeting(teamNow, NOW.plus(1, ChronoUnit.DAYS), ROOM));
+		assertThat(service().sessionOver(new MeetingUrlParser.Parsed("google_meet", CODE))).isFalse();
+	}
+
+	@Test
+	void aRoomWithNoMeetingIsNotCalledOver() {
+		inTheRoom();
+
+		assertThat(service().sessionOver(new MeetingUrlParser.Parsed("google_meet", CODE))).isFalse();
+	}
+
+	@Test
 	void letsTheTeamWhoseSessionIsOnNowUseTheAssistant() {
 		inTheRoom(meeting(teamNow, NOW.minus(10, ChronoUnit.MINUTES), ROOM),
 				meeting(teamLastWeek, NOW.minus(7, ChronoUnit.DAYS), ROOM));

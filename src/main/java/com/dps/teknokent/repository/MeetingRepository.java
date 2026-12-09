@@ -169,6 +169,15 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
 	int markBotResent(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
+	/** A send that never produced a bot goes back to the dispatcher, which sends again while the slot lasts. */
+	@Transactional
+	@Modifying
+	@Query("""
+			update Meeting m set m.botDispatchedAt = null, m.updatedAt = :at
+			where m.id in :ids and m.botDispatchedAt is not null
+			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+	int clearBotDispatched(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
+
 	// The dispatcher sends bots a few minutes early; a link that is already over then says nothing about this meeting.
 	@Transactional
 	@Modifying

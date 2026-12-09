@@ -95,6 +95,37 @@ class AssistantControllerTest {
 	}
 
 	@Test
+	void addBotPassesTheCallersConfirmationThatTheMeetingIsOver() throws Exception {
+		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class)))
+				.thenReturn(new AddBotResponse("bot-1", "google_meet", "abc-defg-hij", "joining", "Mentor Bot"));
+
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\",\"confirmEnded\":true}"))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\"}"))
+				.andExpect(status().isCreated());
+
+		verify(assistantService).addAdHocBot(CALLER,
+				new AddBotRequest("https://meet.google.com/abc-defg-hij", true));
+		verify(assistantService).addAdHocBot(CALLER, new AddBotRequest("https://meet.google.com/abc-defg-hij"));
+	}
+
+	@Test
+	void addBotReturnsConflictWithItsCodeWhenTheMeetingIsOver() throws Exception {
+		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class)))
+				.thenThrow(new ConflictException("Bu görüşmenin saati geçti.", AssistantService.MEETING_ENDED));
+
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\"}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("MEETING_ENDED"));
+	}
+
+	@Test
 	void addBotReturnsBadRequestOnInvalidUrl() throws Exception {
 		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class)))
 				.thenThrow(new InvalidRequestException("Bu toplantı bağlantısı desteklenmiyor."));

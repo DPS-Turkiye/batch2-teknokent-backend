@@ -70,6 +70,27 @@ class MeetingRepositoryTest {
 				.extracting(Meeting::getBotDispatchedAt).isNull();
 	}
 
+	@Test
+	void clearBotDispatchedReopensOnlyScheduledMeetingsMarkedAsSent() {
+		Instant now = Instant.parse("2026-12-09T15:01:00Z");
+		Instant sent = now.minus(3, ChronoUnit.MINUTES);
+		Meeting scheduled = meeting(now.minus(1, ChronoUnit.MINUTES));
+		scheduled.setBotDispatchedAt(sent);
+		Meeting completed = meeting(now.minus(2, ChronoUnit.MINUTES));
+		completed.setBotDispatchedAt(sent);
+		completed.setStatus(MeetingStatus.COMPLETED);
+		entityManager.flush();
+
+		int reopened = meetingRepository.clearBotDispatched(List.of(scheduled.getId(), completed.getId()), now);
+		entityManager.clear();
+
+		assertThat(reopened).isEqualTo(1);
+		assertThat(meetingRepository.findById(scheduled.getId())).get()
+				.extracting(Meeting::getBotDispatchedAt).isNull();
+		assertThat(meetingRepository.findById(completed.getId())).get()
+				.extracting(Meeting::getBotDispatchedAt).isEqualTo(sent);
+	}
+
 	private Meeting meeting(Instant scheduledAt) {
 		Organization organization = new Organization();
 		organization.setName("Kubit");
