@@ -483,9 +483,9 @@ public class MentorshipRequestService {
 		String title = Texts.get(mentor, "notification.requestWithdrawn.title");
 		String body = Texts.get(mentor, "notification.requestWithdrawn.body", request.getRequester().getFullName(),
 				request.getSupportArea());
-		notificationService.create(mentor, NotificationCategory.GENERAL, title, body, "/mentor-dashboard");
-		notificationMailer.send(mentor, NotificationCategory.GENERAL, "mail.notification", "/mentor-dashboard",
-				title, body);
+		String path = "/mentor-dashboard";
+		notificationService.create(mentor, NotificationCategory.GENERAL, title, body, path);
+		notificationMailer.send(mentor, NotificationCategory.GENERAL, "mail.notification", path, title, body);
 	}
 
 	/**
