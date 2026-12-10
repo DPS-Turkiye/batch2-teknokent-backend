@@ -41,7 +41,6 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.ActionItemRepository;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipGoalRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
@@ -132,10 +131,7 @@ public class CoordinatorMentorshipService {
 		List<MentorshipGoal> goals = mentorshipGoalRepository
 				.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(mentorship.getId());
 		UUID mentorId = mentorship.getMentor().getId();
-		long load = mentorshipRepository.countOrganizationsByMentor(List.of(mentorId), LISTED).stream()
-				.mapToLong(MentorCount::getTotal)
-				.sum()
-				+ programService.acceptedRequestLoad(List.of(mentorId)).getOrDefault(mentorId, 0L);
+		long load = programService.mentorTeams(List.of(mentorId)).getOrDefault(mentorId, Set.of()).size();
 		Integer capacity = mentorProfileRepository.findById(mentorId).map(MentorProfile::getMenteeCapacity)
 				.orElse(null);
 		AppUser founder = mentorship.getOrganization().getFounder();

@@ -82,6 +82,22 @@ public interface MentorshipRepository extends JpaRepository<Mentorship, UUID> {
 			@Param("mentorIds") Collection<UUID> mentorIds,
 			@Param("statuses") Collection<MentorshipStatus> statuses);
 
+	/** Each team a mentor has a mentorship with in one of {@code statuses}, once. */
+	@Query("""
+			SELECT DISTINCT m.mentor.id AS mentorId, m.organization.id AS organizationId
+			FROM Mentorship m
+			WHERE m.mentor.id IN :mentorIds AND m.status IN :statuses
+			""")
+	List<MentorTeam> findTeamsByMentor(
+			@Param("mentorIds") Collection<UUID> mentorIds,
+			@Param("statuses") Collection<MentorshipStatus> statuses);
+
+	interface MentorTeam {
+		UUID getMentorId();
+
+		UUID getOrganizationId();
+	}
+
 	@Query("""
 			SELECT m.mentor.id AS mentorId, COUNT(m) AS total
 			FROM Mentorship m

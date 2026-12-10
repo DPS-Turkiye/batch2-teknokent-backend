@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.MentorPoolStatus;
-import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.ProgramStatus;
@@ -38,7 +36,6 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
-import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.NotificationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorInviteRepository;
@@ -64,7 +61,6 @@ public class MentorPoolService {
 	static final Duration INVITE_VALIDITY = Duration.ofDays(7);
 	static final Duration EXPIRING_SOON = Duration.ofDays(2);
 	static final Duration REQUEST_NOTICE_QUIET = Duration.ofDays(1);
-	private static final Set<MentorshipStatus> MATCHED = EnumSet.of(MentorshipStatus.ACTIVE, MentorshipStatus.PLANNED);
 	private static final Set<ProgramMentorStatus> OPEN_MEMBERSHIPS = EnumSet.of(ProgramMentorStatus.PENDING,
 			ProgramMentorStatus.ACCEPTED);
 
@@ -75,7 +71,6 @@ public class MentorPoolService {
 	private final ProgramMentorInviteRepository inviteRepository;
 	private final AppUserRepository appUserRepository;
 	private final MentorProfileRepository mentorProfileRepository;
-	private final MentorshipRepository mentorshipRepository;
 	private final MailService mailService;
 	private final ProgramEligibilityService programEligibilityService;
 	private final BadgeService badgeService;
@@ -335,13 +330,7 @@ public class MentorPoolService {
 				.collect(Collectors.toMap(AppUser::getId, Function.identity()));
 		Map<UUID, MentorProfile> profiles = mentorProfileRepository.findAllById(mentorIds).stream()
 				.collect(Collectors.toMap(MentorProfile::getId, Function.identity()));
-		Map<UUID, Long> load = new HashMap<>();
-		if (!mentorIds.isEmpty()) {
-			mentorshipRepository.countOrganizationsByMentor(mentorIds, MATCHED)
-					.forEach(count -> load.put(count.getMentorId(), count.getTotal()));
-			coordinatorProgramService.acceptedRequestLoad(mentorIds)
-					.forEach((mentorId, teams) -> load.merge(mentorId, teams, Long::sum));
-		}
+		Map<UUID, Set<UUID>> teams = coordinatorProgramService.mentorTeams(mentorIds);
 		Map<UUID, List<String>> programs = mentorIds.isEmpty() ? Map.of()
 				: programMentorRepository.findProgramNamesByMentorIds(mentorIds, ProgramMentorStatus.ACCEPTED).stream()
 						.collect(Collectors.groupingBy(MentorProgramName::getMentorId,
@@ -355,7 +344,7 @@ public class MentorPoolService {
 				continue;
 			}
 			MentorProfile profile = profiles.get(user.getId());
-			int activeTeams = load.getOrDefault(user.getId(), 0L).intValue();
+			int activeTeams = teams.getOrDefault(user.getId(), Set.of()).size();
 			int capacity = capacityOf(profile, program);
 			rows.add(new MentorPoolResponse.Row(
 					user.getId(),

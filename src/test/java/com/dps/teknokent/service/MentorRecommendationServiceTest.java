@@ -2,7 +2,9 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,7 @@ import com.dps.teknokent.config.AiProperties.AiProvider;
 import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MentorMatchingMethod;
+import com.dps.teknokent.domain.MentorRequestBlock;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestUrgency;
 import com.dps.teknokent.dto.requests.RecommendMentorsRequest;
@@ -42,6 +45,8 @@ class MentorRecommendationServiceTest {
 	private MenteeProgramService menteeProgramService;
 	@Mock
 	private MentorEmailAccess mentorEmailAccess;
+	@Mock
+	private MentorIntakeService mentorIntakeService;
 
 	private static final AiProperties OPENROUTER = new AiProperties(AiProvider.OPENROUTER, null,
 			new AiProperties.OpenRouter("key", null, null, null, null, "openai/text-embedding-3-small", null));
@@ -51,7 +56,8 @@ class MentorRecommendationServiceTest {
 	@BeforeEach
 	void setUp() {
 		recommendationService = new MentorRecommendationService(mentorProfileService, pgVectorRetrievalService,
-				menteeProgramService, TestAiFeatures.allOn(), OPENROUTER, mentorEmailAccess);
+				menteeProgramService, TestAiFeatures.allOn(), OPENROUTER, mentorEmailAccess, mentorIntakeService);
+		passEveryoneThrough();
 		try {
 			org.mockito.Mockito.lenient().when(pgVectorRetrievalService.shortlist(
 					org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList(),
@@ -70,7 +76,7 @@ class MentorRecommendationServiceTest {
 				"Ali Yazılım", "Yazılım mimarı", List.of("Yazılım", "Teknoloji", "Yapay zeka"));
 		when(mentorProfileService.findAll()).thenReturn(List.of(financeMentor, softwareMentor));
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"Yazılım ve teknoloji",
 				"Yazılım yazılım mimarisi ve yapay zeka desteği",
 				MentorshipRequestUrgency.THIS_WEEK,
@@ -97,7 +103,7 @@ class MentorRecommendationServiceTest {
 		MentorProfileResponse softwareMentor = mentor("Ali Yazılım", "Yazılım mimarı", List.of("Yazılım"));
 		when(mentorProfileService.findAll()).thenReturn(List.of(financeMentor, softwareMentor));
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"Yazılım", "Yazılım mimarisi desteği", MentorshipRequestUrgency.THIS_WEEK,
 				MentorshipRequestFormat.SINGLE_MEETING, MeetingMode.ONLINE,
 				null, null, null, List.of(), null));
@@ -118,7 +124,7 @@ class MentorRecommendationServiceTest {
 								"B2B SaaS fiyatlandırma stratejileri hazırladı.", 4, "confirmed-v2")));
 		when(mentorProfileService.findAll()).thenReturn(List.of(mentor));
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"Yapay zeka", "Yapay zeka mimarisi desteği", MentorshipRequestUrgency.THIS_WEEK,
 				MentorshipRequestFormat.SINGLE_MEETING,
 				MeetingMode.ONLINE, "Teknoloji", "MVP", "Dijital platform", List.of(), null));
@@ -140,7 +146,7 @@ class MentorRecommendationServiceTest {
 				org.mockito.ArgumentMatchers.anyInt()))
 				.thenReturn(List.of(softwareMentor, financeMentor));
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"Yapay zeka", "Yapay zeka mimarisi", MentorshipRequestUrgency.THIS_WEEK,
 				MentorshipRequestFormat.SINGLE_MEETING,
 				MeetingMode.ONLINE, "Teknoloji", "MVP", "Platform", List.of("Java"), null));
@@ -156,7 +162,7 @@ class MentorRecommendationServiceTest {
 	void theShortlistIsAskedForAndLabelledWithTheProviderAndModelTheClientSendsTo() throws Exception {
 		recommendationService = new MentorRecommendationService(mentorProfileService, pgVectorRetrievalService,
 				menteeProgramService, TestAiFeatures.allOn(), new AiProperties(null, null, null),
-				mentorEmailAccess);
+				mentorEmailAccess, mentorIntakeService);
 		MentorProfileResponse mentor = mentor("Ali Yazılım", "Mimar", List.of("Yapay zeka"));
 		List<MentorProfileResponse> pool = List.of(mentor);
 		when(mentorProfileService.findAll()).thenReturn(pool);
@@ -166,7 +172,7 @@ class MentorRecommendationServiceTest {
 				org.mockito.ArgumentMatchers.anyInt()))
 				.thenReturn(pool);
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"Yapay zeka", "Yapay zeka mimarisi", null, null, null, null, null, null, null, null));
 
 		assertThat(result.matchingMethod()).isEqualTo(MentorMatchingMethod.PGVECTOR_SEMANTIC);
@@ -180,10 +186,10 @@ class MentorRecommendationServiceTest {
 				"Yapılandırılmış", "Yüksek", "Kıdemli", "Finans", "MVP", List.of("Yatırım"), List.of(), List.of());
 		when(mentorProfileService.findAll()).thenReturn(List.of(mentor));
 
-		var online = recommendationService.recommend(new RecommendMentorsRequest("İş modeli", "Gelir modeli",
+		var online = recommend(new RecommendMentorsRequest("İş modeli", "Gelir modeli",
 				MentorshipRequestUrgency.NEXT_TWO_WEEKS, MentorshipRequestFormat.SINGLE_MEETING, MeetingMode.ONLINE,
 				null, null, null, List.of(), null));
-		var inPerson = recommendationService.recommend(new RecommendMentorsRequest("İş modeli", "Gelir modeli",
+		var inPerson = recommend(new RecommendMentorsRequest("İş modeli", "Gelir modeli",
 				MentorshipRequestUrgency.THIS_MONTH, MentorshipRequestFormat.REGULAR, MeetingMode.IN_PERSON,
 				null, null, null, List.of(), null));
 
@@ -204,7 +210,7 @@ class MentorRecommendationServiceTest {
 				org.mockito.ArgumentMatchers.anyInt()))
 				.thenReturn(pool);
 
-		var result = recommendationService.recommend(new RecommendMentorsRequest(
+		var result = recommend(new RecommendMentorsRequest(
 				"İş modeli ve strateji", "Gelir modeli oluşturma desteği", MentorshipRequestUrgency.NOT_URGENT,
 				MentorshipRequestFormat.SINGLE_MEETING,
 				MeetingMode.NO_PREFERENCE, "Sağlık", "Fikir", "Mobil uygulama", List.of(), null));
@@ -249,7 +255,7 @@ class MentorRecommendationServiceTest {
 						List.of("Kampüs etkinlik uygulaması"), "TU Delft, 2025 güz"));
 		when(mentorProfileService.findAll()).thenReturn(List.of(plain, abroad));
 
-		var result = recommendationService.recommend(studentRequest(
+		var result = recommend(studentRequest(
 				"Erasmus & yurt dışı", "Erasmus başvurusu ve CENG 140 dersi için destek istiyorum."));
 
 		assertThat(result.mentors()).extracting(MentorProfileResponse::fullName)
@@ -266,7 +272,7 @@ class MentorRecommendationServiceTest {
 						List.of("Kampüs etkinlik uygulaması"), "TU Delft, 2025 güz"));
 		when(mentorProfileService.findAll()).thenReturn(List.of(student));
 
-		var result = recommendationService.recommend(studentRequest(
+		var result = recommend(studentRequest(
 				"Proje & girişimcilik", "Kampüs için bir etkinlik uygulaması geliştiriyorum."));
 
 		assertThat(result.mentors().getFirst().recommendationReasons())
@@ -283,8 +289,6 @@ class MentorRecommendationServiceTest {
 		when(mentorProfileService.findAll()).thenReturn(List.of(inProgram, current, outside));
 		when(menteeProgramService.reachableMentorIds(mentee))
 				.thenReturn(Optional.of(Set.of(inProgram.id(), current.id())));
-		when(mentorEmailAccess.asSeenBy(eq(mentee), any(MentorRecommendationResult.class)))
-				.thenAnswer(call -> call.getArgument(1));
 
 		var result = recommendationService.recommendFor(mentee, request(current.id()));
 
@@ -298,8 +302,6 @@ class MentorRecommendationServiceTest {
 		MentorProfileResponse second = mentor("Zeynep Finans", "Finans", List.of("Yatırım"));
 		when(mentorProfileService.findAll()).thenReturn(List.of(first, second));
 		when(menteeProgramService.reachableMentorIds(coordinator)).thenReturn(Optional.empty());
-		when(mentorEmailAccess.asSeenBy(eq(coordinator), any(MentorRecommendationResult.class)))
-				.thenAnswer(call -> call.getArgument(1));
 
 		var result = recommendationService.recommendFor(coordinator, request(null));
 
@@ -324,6 +326,47 @@ class MentorRecommendationServiceTest {
 
 		assertThat(result.mentors()).extracting(MentorProfileResponse::fullName).containsExactly("Ali Yazılım");
 		assertThat(result.mentors()).extracting(MentorProfileResponse::email).containsOnlyNulls();
+	}
+
+	@Test
+	void recommendFor_offersOnlyTheMentorsWhoTakeANewRequestWhileOneIsLeft() {
+		UUID mentee = UUID.randomUUID();
+		MentorProfileResponse full = mentor("Ali Yazılım", "Yazılım mimarı", List.of("Yazılım"));
+		MentorProfileResponse open = mentor("Zeynep Finans", "Finans", List.of("Yatırım"));
+		when(mentorProfileService.findAll()).thenReturn(List.of(full, open));
+		when(mentorIntakeService.markedFor(mentee, List.of(full, open)))
+				.thenReturn(List.of(full.withRequestBlock(MentorRequestBlock.FULL), open));
+
+		var result = recommendationService.recommendFor(mentee, request(null));
+
+		assertThat(result.mentors()).extracting(MentorProfileResponse::fullName).containsExactly("Zeynep Finans");
+	}
+
+	@Test
+	void recommendFor_offersFullMentorsMarkedWhenNoOneElseIsLeft() {
+		UUID mentee = UUID.randomUUID();
+		MentorProfileResponse full = mentor("Ali Yazılım", "Yazılım mimarı", List.of("Yazılım"));
+		when(mentorProfileService.findAll()).thenReturn(List.of(full));
+		when(mentorIntakeService.markedFor(mentee, List.of(full)))
+				.thenReturn(List.of(full.withRequestBlock(MentorRequestBlock.FULL)));
+
+		var result = recommendationService.recommendFor(mentee, request(null));
+
+		assertThat(result.mentors()).extracting(MentorProfileResponse::requestBlock)
+				.containsExactly(MentorRequestBlock.FULL);
+	}
+
+	/** The ranking itself, for a caller nothing limits. */
+	private MentorRecommendationResult recommend(RecommendMentorsRequest request) {
+		return recommendationService.recommendFor(UUID.randomUUID(), request);
+	}
+
+	// Who gets e-mails and who takes new requests have their own tests; here both hand back what they were given.
+	private void passEveryoneThrough() {
+		lenient().when(mentorIntakeService.markedFor(any(UUID.class), anyList()))
+				.thenAnswer(call -> call.getArgument(1));
+		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), any(MentorRecommendationResult.class)))
+				.thenAnswer(call -> call.getArgument(1));
 	}
 
 	private static RecommendMentorsRequest request(UUID excludedMentorId) {

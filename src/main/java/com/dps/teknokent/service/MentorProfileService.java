@@ -70,6 +70,7 @@ public class MentorProfileService {
 	private final CoordinatorProgramService coordinatorProgramService;
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	private final MentorEmailAccess mentorEmailAccess;
+	private final MentorIntakeService mentorIntakeService;
 	private final AvailabilitySlotGenerator slotGenerator;
 
 	private static final List<MentorshipStatus> ONGOING_MENTORSHIP = List.of(
@@ -91,7 +92,7 @@ public class MentorProfileService {
 						.filter(profile -> ids.contains(profile.getId()))
 						.toList()))
 				.orElseGet(this::findAll);
-		return mentorEmailAccess.asSeenBy(actorId, mentors);
+		return mentorIntakeService.markedFor(actorId, mentorEmailAccess.asSeenBy(actorId, mentors));
 	}
 
 	/** Every approved mentor of {@code mentorIds} except one, for offering someone else. */
@@ -312,7 +313,7 @@ public class MentorProfileService {
 	@Transactional(readOnly = true)
 	public MentorProfileResponse findReadable(UUID id, UUID actorId) {
 		requireReadable(id, actorId);
-		return mentorEmailAccess.asSeenBy(actorId, findById(id));
+		return mentorIntakeService.markedFor(actorId, mentorEmailAccess.asSeenBy(actorId, findById(id)));
 	}
 
 	/** The mentor's open slots, under the same rule as {@link #findReadable}. */
