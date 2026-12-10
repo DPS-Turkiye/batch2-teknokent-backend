@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +45,7 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorAvailabilityException;
 import com.dps.teknokent.entity.MentorAvailabilityRule;
 import com.dps.teknokent.entity.MentorAvailabilitySlot;
+import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramMentor;
@@ -143,19 +145,32 @@ class PersonSummaryServiceTest {
 		pools(mentor, pool(OWN_PROGRAM, ProgramMentorStatus.ACCEPTED), pool(OTHER_PROGRAM,
 				ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.MENTOR),
 				pool(PAST_PROGRAM, ProgramMentorStatus.REJECTED));
-		when(mentorProfileRepository.existsById(mentor.getId())).thenReturn(true);
+		when(mentorProfileRepository.findById(mentor.getId())).thenReturn(Optional.of(new MentorProfile()));
 		when(mentorProfileService.findById(mentor.getId())).thenReturn(mentorProfile(mentor));
 
 		PersonSummaryResponse summary = service.summary(ADMIN_ID, mentor.getId());
 
 		assertThat(summary.jobTitle()).isEqualTo("Ürün danışmanı");
 		assertThat(summary.mentor().company()).isEqualTo("Örnek Şirket");
+		assertThat(summary.mentor().requestsPaused()).isFalse();
 		assertThat(summary.mentor().activeMenteeCount()).isEqualTo(2);
 		assertThat(summary.startup()).isNull();
 		assertThat(summary.programs()).extracting(PersonSummaryResponse.Program::name)
 				.containsExactly("Mavi Program", "Yeşil Program");
 		assertThat(summary.programs()).extracting(PersonSummaryResponse.Program::mentorStatus)
 				.containsExactly(ProgramMentorStatus.PENDING, ProgramMentorStatus.ACCEPTED);
+	}
+
+	@Test
+	void aMentorWhoPausedNewRequestsSaysSo() {
+		AppUser mentor = register(user(UUID.randomUUID(), UserRole.MENTOR));
+		pools(mentor);
+		MentorProfile paused = new MentorProfile();
+		paused.setRequestsPaused(true);
+		when(mentorProfileRepository.findById(mentor.getId())).thenReturn(Optional.of(paused));
+		when(mentorProfileService.findById(mentor.getId())).thenReturn(mentorProfile(mentor));
+
+		assertThat(service.summary(ADMIN_ID, mentor.getId()).mentor().requestsPaused()).isTrue();
 	}
 
 	@Test
@@ -370,7 +385,7 @@ class PersonSummaryServiceTest {
 	void aMentorsSummaryCarriesTheirWeeklyWindowsUpcomingDaysOffAndExtraSlots() {
 		AppUser mentor = register(user(UUID.randomUUID(), UserRole.MENTOR));
 		pools(mentor, pool(OWN_PROGRAM, ProgramMentorStatus.ACCEPTED));
-		when(mentorProfileRepository.existsById(mentor.getId())).thenReturn(true);
+		when(mentorProfileRepository.findById(mentor.getId())).thenReturn(Optional.of(new MentorProfile()));
 		when(mentorProfileService.findById(mentor.getId())).thenReturn(mentorProfile(mentor));
 		MentorAvailabilityRule tuesday = new MentorAvailabilityRule();
 		tuesday.setDayOfWeek((short) 2);
@@ -410,7 +425,7 @@ class PersonSummaryServiceTest {
 	void aMentorWithNothingSetGetsEmptyAvailabilityLists() {
 		AppUser mentor = register(user(UUID.randomUUID(), UserRole.MENTOR));
 		pools(mentor);
-		when(mentorProfileRepository.existsById(mentor.getId())).thenReturn(true);
+		when(mentorProfileRepository.findById(mentor.getId())).thenReturn(Optional.of(new MentorProfile()));
 		when(mentorProfileService.findById(mentor.getId())).thenReturn(mentorProfile(mentor));
 
 		PersonSummaryResponse.Availability availability = service.summary(ADMIN_ID, mentor.getId()).mentor()

@@ -36,7 +36,9 @@ import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
+import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
+import com.dps.teknokent.service.MentorIntakeService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -53,6 +55,8 @@ class MentorProfileControllerTest {
 	private MentorRatingService mentorRatingService;
 	@MockitoBean
 	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
+	@MockitoBean
+	private MentorIntakeService mentorIntakeService;
 
 	@Test
 	void requiresAuthentication() throws Exception {
@@ -375,5 +379,54 @@ class MentorProfileControllerTest {
 				.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(mentorAvailabilityWeekService);
+	}
+
+	@Test
+	void aMentorReadsAndChangesWhetherTheyTakeNewRequests() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		when(mentorIntakeService.findPause(signedIn)).thenReturn(new MentorRequestPauseResponse(false));
+		when(mentorIntakeService.updatePause(signedIn, true)).thenReturn(new MentorRequestPauseResponse(true));
+
+		mockMvc.perform(get("/api/mentors/{id}/request-pause", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.paused").value(false));
+		mockMvc.perform(put("/api/mentors/{id}/request-pause", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"paused\": true}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.paused").value(true));
+	}
+
+	@Test
+	void nobodyElseReadsOrChangesAMentorsPause() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		UUID otherMentor = UUID.fromString("00000000-0000-0000-0000-000000000802");
+
+		mockMvc.perform(get("/api/mentors/{id}/request-pause", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put("/api/mentors/{id}/request-pause", otherMentor)
+				.with(signedInAs(signedIn, UserRole.ADMIN))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"paused\": true}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/mentors/{id}/request-pause", otherMentor)).andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(mentorIntakeService);
+	}
+
+	@Test
+	void aPauseWithoutAValueIsRefused() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+
+		mockMvc.perform(put("/api/mentors/{id}/request-pause", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(mentorIntakeService);
 	}
 }

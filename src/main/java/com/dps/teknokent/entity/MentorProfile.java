@@ -92,6 +92,10 @@ public class MentorProfile {
 	@Column(name = "mentee_capacity")
 	private Integer menteeCapacity;
 
+	/** The mentor takes no request from a startup they do not work with yet, until they turn it off. */
+	@Column(name = "requests_paused", nullable = false)
+	private boolean requestsPaused;
+
 	@Column(name = "about", nullable = false, columnDefinition = "TEXT")
 	private String about = "";
 

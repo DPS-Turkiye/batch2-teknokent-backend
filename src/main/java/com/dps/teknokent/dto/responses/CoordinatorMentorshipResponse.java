@@ -53,6 +53,7 @@ public record CoordinatorMentorshipResponse(
 			int goalsTotal,
 			long mentorLoad,
 			@Nullable Integer mentorCapacity,
+			boolean mentorRequestsPaused,
 			@Nullable String founderName,
 			int memberCount,
 			List<MeetingRow> meetings) {

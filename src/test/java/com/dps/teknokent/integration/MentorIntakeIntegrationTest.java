@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,14 +57,15 @@ import com.dps.teknokent.repository.ProgramStartupRepository;
 import com.dps.teknokent.security.AppUserPrincipal;
 
 /**
- * A mentor at their mentee limit: every list a mentee picks from marks them, and sending the request is refused. The
+ * A mentor at their mentee limit, or with new requests paused: every list a mentee picks from marks them, and sending
+ * the request is refused. The
  * limit holds back only a startup the mentor does not work with yet, and neither the mentor's answer to a request
- * that was already waiting nor a coordinator's match.
+ * that was already waiting nor a coordinator's match. Pausing holds back the same requests.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
-class MentorLimitIntegrationTest {
+class MentorIntakeIntegrationTest {
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -148,10 +150,7 @@ class MentorLimitIntegrationTest {
 	void theFullMentorStillAnswersARequestThatWasAlreadyWaiting() throws Exception {
 		MentorshipRequest waiting = request(asking, full, MentorshipRequestStatus.PENDING);
 
-		as(full, patch("/api/mentorship-requests/{id}/decision", waiting.getId())
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"mentorId":"%s","status":"ACCEPTED","message":"Görüşelim"}""".formatted(full.getId())))
+		accept(waiting, full)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("ACCEPTED"));
 	}
@@ -184,6 +183,41 @@ class MentorLimitIntegrationTest {
 				.andExpect(jsonPath("$.code").value("MENTOR_FULL"));
 	}
 
+	@Test
+	void aPausedMentorTakesNoNewStartupUntilTheyTurnItBackOn() throws Exception {
+		pause(roomy, true).andExpect(status().isOk()).andExpect(jsonPath("$.paused").value(true));
+
+		as(asking, get("/api/mentors")).andExpect(jsonPath(blockOf(roomy, "$"), contains("PAUSED")));
+		send(asking, roomy).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("MENTOR_PAUSED"));
+
+		pause(roomy, false).andExpect(status().isOk()).andExpect(jsonPath("$.paused").value(false));
+		send(asking, roomy).andExpect(status().isCreated());
+	}
+
+	@Test
+	void aPausedMentorKeepsTheirOwnStartupsAndTheRequestsAlreadyWaiting() throws Exception {
+		MentorshipRequest waiting = request(asking, roomy, MentorshipRequestStatus.PENDING);
+		mentorship(working, roomy);
+		pause(roomy, true).andExpect(status().isOk());
+
+		send(working, roomy).andExpect(status().isCreated());
+		accept(waiting, roomy).andExpect(status().isOk());
+	}
+
+	private ResultActions accept(MentorshipRequest request, AppUser mentor) throws Exception {
+		return as(mentor, patch("/api/mentorship-requests/{id}/decision", request.getId())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"mentorId":"%s","status":"ACCEPTED","message":"Görüşelim"}""".formatted(mentor.getId())));
+	}
+
+	private ResultActions pause(AppUser mentor, boolean paused) throws Exception {
+		return as(mentor, put("/api/mentors/{id}/request-pause", mentor.getId())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"paused\": " + paused + "}"));
+	}
+
 	private static String blockOf(AppUser mentor, String list) {
 		return list + "[?(@.id == '" + mentor.getId() + "')].requestBlock";
 	}
@@ -199,7 +233,7 @@ class MentorLimitIntegrationTest {
 			MockHttpServletRequestBuilder call) throws Exception {
 		return mockMvc.perform(call.with(authentication(new UsernamePasswordAuthenticationToken(
 				new AppUserPrincipal(caller.getId(), caller.getEmail(), caller.getRole(), caller.getStatus(),
-						"mentor-limit-test-uid"),
+						"mentor-intake-test-uid"),
 				null, List.of()))));
 	}
 
@@ -265,7 +299,7 @@ class MentorLimitIntegrationTest {
 	private AppUser user(String name, UserRole role) {
 		AppUser user = new AppUser();
 		user.setFullName(name);
-		user.setEmail(UUID.randomUUID() + "@mentor-limit.test");
+		user.setEmail(UUID.randomUUID() + "@mentor-intake.test");
 		user.setRole(role);
 		return userRepository.saveAndFlush(user);
 	}

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -20,11 +21,13 @@ import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
+import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.ConflictException;
+import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -34,8 +37,9 @@ import com.dps.teknokent.util.Texts;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Whether a mentor can take a new request from a startup. A mentor at their limit takes none from a startup they
- * do not work with yet; one they already work with can always ask again. Requests already sent, the mentor's answer
+ * Whether a mentor can take a new request from a startup. One who paused new requests, or is at their limit,
+ * takes none from a startup they do not work with yet; one they already work with can always ask again. Requests
+ * already sent, the mentor's answer
  * to them and a coordinator's match are not affected.
  *
  * <p>
@@ -83,6 +87,24 @@ public class MentorIntakeService {
 		return markedFor(actorId, List.of(mentor)).getFirst();
 	}
 
+	@Transactional(readOnly = true)
+	public MentorRequestPauseResponse findPause(UUID mentorId) {
+		return new MentorRequestPauseResponse(requireProfile(mentorId).isRequestsPaused());
+	}
+
+	/** Turns the mentor's new requests off or back on; nothing turns them back on by itself. */
+	@Transactional
+	public MentorRequestPauseResponse updatePause(UUID mentorId, boolean paused) {
+		MentorProfile profile = requireProfile(mentorId);
+		profile.setRequestsPaused(paused);
+		return new MentorRequestPauseResponse(mentorProfileRepository.save(profile).isRequestsPaused());
+	}
+
+	private MentorProfile requireProfile(UUID mentorId) {
+		return mentorProfileRepository.findOneById(mentorId)
+				.orElseThrow(() -> new ResourceNotFoundException("Mentor profile not found: " + mentorId));
+	}
+
 	/** Refuses a request the mentor takes no more of, with a reason the web app can tell apart. */
 	@Transactional(readOnly = true)
 	public void requireOpen(UUID mentorId, Organization startup, Optional<UUID> programId) {
@@ -95,16 +117,15 @@ public class MentorIntakeService {
 	/** The mentors that take no new request from {@code startup}, which is null for someone without one yet. */
 	private Map<UUID, MentorRequestBlock> blocks(@Nullable Organization startup, Optional<UUID> programId,
 			Collection<UUID> mentorIds) {
-		// A student's personal team is not a startup and takes none of the places the limit counts.
+		// A student's personal team is not a startup: this rule and its limit are about startups.
 		if (startup != null && startup.isPersonal()) {
 			return Map.of();
 		}
 		Integer programLimit = programId.flatMap(programRepository::findById)
 				.map(Program::getDefaultMentorCapacity)
 				.orElse(null);
-		Map<UUID, Integer> ownLimits = mentorProfileRepository.findAllById(mentorIds).stream()
-				.filter(profile -> profile.getMenteeCapacity() != null)
-				.collect(Collectors.toMap(MentorProfile::getId, MentorProfile::getMenteeCapacity));
+		Map<UUID, MentorProfile> profiles = mentorProfileRepository.findAllById(mentorIds).stream()
+				.collect(Collectors.toMap(MentorProfile::getId, Function.identity()));
 		Map<UUID, Set<UUID>> teams = coordinatorProgramService.mentorTeams(mentorIds);
 		Set<UUID> workingWith = startup == null ? Set.of() : workingWith(startup.getId(), programId.isPresent());
 
@@ -114,8 +135,12 @@ public class MentorIntakeService {
 			if (startup != null && (current.contains(startup.getId()) || workingWith.contains(mentorId))) {
 				continue;
 			}
-			Integer limit = ownLimits.getOrDefault(mentorId, programLimit);
-			if (limit != null && current.size() >= limit) {
+			MentorProfile profile = profiles.get(mentorId);
+			Integer ownLimit = profile == null ? null : profile.getMenteeCapacity();
+			Integer limit = ownLimit == null ? programLimit : ownLimit;
+			if (profile != null && profile.isRequestsPaused()) {
+				blocks.put(mentorId, MentorRequestBlock.PAUSED);
+			} else if (limit != null && current.size() >= limit) {
 				blocks.put(mentorId, MentorRequestBlock.FULL);
 			}
 		}
