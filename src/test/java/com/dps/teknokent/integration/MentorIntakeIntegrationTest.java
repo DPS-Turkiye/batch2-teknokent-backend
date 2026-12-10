@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -58,9 +59,8 @@ import com.dps.teknokent.security.AppUserPrincipal;
 
 /**
  * A mentor at their mentee limit, or with new requests paused: every list a mentee picks from marks them, and sending
- * the request is refused. The
- * limit holds back only a startup the mentor does not work with yet, and neither the mentor's answer to a request
- * that was already waiting nor a coordinator's match. Pausing holds back the same requests.
+ * the request is refused. Both hold back only a startup the mentor does not work with yet, and neither the mentor's
+ * answer to a request that was already waiting nor a coordinator's match.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -69,6 +69,8 @@ class MentorIntakeIntegrationTest {
 
 	@Autowired
 	private MockMvc mockMvc;
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 	@Autowired
 	private AppUserRepository userRepository;
 	@Autowired
@@ -203,6 +205,19 @@ class MentorIntakeIntegrationTest {
 
 		send(working, roomy).andExpect(status().isCreated());
 		accept(waiting, roomy).andExpect(status().isOk());
+	}
+
+	@Test
+	void savingTheProfileMeanwhileDoesNotTurnThePauseOff() {
+		MentorProfile openInAnotherTab = mentorProfileRepository.findById(roomy.getId()).orElseThrow();
+		mentorProfileRepository.flush();
+		jdbcTemplate.update("UPDATE mentor_profile SET requests_paused = TRUE WHERE user_id = ?", roomy.getId());
+
+		openInAnotherTab.setCompany("Yeni Şirket");
+		mentorProfileRepository.saveAndFlush(openInAnotherTab);
+
+		assertThat(jdbcTemplate.queryForObject("SELECT requests_paused FROM mentor_profile WHERE user_id = ?",
+				Boolean.class, roomy.getId())).isTrue();
 	}
 
 	private ResultActions accept(MentorshipRequest request, AppUser mentor) throws Exception {

@@ -39,8 +39,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Whether a mentor can take a new request from a startup. One who paused new requests, or is at their limit,
  * takes none from a startup they do not work with yet; one they already work with can always ask again. Requests
- * already sent, the mentor's answer
- * to them and a coordinator's match are not affected.
+ * already sent, the mentor's answer to them and a coordinator's match are not affected.
  *
  * <p>
  * The limit is the mentor's own, else the default of the asking startup's program, the rule the coordinator's
