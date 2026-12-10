@@ -35,6 +35,11 @@ public class MeetingTranscriptBotWatchdog {
 	/** Longer than any slot: a cancel comes before the start, and the bot stays at most for the slot. */
 	private static final Duration RECALL_WINDOW = Duration.ofHours(4);
 	/**
+	 * The provider stamps a bot a moment before the send returns and the meeting is marked, so this much earlier
+	 * counts.
+	 */
+	private static final Duration SEND_CLOCK_SKEW = Duration.ofMinutes(2);
+	/**
 	 * How a bot leaves a room nobody has spoken in yet: alone too long, nobody came, or it never got in. Being
 	 * removed or refused by someone in the call is left alone, so the bot does not knock again.
 	 */
@@ -77,6 +82,7 @@ public class MeetingTranscriptBotWatchdog {
 				switch (verdict(candidate, running.get(), now)) {
 				case CLOSE -> closed += closeAsStopped(candidate);
 				case SEND_AGAIN -> sendAgain(candidate, now);
+				case NEVER_ARRIVED -> sendFresh(candidate, now);
 				case KEEP -> {
 				}
 				}
@@ -88,7 +94,7 @@ public class MeetingTranscriptBotWatchdog {
 	}
 
 	private enum Verdict {
-		KEEP, CLOSE, SEND_AGAIN
+		KEEP, CLOSE, SEND_AGAIN, NEVER_ARRIVED
 	}
 
 	/**
@@ -101,7 +107,7 @@ public class MeetingTranscriptBotWatchdog {
 		Map<String, String> platformByRoom = new LinkedHashMap<>();
 		for (Meeting meeting : meetingRepository.findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(
 				MeetingStatus.CANCELLED, now.minus(RECALL_WINDOW))) {
-			if (!isWithinBotWindow(meeting, now)) {
+			if (!MeetingRooms.withinBotWindow(meeting, now)) {
 				continue;
 			}
 			MeetingUrlParser.tryParse(meeting.getMeetLink())
@@ -138,20 +144,7 @@ public class MeetingTranscriptBotWatchdog {
 				.filter(meeting -> MeetingUrlParser.tryParse(meeting.getMeetLink())
 						.map(parsed -> parsed.nativeMeetingId().equals(nativeMeetingId))
 						.orElse(false))
-				.anyMatch(meeting -> isWithinBotWindow(meeting, now));
-	}
-
-	/** From when its bot may be sent until its slot (with the grace) is over. */
-	private static boolean isWithinBotWindow(Meeting meeting, Instant now) {
-		Instant start = meeting.getScheduledAt();
-		if (start == null) {
-			return false;
-		}
-		Integer minutes = meeting.getDurationMinutes();
-		int duration = minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes;
-		Instant opens = start.minus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
-		Instant closes = start.plus(duration + TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES);
-		return !now.isBefore(opens) && now.isBefore(closes);
+				.anyMatch(meeting -> MeetingRooms.withinBotWindow(meeting, now));
 	}
 
 	private Verdict verdict(Candidate candidate, Set<String> running, Instant now) {
@@ -165,7 +158,7 @@ public class MeetingTranscriptBotWatchdog {
 				return Verdict.SEND_AGAIN;
 			}
 			forget(key);
-			return Verdict.CLOSE;
+			return noBotSince(candidate) ? Verdict.NEVER_ARRIVED : Verdict.CLOSE;
 		}
 
 		ProviderBotDetails details = botDetails(candidate);
@@ -236,6 +229,29 @@ public class MeetingTranscriptBotWatchdog {
 		meetingRepository.markBotResent(candidate.meetingIds, now);
 	}
 
+	/**
+	 * The provider holds no bot for this room since the meeting's bot was marked sent: the send never took (on 9 Dec a
+	 * 409 from the busy bot account was taken for "already there"). Closing it would call a meeting nobody recorded
+	 * completed and look for a transcript that does not exist. Anything unclear closes as before.
+	 */
+	private boolean noBotSince(Candidate candidate) {
+		try {
+			return !assistantService.hadBotSince(candidate.platform, candidate.nativeMeetingId,
+					candidate.sentAt.minus(SEND_CLOCK_SKEW));
+		} catch (RuntimeException error) {
+			log.debug("Could not tell whether a bot ever reached {}: {}", candidate.nativeMeetingId,
+					error.getMessage());
+			return false;
+		}
+	}
+
+	/** Back to the dispatcher, which sends it again while the slot lasts; after that the meeting stays as it was. */
+	private void sendFresh(Candidate candidate, Instant now) {
+		int reopened = meetingRepository.clearBotDispatched(candidate.meetingIds, now);
+		log.warn("No bot ever reached {}; {} meeting(s) go back to the dispatcher instead of closing",
+				candidate.nativeMeetingId, reopened);
+	}
+
 	private int closeAsStopped(Candidate candidate) {
 		try {
 			assistantService.stopBot(candidate.platform, candidate.nativeMeetingId);
@@ -263,7 +279,7 @@ public class MeetingTranscriptBotWatchdog {
 	}
 
 	private record Candidate(String nativeMeetingId, String platform, String meetingUrl, @Nullable Instant slotEndsAt,
-			List<UUID> meetingIds) {
+			Instant sentAt, List<UUID> meetingIds) {
 
 		Candidate with(Candidate other) {
 			List<UUID> ids = new ArrayList<>(meetingIds);
@@ -271,7 +287,8 @@ public class MeetingTranscriptBotWatchdog {
 			boolean otherEndsLater = slotEndsAt == null
 					|| (other.slotEndsAt != null && other.slotEndsAt.isAfter(slotEndsAt));
 			Candidate longer = otherEndsLater && other.slotEndsAt != null ? other : this;
-			return new Candidate(nativeMeetingId, platform, longer.meetingUrl, longer.slotEndsAt, ids);
+			Instant firstSent = other.sentAt.isBefore(sentAt) ? other.sentAt : sentAt;
+			return new Candidate(nativeMeetingId, platform, longer.meetingUrl, longer.slotEndsAt, firstSent, ids);
 		}
 	}
 
@@ -299,7 +316,7 @@ public class MeetingTranscriptBotWatchdog {
 						? null
 						: scheduledAt.plus(duration, ChronoUnit.MINUTES);
 				Candidate next = new Candidate(parsed.nativeMeetingId(), parsed.platform(), meetLink.trim(), endsAt,
-						List.of(meeting.getId()));
+						dispatchedAt, List.of(meeting.getId()));
 				candidates.merge(parsed.nativeMeetingId(), next, Candidate::with);
 			} catch (RuntimeException unsupportedLink) {
 				log.debug("Skipping unsupported meeting link {}", meetLink);
