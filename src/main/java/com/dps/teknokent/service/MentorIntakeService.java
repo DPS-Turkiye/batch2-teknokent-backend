@@ -67,7 +67,10 @@ public class MentorIntakeService {
 			return mentors;
 		}
 		AppUser actor = domainLookupService.requireUser(actorId);
-		if (!actor.has(UserRole.MENTEE)) {
+		// A student in an individual program asks for their personal team, which may not exist before the first
+		// request.
+		if (!actor.has(UserRole.MENTEE)
+				|| (actor.getOrganization() == null && menteeProgramService.inIndividualProgram(actor))) {
 			return mentors;
 		}
 		Map<UUID, MentorRequestBlock> blocks = blocks(actor.getOrganization(), menteeProgramService.programOf(actor),

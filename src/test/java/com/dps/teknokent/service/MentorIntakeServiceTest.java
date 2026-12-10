@@ -196,6 +196,15 @@ class MentorIntakeServiceTest {
 		assertThat(service.markedFor(mentee.getId(), shown(mentor)).requestBlock()).isEqualTo(MentorRequestBlock.FULL);
 	}
 
+	@Test
+	void aStudentWhosePersonalTeamIsYetToBeMadeSeesNoMentorAsFull() {
+		mentee.setOrganization(null);
+		when(menteeProgramService.inIndividualProgram(mentee)).thenReturn(true);
+
+		assertThat(service.markedFor(mentee.getId(), shown(mentor)).requestBlock()).isNull();
+		verifyNoInteractions(coordinatorProgramService);
+	}
+
 	@ParameterizedTest
 	@EnumSource(value = UserRole.class, names = { "MENTOR", "COORDINATOR", "ADMIN" })
 	void nothingIsMarkedForSomeoneWhoSendsNoRequests(UserRole role) {
