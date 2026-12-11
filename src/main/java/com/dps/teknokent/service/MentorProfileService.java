@@ -72,6 +72,7 @@ public class MentorProfileService {
 	private final MentorEmailAccess mentorEmailAccess;
 	private final MentorIntakeService mentorIntakeService;
 	private final AvailabilitySlotGenerator slotGenerator;
+	private final MentorHoursMailService mentorHoursMailService;
 
 	private static final List<MentorshipStatus> ONGOING_MENTORSHIP = List.of(
 			MentorshipStatus.PLANNED, MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED);
@@ -142,6 +143,7 @@ public class MentorProfileService {
 				.orElseThrow(() -> new ResourceNotFoundException("Mentor profile not found: " + mentorId));
 		AvailabilityRules.validateRules(request.rules());
 		AvailabilityRules.validateExceptions(request.exceptions());
+		mentorHoursMailService.beforeChange(mentorId);
 		mentorAvailabilityRuleRepository.findByMentorIdOrderByDayOfWeekAscStartTimeAsc(mentorId)
 				.forEach(rule -> deleteAvailabilityRule(mentorId, rule.getId()));
 		mentorAvailabilityExceptionRepository.deleteAll(mentorAvailabilityExceptionRepository.findByMentorId(mentorId));
@@ -203,6 +205,7 @@ public class MentorProfileService {
 			throw new InvalidRequestException("A rule already starts at this time on that day");
 		}
 
+		mentorHoursMailService.beforeChange(mentorId);
 		MentorAvailabilityRule rule = new MentorAvailabilityRule();
 		rule.setMentor(mentor);
 		rule.setDay(request.dayOfWeek());
@@ -230,6 +233,7 @@ public class MentorProfileService {
 				.findLockedByIdAndMentorId(ruleId, mentorId)
 				.orElseThrow(() -> new ResourceNotFoundException("Availability rule not found: " + ruleId));
 
+		mentorHoursMailService.beforeChange(mentorId);
 		List<MentorAvailabilitySlot> removable = new ArrayList<>();
 		for (MentorAvailabilitySlot slot : mentorAvailabilitySlotRepository.findByRuleIdAndStartsAtAfter(ruleId,
 				Instant.now())) {
@@ -362,6 +366,7 @@ public class MentorProfileService {
 			throw new InvalidRequestException("A slot already exists at this time");
 		}
 
+		mentorHoursMailService.beforeChange(mentorId);
 		MentorAvailabilitySlot slot = new MentorAvailabilitySlot();
 		slot.setMentor(mentor);
 		slot.setStartsAt(request.startsAt());
@@ -446,6 +451,7 @@ public class MentorProfileService {
 				MeetingStatus.SCHEDULED)) {
 			throw new InvalidRequestException("Cannot remove a slot that already has a scheduled meeting");
 		}
+		mentorHoursMailService.beforeChange(mentorId);
 		mentorAvailabilitySlotRepository.delete(slot);
 		mentorAvailabilityWeekService.markChanged(mentorId);
 	}

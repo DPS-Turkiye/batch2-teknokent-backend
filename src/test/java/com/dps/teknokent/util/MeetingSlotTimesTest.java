@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -44,6 +45,14 @@ class MeetingSlotTimesTest {
 		Instant earliest = MeetingSlotTimes.earliestBookable();
 
 		assertThat(earliest).isBetween(before.plus(Duration.ofHours(4)), Instant.now().plus(Duration.ofHours(4)));
+	}
+
+	@Test
+	void writesADayInTheReadersLanguage() {
+		LocalDate day = LocalDate.of(2026, 12, 15);
+
+		assertThat(MeetingSlotTimes.formatDayForPeople(day, AppLanguage.TR)).isEqualTo("15 Aralık Salı");
+		assertThat(MeetingSlotTimes.formatDayForPeople(day, AppLanguage.EN)).isEqualTo("Tuesday, 15 December");
 	}
 
 	@Test
