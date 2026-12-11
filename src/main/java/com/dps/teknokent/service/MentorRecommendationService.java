@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,31 +61,27 @@ public class MentorRecommendationService {
 	// model that actually produced the embeddings.
 	private final AiProperties aiProperties;
 	private final MentorEmailAccess mentorEmailAccess;
-
-	public MentorRecommendationResult recommend(RecommendMentorsRequest request) {
-		return rank(request, request.excludedMentorId() == null
-				? mentorProfileService.findAll()
-				: mentorProfileService.findAllExcept(request.excludedMentorId()));
-	}
+	private final MentorIntakeService mentorIntakeService;
 
 	/**
 	 * What a mentee is offered: ranked among their program's accepted mentors when they are in a program, with
-	 * e-mails only where {@link MentorEmailAccess} allows.
+	 * e-mails only where {@link MentorEmailAccess} allows. A mentor who takes no new request from their startup is
+	 * offered only when no one else is left, so the few places go to mentors who can be asked; the directory still
+	 * lists everyone.
 	 */
 	public MentorRecommendationResult recommendFor(UUID actorId, RecommendMentorsRequest request) {
-		return mentorEmailAccess.asSeenBy(actorId, rankFor(actorId, request));
+		List<MentorProfileResponse> mentors = mentorIntakeService.markedFor(actorId, reachable(actorId, request));
+		List<MentorProfileResponse> open = mentors.stream().filter(mentor -> mentor.requestBlock() == null).toList();
+		return mentorEmailAccess.asSeenBy(actorId, rank(request, open.isEmpty() ? mentors : open));
 	}
 
-	private MentorRecommendationResult rankFor(UUID actorId, RecommendMentorsRequest request) {
+	private List<MentorProfileResponse> reachable(UUID actorId, RecommendMentorsRequest request) {
 		return menteeProgramService.reachableMentorIds(actorId)
-				.map(ids -> {
-					Set<UUID> pool = new HashSet<>(ids);
-					if (request.excludedMentorId() != null) {
-						pool.remove(request.excludedMentorId());
-					}
-					return recommendAmong(request, pool);
-				})
-				.orElseGet(() -> recommend(request));
+				.map(this::poolProfiles)
+				.orElseGet(mentorProfileService::findAll)
+				.stream()
+				.filter(mentor -> !mentor.id().equals(request.excludedMentorId()))
+				.toList();
 	}
 
 	/** Ranks only {@code mentorIds}: a program's mentor pool when a coordinator matches one of its teams. */

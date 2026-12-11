@@ -17,6 +17,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,6 @@ import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -286,10 +286,12 @@ class ProgramMatchingServiceTest {
 		when(recommendationService.poolProfiles(offered)).thenReturn(List.of(
 				profile(nihan, "Haftada 2 saat", List.of("Pazarlama deneyimi")),
 				profile(kerem, null, List.of("Satış deneyimi"))));
-		when(mentorshipRepository.countOrganizationsByMentor(eq(offered), any()))
-				.thenReturn(List.of(load(nihan.getId(), 3)));
-		// Kerem works with one team through an accepted request, which made no mentorship row.
-		when(coordinatorProgramService.acceptedRequestLoad(offered)).thenReturn(Map.of(kerem.getId(), 1L));
+		UUID lumen = UUID.randomUUID();
+		UUID kavun = UUID.randomUUID();
+		UUID nova = UUID.randomUUID();
+		when(coordinatorProgramService.mentorTeams(offered)).thenReturn(Map.of(
+				nihan.getId(), Set.of(lumen, kavun, nova),
+				kerem.getId(), Set.of(lumen)));
 		MentorProfile ownLimit = new MentorProfile();
 		ownLimit.setId(nihan.getId());
 		ownLimit.setMenteeCapacity(3);
@@ -633,20 +635,6 @@ class ProgramMatchingServiceTest {
 	private static MentorProfileResponse profile(AppUser mentor, String availability, List<String> reasons) {
 		return new MentorProfileResponse(mentor.getId(), mentor.getFullName(), "mentor@tekno.com", "M", "CTO", "Acme",
 				availability, "", "", "", "", "", "", "", "", List.of("Pazarlama"), reasons, List.of());
-	}
-
-	private static MentorCount load(UUID mentorId, long teams) {
-		return new MentorCount() {
-			@Override
-			public UUID getMentorId() {
-				return mentorId;
-			}
-
-			@Override
-			public Long getTotal() {
-				return teams;
-			}
-		};
 	}
 
 	private void stubTeamAndPool(Organization team, AppUser mentor) {

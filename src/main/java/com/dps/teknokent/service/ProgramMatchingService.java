@@ -6,7 +6,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +43,6 @@ import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -101,11 +99,7 @@ public class ProgramMatchingService {
 			return new ProgramMatchingResponse.Suggestions(null, List.of(), List.of());
 		}
 		var ranked = recommendationService.recommendAmong(input.request(), input.pool());
-		Map<UUID, Long> load = new HashMap<>(mentorshipRepository.countOrganizationsByMentor(input.pool(), MATCHED)
-				.stream()
-				.collect(Collectors.toMap(MentorCount::getMentorId, MentorCount::getTotal)));
-		coordinatorProgramService.acceptedRequestLoad(input.pool())
-				.forEach((mentorId, teams) -> load.merge(mentorId, teams, Long::sum));
+		Map<UUID, Set<UUID>> teams = coordinatorProgramService.mentorTeams(input.pool());
 		Map<UUID, Integer> capacity = mentorProfileRepository.findAllById(input.pool()).stream()
 				.filter(profile -> profile.getMenteeCapacity() != null)
 				.collect(Collectors.toMap(profile -> profile.getId(), profile -> profile.getMenteeCapacity()));
@@ -116,7 +110,7 @@ public class ProgramMatchingService {
 				mentor.specialties(),
 				mentor.availabilityLabel() == null || mentor.availabilityLabel().isBlank() ? null
 						: mentor.availabilityLabel(),
-				load.getOrDefault(mentor.id(), 0L).intValue(),
+				teams.getOrDefault(mentor.id(), Set.of()).size(),
 				capacity.getOrDefault(mentor.id(), input.defaultCapacity()),
 				mentor.recommendationReasons() == null ? List.of() : mentor.recommendationReasons());
 		List<ProgramMatchingResponse.Candidate> recommended = ranked.mentors().stream().map(candidate).toList();

@@ -69,7 +69,6 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.BottleneckRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MeetingRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -875,9 +874,7 @@ public class CoordinatorProgramService {
 			return new CoordinatorProgramResponse.MentorDistribution(0, 0, 0, pending);
 		}
 		// Load and capacity are global: a mentor full from another program is full here too.
-		Map<UUID, Long> load = new HashMap<>(mentorshipRepository.countOrganizationsByMentor(accepted, MATCHED).stream()
-				.collect(Collectors.toMap(MentorCount::getMentorId, MentorCount::getTotal)));
-		acceptedRequestLoad(accepted).forEach((mentorId, teams) -> load.merge(mentorId, teams, Long::sum));
+		Map<UUID, Set<UUID>> teamsOf = mentorTeams(accepted);
 		Map<UUID, Integer> capacity = new HashMap<>();
 		for (MentorProfile profile : mentorProfileRepository.findAllById(accepted)) {
 			if (profile.getMenteeCapacity() != null) {
@@ -888,7 +885,7 @@ public class CoordinatorProgramService {
 		int full = 0;
 		int idle = 0;
 		for (UUID mentorId : accepted) {
-			long teams = load.getOrDefault(mentorId, 0L);
+			int teams = teamsOf.getOrDefault(mentorId, Set.of()).size();
 			// Same rule as the Mentor Havuzu: the mentor's own limit, otherwise the program's default.
 			int limit = capacity.getOrDefault(mentorId, program.getDefaultMentorCapacity());
 			if (teams >= limit) {
@@ -997,21 +994,36 @@ public class CoordinatorProgramService {
 	}
 
 	/**
-	 * Per mentor, the teams they work with only through an accepted request still running in one of the team's
-	 * programs (see {@link #acceptedRequestPairs}), with no active or planned mentorship between them. Added to the
-	 * mentorship count it is the mentor's load, and like that count it spans every program.
+	 * The teams each mentor works with now, in every program: those with an active or planned mentorship, and those
+	 * working through an accepted request. Their number is the load a mentor's limit is compared to, everywhere.
 	 */
 	@Transactional(readOnly = true)
-	public Map<UUID, Long> acceptedRequestLoad(Collection<UUID> mentorIds) {
-		return acceptedRequestLoad(mentorIds, MATCHED);
+	public Map<UUID, Set<UUID>> mentorTeams(Collection<UUID> mentorIds) {
+		if (mentorIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Set<UUID>> teams = new HashMap<>();
+		mentorshipRepository.findTeamsByMentor(mentorIds, MATCHED).forEach(
+				pair -> teams.computeIfAbsent(pair.getMentorId(), key -> new HashSet<>())
+						.add(pair.getOrganizationId()));
+		acceptedRequestTeams(mentorIds, MATCHED)
+				.forEach((mentorId, asked) -> teams.computeIfAbsent(mentorId, key -> new HashSet<>()).addAll(asked));
+		return teams;
 	}
 
 	/**
-	 * As {@link #acceptedRequestLoad(Collection)}, for a count of mentorships in {@code counted}: a pair with a
-	 * mentorship in one of those statuses is already in that count, so its request adds nothing.
+	 * Per mentor, how many teams they work with only through an accepted request still running in one of the team's
+	 * programs (see {@link #acceptedRequestPairs}), in every program. A pair with a mentorship in one of
+	 * {@code counted} is left out, for adding to a count of those mentorships.
 	 */
 	@Transactional(readOnly = true)
 	public Map<UUID, Long> acceptedRequestLoad(Collection<UUID> mentorIds, Collection<MentorshipStatus> counted) {
+		return acceptedRequestTeams(mentorIds, counted).entrySet().stream()
+				.collect(Collectors.toMap(Map.Entry::getKey, entry -> (long) entry.getValue().size()));
+	}
+
+	private Map<UUID, Set<UUID>> acceptedRequestTeams(Collection<UUID> mentorIds,
+			Collection<MentorshipStatus> counted) {
 		if (mentorIds.isEmpty()) {
 			return Map.of();
 		}
@@ -1048,8 +1060,7 @@ public class CoordinatorProgramService {
 				}
 			}
 		}
-		return teamsByMentor.entrySet().stream()
-				.collect(Collectors.toMap(Map.Entry::getKey, entry -> (long) entry.getValue().size()));
+		return teamsByMentor;
 	}
 
 	/**

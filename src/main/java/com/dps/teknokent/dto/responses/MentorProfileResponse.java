@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.dps.teknokent.domain.MeetingFrequency;
 import com.dps.teknokent.domain.MentorLanguage;
+import com.dps.teknokent.domain.MentorRequestBlock;
 import com.dps.teknokent.domain.PrepFileRequirement;
 import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.util.TextUtils;
@@ -50,7 +51,9 @@ public record MentorProfileResponse(
 		List<MentorExperienceResponse> experiences,
 		List<String> offerings,
 		@Nullable StudentProfileResponse studentProfile,
-		List<MentorEducationResponse> educations) {
+		List<MentorEducationResponse> educations,
+		// For the mentee reading it: why this mentor takes no new request from their startup, null when they do.
+		@Nullable MentorRequestBlock requestBlock) {
 
 	/** Without schools, for callers that build a response from parts. */
 	public MentorProfileResponse(UUID id, String fullName, String email, String initials, String professionalTitle,
@@ -69,7 +72,7 @@ public record MentorProfileResponse(
 				startupStages, specialties, recommendationReasons, recommendationEvidence, menteeCapacity, about,
 				defaultMeetingDurationMinutes, meetingBufferMinutes, meetingFrequency, prepFileRequirement, languages,
 				activeMenteeCount, completedMentorshipCount, programNames, programs, experiences, offerings,
-				studentProfile, List.of());
+				studentProfile, List.of(), null);
 	}
 
 	/** Without a student profile, for callers that build a response from parts. */
@@ -88,7 +91,7 @@ public record MentorProfileResponse(
 				startupStages, specialties, recommendationReasons, recommendationEvidence, menteeCapacity, about,
 				defaultMeetingDurationMinutes, meetingBufferMinutes, meetingFrequency, prepFileRequirement, languages,
 				activeMenteeCount, completedMentorshipCount, programNames, programs, experiences, offerings, null,
-				List.of());
+				List.of(), null);
 	}
 
 	// Recommendation ranking and its tests build profiles from the matching fields alone.
@@ -119,7 +122,7 @@ public record MentorProfileResponse(
 				List.copyOf(profile.getLanguages()), 0, 0, List.of(), List.of(),
 				profile.getExperiences().stream().map(MentorExperienceResponse::fromEntity).toList(),
 				List.copyOf(profile.getOfferings()), StudentProfileResponse.fromEntity(profile),
-				profile.getEducations().stream().map(MentorEducationResponse::fromEntity).toList());
+				profile.getEducations().stream().map(MentorEducationResponse::fromEntity).toList(), null);
 	}
 
 	public MentorProfileResponse withActivity(long activeMentees, long completedMentorships,
@@ -130,7 +133,7 @@ public record MentorProfileResponse(
 				recommendationEvidence, menteeCapacity, about, defaultMeetingDurationMinutes, meetingBufferMinutes,
 				meetingFrequency, prepFileRequirement, languages, activeMentees, completedMentorships,
 				joinedPrograms.stream().map(MentorProgramResponse::name).toList(), List.copyOf(joinedPrograms),
-				experiences, offerings, studentProfile, educations);
+				experiences, offerings, studentProfile, educations, requestBlock);
 	}
 
 	public MentorProfileResponse withoutEmail() {
@@ -139,7 +142,7 @@ public record MentorProfileResponse(
 				experienceLevel, sectorExperience, startupStages, specialties, recommendationReasons,
 				recommendationEvidence, menteeCapacity, about, defaultMeetingDurationMinutes, meetingBufferMinutes,
 				meetingFrequency, prepFileRequirement, languages, activeMenteeCount, completedMentorshipCount,
-				programNames, programs, experiences, offerings, studentProfile, educations);
+				programNames, programs, experiences, offerings, studentProfile, educations, requestBlock);
 	}
 
 	public MentorProfileResponse withRecommendation(List<String> reasons, List<MentorEvidenceResponse> evidence) {
@@ -148,6 +151,15 @@ public record MentorProfileResponse(
 				experienceLevel, sectorExperience, startupStages, specialties, reasons, evidence, menteeCapacity,
 				about, defaultMeetingDurationMinutes, meetingBufferMinutes, meetingFrequency, prepFileRequirement,
 				languages, activeMenteeCount, completedMentorshipCount, programNames, programs, experiences,
-				offerings, studentProfile, educations);
+				offerings, studentProfile, educations, requestBlock);
+	}
+
+	public MentorProfileResponse withRequestBlock(@Nullable MentorRequestBlock block) {
+		return new MentorProfileResponse(id, fullName, email, initials, professionalTitle, company,
+				availabilityLabel, responseTimeLabel, meetingMode, communicationPreference, mentoringStyle, fitLabel,
+				experienceLevel, sectorExperience, startupStages, specialties, recommendationReasons,
+				recommendationEvidence, menteeCapacity, about, defaultMeetingDurationMinutes, meetingBufferMinutes,
+				meetingFrequency, prepFileRequirement, languages, activeMenteeCount, completedMentorshipCount,
+				programNames, programs, experiences, offerings, studentProfile, educations, block);
 	}
 }

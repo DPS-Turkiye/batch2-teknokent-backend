@@ -97,6 +97,7 @@ public class MentorshipRequestService {
 	private final NotificationPreferenceService notificationPreferenceService;
 	private final StartupAccessService startupAccessService;
 	private final MentorEmailAccess mentorEmailAccess;
+	private final MentorIntakeService mentorIntakeService;
 	private final MentorCalendarGuard mentorCalendar;
 	private final NotificationMailer notificationMailer;
 
@@ -229,6 +230,7 @@ public class MentorshipRequestService {
 				&& !menteeProgramService.acceptedMentorIds(programId.get()).contains(mentor.getId())) {
 			throw new InvalidRequestException(Texts.forRequest("error.mentorOutsideProgram"));
 		}
+		mentorIntakeService.requireOpen(mentor.getId(), organization, programId);
 		MentorshipRequest mentorshipRequest = MentorshipRequest.fromRequest(request, requester, organization, mentor);
 		programId.flatMap(programRepository::findById).ifPresent(mentorshipRequest::setProgram);
 		MentorshipRequest savedRequest = mentorshipRequestRepository.saveAndFlush(mentorshipRequest);
@@ -560,7 +562,7 @@ public class MentorshipRequestService {
 				? mentorProfileService.findAllExcept(current)
 				: mentorProfileService.findAmongExcept(
 						menteeProgramService.acceptedMentorIds(request.getProgram().getId()), current);
-		return mentorEmailAccess.asSeenBy(actorId, alternatives);
+		return mentorIntakeService.markedFor(actorId, mentorEmailAccess.asSeenBy(actorId, alternatives));
 	}
 
 	private void saveRecommendationSnapshot(

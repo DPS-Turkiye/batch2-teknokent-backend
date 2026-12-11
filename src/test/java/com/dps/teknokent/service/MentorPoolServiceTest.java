@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,6 @@ import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
 import com.dps.teknokent.repository.MentorshipRepository;
@@ -901,10 +901,11 @@ class MentorPoolServiceTest {
 		profile.setSpecialties(new ArrayList<>(List.of("Finans")));
 		profile.setMenteeCapacity(2);
 		when(mentorProfileRepository.findAllById(shown)).thenReturn(List.of(profile));
-		when(mentorshipRepository.countOrganizationsByMentor(eq(shown), any()))
-				.thenReturn(List.of(load(full.getId(), 2)));
-		// A team that works with the mentor through an accepted request has no mentorship row but is load all the same.
-		when(coordinatorProgramService.acceptedRequestLoad(shown)).thenReturn(Map.of(waiting.getId(), 1L));
+		UUID terra = UUID.randomUUID();
+		UUID lumen = UUID.randomUUID();
+		when(coordinatorProgramService.mentorTeams(shown)).thenReturn(Map.of(
+				full.getId(), Set.of(terra, lumen),
+				waiting.getId(), Set.of(UUID.randomUUID())));
 		when(programMentorRepository.findProgramNamesByMentorIds(shown, ProgramMentorStatus.ACCEPTED))
 				.thenReturn(List.of(programName(full.getId(), "METU Stars 2026"), programName(full.getId(), "BİGG")));
 
@@ -977,20 +978,6 @@ class MentorPoolServiceTest {
 		membership.setProgramId(programId);
 		membership.setStatus(status);
 		return membership;
-	}
-
-	private static MentorCount load(UUID mentorId, long teams) {
-		return new MentorCount() {
-			@Override
-			public UUID getMentorId() {
-				return mentorId;
-			}
-
-			@Override
-			public Long getTotal() {
-				return teams;
-			}
-		};
 	}
 
 	private static MentorProgramName programName(UUID mentorId, String name) {
