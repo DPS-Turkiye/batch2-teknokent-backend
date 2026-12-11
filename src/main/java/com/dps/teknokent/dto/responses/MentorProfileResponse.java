@@ -9,6 +9,7 @@ import com.dps.teknokent.domain.MeetingFrequency;
 import com.dps.teknokent.domain.MentorLanguage;
 import com.dps.teknokent.domain.PrepFileRequirement;
 import com.dps.teknokent.entity.MentorProfile;
+import com.dps.teknokent.util.TextUtils;
 
 /**
  * A mentor's profile.
@@ -104,7 +105,9 @@ public record MentorProfileResponse(
 
 	public static MentorProfileResponse fromEntity(MentorProfile profile) {
 		return new MentorProfileResponse(
-				profile.getId(), profile.getUser().getFullName(), profile.getUser().getEmail(), profile.getInitials(),
+				profile.getId(), profile.getUser().getFullName(), profile.getUser().getEmail(),
+				// From the name as it is now; the stored ones date from the day the profile was made.
+				TextUtils.initials(profile.getUser().getFullName()),
 				profile.getProfessionalTitle(), profile.getCompany(), profile.getAvailabilityLabel(),
 				profile.getResponseTimeLabel(), profile.getMeetingMode(), profile.getCommunicationPreference(),
 				profile.getMentoringStyle(), profile.getFitLabel(), profile.getExperienceLevel(),
