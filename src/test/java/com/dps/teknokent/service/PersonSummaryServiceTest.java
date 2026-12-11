@@ -151,6 +151,7 @@ class PersonSummaryServiceTest {
 		PersonSummaryResponse summary = service.summary(ADMIN_ID, mentor.getId());
 
 		assertThat(summary.jobTitle()).isEqualTo("Ürün danışmanı");
+		assertThat(summary.phone()).isEqualTo("+90 000 000 00 00");
 		assertThat(summary.mentor().company()).isEqualTo("Örnek Şirket");
 		assertThat(summary.mentor().requestsPaused()).isFalse();
 		assertThat(summary.mentor().activeMenteeCount()).isEqualTo(2);
@@ -376,9 +377,17 @@ class PersonSummaryServiceTest {
 	}
 
 	@Test
-	void theSummaryHasNoPhoneOrContactPreferences() {
+	void aPersonWithoutAPhoneComesBackWithNone() {
+		AppUser mentee = register(user(UUID.randomUUID(), UserRole.MENTEE));
+		mentee.setProgramId(OWN_PROGRAM);
+
+		assertThat(service.summary(COORDINATOR_ID, mentee.getId()).phone()).isNull();
+	}
+
+	@Test
+	void theSummaryHasNoContactPreferences() {
 		assertThat(Arrays.stream(PersonSummaryResponse.class.getRecordComponents()).map(c -> c.getName()))
-				.doesNotContain("phone", "contactPreferences");
+				.doesNotContain("contactPreferences");
 	}
 
 	@Test
