@@ -151,6 +151,10 @@ app:
     availability-week:
       enabled: ${AVAILABILITY_WEEK_MAIL_ENABLED:false}
       interval-ms: ${AVAILABILITY_WEEK_MAIL_INTERVAL_MS:300000}
+    # Mails telling a mentor's startup programs that they opened new hours; off until a deployment turns it on.
+    new-hours:
+      enabled: ${NEW_HOURS_MAIL_ENABLED:false}
+      interval-ms: ${NEW_HOURS_MAIL_INTERVAL_MS:60000}
     # Mails coordinators and admins write to a program's people; off until a deployment turns it on.
     center:
       enabled: ${EMAIL_CENTER_ENABLED:false}
