@@ -39,7 +39,8 @@ import jakarta.persistence.EntityManager;
  */
 @DataJpaTest
 @Import({ MentorProfileService.class, DomainLookupService.class, MenteeProgramService.class,
-		CoordinatorProgramService.class, MentorEmailAccess.class, AvailabilitySlotGenerator.class })
+		CoordinatorProgramService.class, MentorEmailAccess.class, MentorIntakeService.class,
+		AvailabilitySlotGenerator.class })
 class MentorAvailabilitySettingsPersistenceTest {
 
 	@Autowired

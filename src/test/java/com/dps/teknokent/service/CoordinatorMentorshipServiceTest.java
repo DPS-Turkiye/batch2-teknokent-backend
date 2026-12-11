@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,7 +54,6 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.ActionItemRepository;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipGoalRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
@@ -253,12 +253,11 @@ class CoordinatorMentorshipServiceTest {
 	}
 
 	@Test
-	void theDrawerCountsTheTeamsAMentorWorksWithThroughAcceptedRequestsInTheirLoad() {
+	void theDrawerShowsTheLoadTheMentorsLimitIsComparedTo() {
 		Mentorship lumen = mentorship(ayse, LUMEN_ID, "Lumen", MentorshipStatus.ACTIVE);
 		stubScoped(lumen);
 		stubSnapshot(List.of(lumen), List.of(), Set.of());
-		when(mentorshipRepository.countOrganizationsByMentor(any(), any())).thenReturn(List.of(load(2)));
-		when(programService.acceptedRequestLoad(List.of(AYSE_ID))).thenReturn(Map.of(AYSE_ID, 1L));
+		stubLoad(3);
 		when(mentorProfileRepository.findById(AYSE_ID)).thenReturn(Optional.empty());
 
 		assertThat(service.detail(COORDINATOR_ID, lumen.getId()).mentorLoad()).isEqualTo(3);
@@ -313,7 +312,6 @@ class CoordinatorMentorshipServiceTest {
 		when(meetingNoteRepository.findByMeetingIdIn(any())).thenReturn(List.of());
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(lumen.getId()))
 				.thenReturn(List.of(goal(true), goal(true), goal(false)));
-		when(mentorshipRepository.countOrganizationsByMentor(any(), any())).thenReturn(List.of());
 		when(mentorProfileRepository.findById(AYSE_ID)).thenReturn(Optional.empty());
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(LUMEN_ID))
 				.thenReturn(List.of(user(UUID.randomUUID(), "Deniz Ak", UserRole.MENTEE)));
@@ -343,7 +341,6 @@ class CoordinatorMentorshipServiceTest {
 		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(any(), any())).thenReturn(List.of());
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(lumen.getId()))
 				.thenReturn(List.of());
-		when(mentorshipRepository.countOrganizationsByMentor(any(), any())).thenReturn(List.of());
 		when(mentorProfileRepository.findById(AYSE_ID)).thenReturn(Optional.empty());
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(LUMEN_ID)).thenReturn(List.of());
 
@@ -513,8 +510,7 @@ class CoordinatorMentorshipServiceTest {
 		when(meetingNoteRepository.findByMeetingIdIn(
 				List.of(withOutcomes.getId(), withLiveNote.getId(), withEmptyLiveNote.getId())))
 				.thenReturn(List.of(written, MeetingNote.emptyFor(withEmptyLiveNote)));
-		when(mentorshipRepository.countOrganizationsByMentor(eq(List.of(AYSE_ID)), any()))
-				.thenReturn(List.of(load(3)));
+		stubLoad(3);
 		MentorProfile profile = new MentorProfile();
 		profile.setMenteeCapacity(5);
 		when(mentorProfileRepository.findById(AYSE_ID)).thenReturn(Optional.of(profile));
@@ -588,18 +584,9 @@ class CoordinatorMentorshipServiceTest {
 		verifyNoInteractions(programStartupRepository);
 	}
 
-	private static MentorCount load(long teams) {
-		return new MentorCount() {
-			@Override
-			public UUID getMentorId() {
-				return AYSE_ID;
-			}
-
-			@Override
-			public Long getTotal() {
-				return teams;
-			}
-		};
+	private void stubLoad(int teams) {
+		when(programService.mentorTeams(List.of(AYSE_ID))).thenReturn(Map.of(AYSE_ID,
+				Stream.generate(UUID::randomUUID).limit(teams).collect(Collectors.toSet())));
 	}
 
 	private void stubList(List<Mentorship> mentorships, List<Meeting> meetings, Set<UUID> overdueOrganizations) {

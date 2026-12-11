@@ -43,6 +43,7 @@ class MentorMatchingFallbackFlowTest {
 	private AppUser payments;
 	private AppUser growth;
 	private AppUser pending;
+	private AppUser mentee;
 
 	@BeforeEach
 	void mentors() {
@@ -55,13 +56,19 @@ class MentorMatchingFallbackFlowTest {
 		// The best keyword match on paper, but not approved: must never be suggested.
 		pending = persistMentor("Deniz Pending", UserAccountStatus.PENDING,
 				List.of("Fintech", "Payments", "Banking"), "Fintech");
+		mentee = new AppUser();
+		mentee.setEmail("mentee@mentor.test");
+		mentee.setFullName("Elif Mentee");
+		mentee.setRole(UserRole.MENTEE);
+		mentee.setStatus(UserAccountStatus.APPROVED);
+		entityManager.persist(mentee);
 		entityManager.flush();
 		entityManager.clear();
 	}
 
 	@Test
 	void fallbackRanksByTheRequestAndExplainsEachMatch() {
-		MentorRecommendationResult result = recommendations.recommend(fintechRequest(null));
+		MentorRecommendationResult result = recommendations.recommendFor(mentee.getId(), fintechRequest(null));
 
 		assertThat(result.matchingMethod()).isEqualTo(MentorMatchingMethod.DETERMINISTIC);
 		assertThat(result.matchingModel()).isEqualTo("keyword-overlap-v1");
@@ -75,7 +82,8 @@ class MentorMatchingFallbackFlowTest {
 
 	@Test
 	void theCurrentMentorIsLeftOutWhenTheTeamAsksForAnAlternative() {
-		MentorRecommendationResult result = recommendations.recommend(fintechRequest(payments.getId()));
+		MentorRecommendationResult result = recommendations.recommendFor(mentee.getId(),
+				fintechRequest(payments.getId()));
 
 		assertThat(result.mentors()).extracting(MentorProfileResponse::id).doesNotContain(payments.getId());
 	}

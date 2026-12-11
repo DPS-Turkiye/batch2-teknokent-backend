@@ -502,6 +502,6 @@ class PersonSummaryServiceTest {
 				"Ürün lideri", "Örnek Şirket", null, null, "ONLINE", null, null, null, "SENIOR", "Fintech",
 				"MVP", List.of("Ürün"), List.of(), List.of(), 3, "Ürün ekipleriyle çalışıyor.", 45, 10, null,
 				null, List.of(), 2, 5, List.of(), List.of(), List.of(), List.of("Ürün stratejisi"), null,
-				List.of());
+				List.of(), null);
 	}
 }

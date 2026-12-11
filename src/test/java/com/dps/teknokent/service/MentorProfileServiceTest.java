@@ -109,6 +109,8 @@ class MentorProfileServiceTest {
 	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	@Mock
 	private MentorEmailAccess mentorEmailAccess;
+	@Mock
+	private MentorIntakeService mentorIntakeService;
 
 	private MentorProfileService mentorProfileService;
 
@@ -122,11 +124,17 @@ class MentorProfileServiceTest {
 				mentorAvailabilitySlotRepository,
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
 				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess,
+				mentorIntakeService,
 				new AvailabilitySlotGenerator(mentorAvailabilitySlotRepository, mentorAvailabilityExceptionRepository));
 		// Who gets e-mails is MentorEmailAccessTest's; here the rule hands every list back as it was.
 		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), anyList()))
 				.thenAnswer(call -> call.getArgument(1));
 		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), any(MentorProfileResponse.class)))
+				.thenAnswer(call -> call.getArgument(1));
+		// Who takes new requests is MentorIntakeServiceTest's, the same way.
+		lenient().when(mentorIntakeService.markedFor(any(UUID.class), anyList()))
+				.thenAnswer(call -> call.getArgument(1));
+		lenient().when(mentorIntakeService.markedFor(any(UUID.class), any(MentorProfileResponse.class)))
 				.thenAnswer(call -> call.getArgument(1));
 	}
 

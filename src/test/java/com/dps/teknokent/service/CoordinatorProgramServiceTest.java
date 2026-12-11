@@ -22,8 +22,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -82,9 +84,9 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.BottleneckRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MeetingRepository;
-import com.dps.teknokent.repository.MentorCount;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.MentorshipRepository.MentorTeam;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
@@ -294,8 +296,8 @@ class CoordinatorProgramServiceTest {
 				List.of(actionItem(LUMEN_ID)));
 		when(programEventRepository.findByProgramIdInAndStartsAtGreaterThanEqualOrderByStartsAtAsc(anyList(), any()))
 				.thenReturn(List.of());
-		when(mentorshipRepository.countOrganizationsByMentor(anyCollection(), anyCollection()))
-				.thenReturn(List.of(count(MENTOR_ID, 2)));
+		when(mentorshipRepository.findTeamsByMentor(anyCollection(), anyCollection()))
+				.thenReturn(teams(MENTOR_ID, 2));
 		MentorProfile profile = new MentorProfile();
 		profile.setId(MENTOR_ID);
 		profile.setMenteeCapacity(2);
@@ -337,8 +339,8 @@ class CoordinatorProgramServiceTest {
 		stubProgramRows(List.of(), List.of(membership(MENTOR_ID, ProgramMentorStatus.ACCEPTED)), List.of());
 		when(programEventRepository.findByProgramIdInAndStartsAtGreaterThanEqualOrderByStartsAtAsc(anyList(), any()))
 				.thenReturn(List.of());
-		when(mentorshipRepository.countOrganizationsByMentor(anyCollection(), anyCollection()))
-				.thenReturn(List.of(count(MENTOR_ID, 2)));
+		when(mentorshipRepository.findTeamsByMentor(anyCollection(), anyCollection()))
+				.thenReturn(teams(MENTOR_ID, 2));
 		when(mentorProfileRepository.findAllById(any())).thenReturn(List.of());
 
 		var mentors = service.detail(COORDINATOR_ID, PROGRAM_ID).mentors();
@@ -1234,13 +1236,31 @@ class CoordinatorProgramServiceTest {
 				List.of(mentorship(TERRA_ID, MentorshipStatus.ACTIVE, today.minusDays(10)), kavunElsewhere));
 		stubRequests(terra, lumen, lumenAgain, kavun, otherMentor);
 
-		assertThat(service.acceptedRequestLoad(List.of(MENTOR_ID))).containsExactly(Map.entry(MENTOR_ID, 1L));
+		assertThat(service.mentorTeams(List.of(MENTOR_ID))).containsExactly(Map.entry(MENTOR_ID, Set.of(LUMEN_ID)));
+	}
+
+	@Test
+	void aMentorsTeamsAreThoseWithAMentorshipAndThoseWithARunningRequest() {
+		Program program = program(COORDINATOR_ID);
+		MentorshipRequest lumen = acceptedRequest(LUMEN_ID, MENTOR_ID, 3);
+		List<ProgramStartup> startups = List.of(startup(LUMEN_ID, 30));
+		when(mentorshipRepository.findTeamsByMentor(eq(List.of(MENTOR_ID)), anyCollection()))
+				.thenReturn(List.of(pair(MENTOR_ID, TERRA_ID)));
+		when(mentorshipRequestRepository.findByMentorIdInAndStatus(anyCollection(),
+				eq(MentorshipRequestStatus.ACCEPTED))).thenReturn(List.of(lumen));
+		when(programStartupRepository.findByOrganizationIdIn(anyCollection())).thenReturn(startups);
+		when(programRepository.findAllById(any())).thenReturn(List.of(program));
+		stubRequestRows(startups, List.of(organization(LUMEN_ID, "Lumen")), List.of());
+		stubRequests(lumen);
+
+		assertThat(service.mentorTeams(List.of(MENTOR_ID)))
+				.containsExactly(Map.entry(MENTOR_ID, Set.of(TERRA_ID, LUMEN_ID)));
 	}
 
 	@Test
 	void aMentorWithNoAcceptedRequestsAddsNoLoad() {
-		assertThat(service.acceptedRequestLoad(List.of())).isEmpty();
-		assertThat(service.acceptedRequestLoad(List.of(MENTOR_ID))).isEmpty();
+		assertThat(service.mentorTeams(List.of())).isEmpty();
+		assertThat(service.mentorTeams(List.of(MENTOR_ID))).isEmpty();
 		verify(programRepository, never()).findAllById(any());
 	}
 
@@ -1259,7 +1279,7 @@ class CoordinatorProgramServiceTest {
 		stubRequestRows(startups, List.of(organization(LUMEN_ID, "Lumen")), List.of(paused));
 		stubRequests(lumen);
 
-		assertThat(service.acceptedRequestLoad(List.of(MENTOR_ID))).containsExactly(Map.entry(MENTOR_ID, 1L));
+		assertThat(service.mentorTeams(List.of(MENTOR_ID))).containsExactly(Map.entry(MENTOR_ID, Set.of(LUMEN_ID)));
 		assertThat(service.acceptedRequestLoad(List.of(MENTOR_ID),
 				List.of(MentorshipStatus.PLANNED, MentorshipStatus.ACTIVE, MentorshipStatus.PAUSED))).isEmpty();
 	}
@@ -1291,7 +1311,7 @@ class CoordinatorProgramServiceTest {
 				.thenReturn(List.of(startup(LUMEN_ID, 30)));
 		when(programRepository.findAllById(any())).thenReturn(List.of(program));
 
-		assertThat(service.acceptedRequestLoad(List.of(MENTOR_ID))).isEmpty();
+		assertThat(service.mentorTeams(List.of(MENTOR_ID))).isEmpty();
 		verify(programStartupRepository, never()).findByProgramIdIn(anyList());
 	}
 
@@ -1639,8 +1659,10 @@ class CoordinatorProgramServiceTest {
 				List.of());
 		when(programEventRepository.findByProgramIdInAndStartsAtGreaterThanEqualOrderByStartsAtAsc(anyList(), any()))
 				.thenReturn(List.of());
-		when(mentorshipRepository.countOrganizationsByMentor(anyCollection(), anyCollection()))
-				.thenReturn(List.of(count(roomyId, 3), count(fullAtDefaultId, 4), count(fullAtOwnLimitId, 1)));
+		when(mentorshipRepository.findTeamsByMentor(anyCollection(), anyCollection()))
+				.thenReturn(Stream.of(teams(roomyId, 3), teams(fullAtDefaultId, 4), teams(fullAtOwnLimitId, 1))
+						.flatMap(List::stream)
+						.toList());
 		MentorProfile withoutOwnLimit = new MentorProfile();
 		withoutOwnLimit.setId(fullAtDefaultId);
 		MentorProfile withOwnLimit = new MentorProfile();
@@ -2047,16 +2069,20 @@ class CoordinatorProgramServiceTest {
 		};
 	}
 
-	private static MentorCount count(UUID mentorId, long total) {
-		return new MentorCount() {
+	private static List<MentorTeam> teams(UUID mentorId, int total) {
+		return Stream.generate(UUID::randomUUID).limit(total).map(team -> pair(mentorId, team)).toList();
+	}
+
+	private static MentorTeam pair(UUID mentorId, UUID organizationId) {
+		return new MentorTeam() {
 			@Override
 			public UUID getMentorId() {
 				return mentorId;
 			}
 
 			@Override
-			public Long getTotal() {
-				return total;
+			public UUID getOrganizationId() {
+				return organizationId;
 			}
 		};
 	}

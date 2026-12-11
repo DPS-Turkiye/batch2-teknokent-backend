@@ -41,6 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.MentorRequestBlock;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestMessageType;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
@@ -134,6 +135,8 @@ class MentorshipRequestServiceTest {
 	private StartupAccessService startupAccessService;
 	@Mock
 	private MentorEmailAccess mentorEmailAccess;
+	@Mock
+	private MentorIntakeService mentorIntakeService;
 	@Mock
 	private MentorCalendarGuard mentorCalendar;
 	@Mock
@@ -1142,6 +1145,26 @@ class MentorshipRequestServiceTest {
 	}
 
 	@Test
+	void create_refusesWhatTheMentorTakesNoMoreOf() {
+		UUID requesterId = UUID.fromString("00000000-0000-0000-0000-000000000101");
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000301");
+		Organization organization = organization(organizationId, "Teknokent");
+		when(domainLookupService.requireUser(requesterId))
+				.thenReturn(user(requesterId, "requester@tekno.com", "Ayşe Demir", UserRole.MENTEE));
+		when(domainLookupService.requireUser(MENTOR_ID))
+				.thenReturn(user(MENTOR_ID, "mentor@tekno.com", "Dr. Kemal Arslan", UserRole.MENTOR));
+		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		when(menteeProgramService.programOf(organization)).thenReturn(Optional.empty());
+		doThrow(new ConflictException("Kontenjan dolu.", "MENTOR_FULL"))
+				.when(mentorIntakeService).requireOpen(MENTOR_ID, organization, Optional.empty());
+
+		assertThatThrownBy(() -> mentorshipRequestService.create(
+				submission(requesterId, organizationId, MENTOR_ID)))
+				.isInstanceOf(ConflictException.class);
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
 	void create_recordsTheMenteesProgramOnTheRequest() {
 		UUID requesterId = UUID.fromString("00000000-0000-0000-0000-000000000101");
 		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000201");
@@ -1262,9 +1285,11 @@ class MentorshipRequestServiceTest {
 		when(mentorProfileService.findAllExcept(MENTOR_ID)).thenReturn(List.of(other));
 		UUID caller = signedIn(request.getMentor());
 		when(mentorEmailAccess.asSeenBy(caller, List.of(other))).thenReturn(List.of(other.withoutEmail()));
+		MentorProfileResponse shown = other.withoutEmail().withRequestBlock(MentorRequestBlock.FULL);
+		when(mentorIntakeService.markedFor(caller, List.of(other.withoutEmail()))).thenReturn(List.of(shown));
 
 		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, caller))
-				.containsExactly(other.withoutEmail());
+				.containsExactly(shown);
 		verifyNoInteractions(menteeProgramService);
 	}
 
@@ -1282,9 +1307,11 @@ class MentorshipRequestServiceTest {
 				.thenReturn(List.of(inPool));
 		UUID caller = signedIn(request.getMentor());
 		when(mentorEmailAccess.asSeenBy(caller, List.of(inPool))).thenReturn(List.of(inPool.withoutEmail()));
+		MentorProfileResponse shown = inPool.withoutEmail().withRequestBlock(MentorRequestBlock.FULL);
+		when(mentorIntakeService.markedFor(caller, List.of(inPool.withoutEmail()))).thenReturn(List.of(shown));
 
 		assertThat(mentorshipRequestService.findAlternatives(REQUEST_ID, caller))
-				.containsExactly(inPool.withoutEmail());
+				.containsExactly(shown);
 		verify(mentorProfileService, never()).findAllExcept(any());
 	}
 
