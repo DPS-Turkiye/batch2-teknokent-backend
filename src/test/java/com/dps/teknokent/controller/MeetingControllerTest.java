@@ -32,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.dps.teknokent.config.SecurityConfig;
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -43,6 +44,7 @@ import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.MeetingPreviewService;
+import com.dps.teknokent.service.MeetingRecordingService;
 import com.dps.teknokent.service.MeetingService;
 
 @WebMvcTest(MeetingController.class)
@@ -58,6 +60,8 @@ class MeetingControllerTest {
 	private MeetingService meetingService;
 	@MockitoBean
 	private MeetingPreviewService meetingPreviewService;
+	@MockitoBean
+	private MeetingRecordingService meetingRecordingService;
 
 	@Test
 	void requiresAuthenticationForMeetings() throws Exception {
@@ -106,6 +110,30 @@ class MeetingControllerTest {
 	}
 
 	@Test
+	void cancelsForTheSignedInCallerAndNeedsACategory() throws Exception {
+		UUID meetingId = UUID.randomUUID();
+
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/cancel").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"category":"SCHEDULE_CONFLICT","note":"Toplantım çakıştı"}"""))
+				.andExpect(status().isOk());
+		verify(meetingService).cancel(eq(meetingId), eq(CALLER),
+				argThat(request -> request.category() == MeetingCancelCategory.SCHEDULE_CONFLICT
+						&& "Toplantım çakıştı".equals(request.note())));
+
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/cancel").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"neden yok\"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/cancel").with(signedInAs(CALLER))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"category":"OTHER","note":"%s"}""".formatted("a".repeat(501))))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/cancel")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"OTHER\"}"))
+				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void countsWhatDeletingWouldRemoveForTheSignedInCaller() throws Exception {
 		UUID meetingId = UUID.randomUUID();
 		when(meetingService.removal(meetingId, CALLER)).thenReturn(new MeetingRemovalResponse(3, 2, 2));
@@ -138,7 +166,8 @@ class MeetingControllerTest {
 				false,
 				null,
 				null,
-				null)));
+				null,
+				null, null, null, null, null, false)));
 
 		mockMvc.perform(
 				get("/api/meetings").param("organizationId", organizationId.toString()).with(signedInAs(CALLER)))
@@ -171,7 +200,8 @@ class MeetingControllerTest {
 				false,
 				null,
 				null,
-				null)));
+				null,
+				null, null, null, null, null, false)));
 
 		mockMvc.perform(get("/api/meetings")
 				.param("organizationId", organizationId.toString())
@@ -203,7 +233,8 @@ class MeetingControllerTest {
 				false,
 				null,
 				null,
-				null)));
+				null,
+				null, null, null, null, null, false)));
 
 		mockMvc.perform(get("/api/meetings")
 				.param("mentorId", mentorId.toString())
@@ -236,7 +267,8 @@ class MeetingControllerTest {
 				false,
 				null,
 				null,
-				null));
+				null,
+				null, null, null, null, null, false));
 
 		mockMvc.perform(post("/api/meetings")
 				.with(signedInAs(CALLER))
@@ -318,6 +350,25 @@ class MeetingControllerTest {
 				.andExpect(status().isNoContent());
 
 		verify(meetingService).deleteRoom(meetingId, caller);
+	}
+
+	@Test
+	void finishesTheRecordingForTheSignedInMentor() throws Exception {
+		UUID meetingId = UUID.randomUUID();
+		UUID mentorId = UUID.randomUUID();
+
+		mockMvc.perform(post("/api/meetings/" + meetingId + "/recording/finish").with(signedInAs(mentorId)))
+				.andExpect(status().isNoContent());
+
+		verify(meetingRecordingService).finishByMentor(meetingId, mentorId);
+	}
+
+	@Test
+	void finishingARecordingNeedsASignedInCaller() throws Exception {
+		mockMvc.perform(post("/api/meetings/" + UUID.randomUUID() + "/recording/finish"))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(meetingRecordingService);
 	}
 
 	@Test

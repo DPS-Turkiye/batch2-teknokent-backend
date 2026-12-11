@@ -22,6 +22,7 @@ import software.amazon.awssdk.services.sesv2.model.Content;
 import software.amazon.awssdk.services.sesv2.model.Destination;
 import software.amazon.awssdk.services.sesv2.model.EmailContent;
 import software.amazon.awssdk.services.sesv2.model.Message;
+import software.amazon.awssdk.services.sesv2.model.MessageHeader;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 
 @Slf4j
@@ -70,7 +71,7 @@ public class MailService {
 
 	/** Sends right away and says whether SES accepted it; a bounce reported later is not seen here. */
 	public boolean sendNow(String to, String subject, String body) {
-		return isConfigured() && to != null && !to.isBlank() && send(to, subject, body, null);
+		return isConfigured() && to != null && !to.isBlank() && send(to, subject, body, null, null);
 	}
 
 	public void sendAfterCommit(String to, String subject, String body) {
@@ -85,11 +86,22 @@ public class MailService {
 	/** As above, with an HTML twin of {@code body} for mail programs that show it; {@code body} stays the text part. */
 	public void sendAfterCommit(String to, String subject, String body, @Nullable String html,
 			BooleanSupplier wanted) {
+		sendAfterCommit(to, subject, body, html, wanted, null);
+	}
+
+	/**
+	 * As above, for a mail the reader can turn off: {@code unsubscribePath} is the app page where they do, sent as
+	 * the List-Unsubscribe header that mail programs show as an "unsubscribe" link. That page needs a sign-in, so
+	 * there is no List-Unsubscribe-Post: one-click unsubscribe would need an address that works without one.
+	 */
+	public void sendAfterCommit(String to, String subject, String body, @Nullable String html,
+			BooleanSupplier wanted, @Nullable String unsubscribePath) {
 		if (fromAddress.isEmpty() || to == null || to.isBlank()) {
 			return;
 		}
+		String unsubscribe = unsubscribePath == null ? null : link(unsubscribePath);
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-			sendIfWanted(to, subject, body, html, wanted);
+			sendIfWanted(to, subject, body, html, wanted, unsubscribe);
 			return;
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -100,11 +112,11 @@ public class MailService {
 				try {
 					afterCommitExecutor.execute(() -> {
 						waitForTurn();
-						sendIfWanted(to, subject, body, html, wanted);
+						sendIfWanted(to, subject, body, html, wanted, unsubscribe);
 					});
 				} catch (RejectedExecutionException shuttingDown) {
 					// Only while shutting down; this inline send does hold the connection.
-					sendIfWanted(to, subject, body, html, wanted);
+					sendIfWanted(to, subject, body, html, wanted, unsubscribe);
 				}
 			}
 		});
@@ -130,31 +142,31 @@ public class MailService {
 	}
 
 	private void sendIfWanted(String to, String subject, String body, @Nullable String html,
-			BooleanSupplier wanted) {
+			BooleanSupplier wanted, @Nullable String unsubscribeUrl) {
 		try {
 			if (wanted.getAsBoolean()) {
-				send(to, subject, body, html);
+				send(to, subject, body, html, unsubscribeUrl);
 			}
 		} catch (RuntimeException error) {
 			log.warn("Email to {} failed: {}", to, error.getMessage());
 		}
 	}
 
-	private boolean send(String to, String subject, String body, @Nullable String html) {
+	private boolean send(String to, String subject, String body, @Nullable String html,
+			@Nullable String unsubscribeUrl) {
 		Body.Builder content = Body.builder().text(utf8(body));
 		if (html != null) {
 			content.html(utf8(html));
+		}
+		Message.Builder message = Message.builder().subject(utf8(subject)).body(content.build());
+		if (unsubscribeUrl != null) {
+			message.headers(MessageHeader.builder().name("List-Unsubscribe").value("<" + unsubscribeUrl + ">").build());
 		}
 		try {
 			sesClient.sendEmail(SendEmailRequest.builder()
 					.fromEmailAddress(fromAddress)
 					.destination(Destination.builder().toAddresses(to.trim()).build())
-					.content(EmailContent.builder()
-							.simple(Message.builder()
-									.subject(utf8(subject))
-									.body(content.build())
-									.build())
-							.build())
+					.content(EmailContent.builder().simple(message.build()).build())
 					.build());
 			return true;
 		} catch (SdkException e) {

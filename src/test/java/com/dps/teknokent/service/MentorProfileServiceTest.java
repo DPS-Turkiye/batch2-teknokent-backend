@@ -26,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 
@@ -120,7 +121,8 @@ class MentorProfileServiceTest {
 				mentorProfileRepository, mentorAvailabilityRuleRepository, mentorAvailabilityExceptionRepository,
 				mentorAvailabilitySlotRepository,
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
-				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess);
+				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess,
+				new AvailabilitySlotGenerator(mentorAvailabilitySlotRepository, mentorAvailabilityExceptionRepository));
 		// Who gets e-mails is MentorEmailAccessTest's; here the rule hands every list back as it was.
 		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), anyList()))
 				.thenAnswer(call -> call.getArgument(1));
@@ -796,7 +798,7 @@ class MentorProfileServiceTest {
 		MentorAvailabilityRule rule = new MentorAvailabilityRule();
 		rule.setId(ruleId);
 		rule.setMentor(mentorUser);
-		when(mentorAvailabilityRuleRepository.findByIdAndMentorId(ruleId, mentorId))
+		when(mentorAvailabilityRuleRepository.findLockedByIdAndMentorId(ruleId, mentorId))
 				.thenReturn(Optional.of(rule));
 
 		MentorAvailabilitySlot free = slotAt(mentorUser, Instant.now().plusSeconds(7200));
@@ -828,6 +830,18 @@ class MentorProfileServiceTest {
 
 		assertThat(settings.menteeCapacity()).isNull();
 		assertThat(settings.defaultMeetingDurationMinutes()).isEqualTo(45);
+	}
+
+	@Test
+	void defaultMeetingDurationMinutes_isTheMentorsOwnLengthAndEmptyWithoutAProfile() {
+		MentorProfile profile = profile();
+		profile.setDefaultMeetingDurationMinutes(30);
+		when(mentorProfileRepository.findOneById(mentorId)).thenReturn(Optional.of(profile));
+		UUID noProfile = UUID.randomUUID();
+		when(mentorProfileRepository.findOneById(noProfile)).thenReturn(Optional.empty());
+
+		assertThat(mentorProfileService.defaultMeetingDurationMinutes(mentorId)).isEqualTo(OptionalInt.of(30));
+		assertThat(mentorProfileService.defaultMeetingDurationMinutes(noProfile)).isEmpty();
 	}
 
 	@Test
@@ -1062,7 +1076,7 @@ class MentorProfileServiceTest {
 	void deleteAvailabilityRule_reportsARuleThatIsNotThisMentors() {
 		UUID ruleId = UUID.randomUUID();
 		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor());
-		when(mentorAvailabilityRuleRepository.findByIdAndMentorId(ruleId, mentorId)).thenReturn(Optional.empty());
+		when(mentorAvailabilityRuleRepository.findLockedByIdAndMentorId(ruleId, mentorId)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> mentorProfileService.deleteAvailabilityRule(mentorId, ruleId))
 				.isInstanceOf(ResourceNotFoundException.class)
@@ -1202,7 +1216,7 @@ class MentorProfileServiceTest {
 		when(mentorProfileRepository.findOneById(mentorId)).thenReturn(Optional.of(profile));
 		when(mentorAvailabilityRuleRepository.findByMentorIdOrderByDayOfWeekAscStartTimeAsc(mentorId))
 				.thenReturn(List.of(oldRule));
-		when(mentorAvailabilityRuleRepository.findByIdAndMentorId(oldRuleId, mentorId))
+		when(mentorAvailabilityRuleRepository.findLockedByIdAndMentorId(oldRuleId, mentorId))
 				.thenReturn(Optional.of(oldRule));
 		when(mentorAvailabilitySlotRepository.findByRuleIdAndStartsAtAfter(eq(oldRuleId), any(Instant.class)))
 				.thenReturn(List.of(oldFreeSlot));

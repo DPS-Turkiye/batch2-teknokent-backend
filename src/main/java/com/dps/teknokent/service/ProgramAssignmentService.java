@@ -29,6 +29,7 @@ import com.dps.teknokent.domain.ProgramAssignmentSubmissionState;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateProgramAssignmentRequest;
+import com.dps.teknokent.dto.requests.GradeProgramAssignmentRequest;
 import com.dps.teknokent.dto.requests.UpdateProgramAssignmentRequest;
 import com.dps.teknokent.dto.responses.ProgramAssignmentResponse;
 import com.dps.teknokent.entity.ActionItem;
@@ -223,6 +224,66 @@ public class ProgramAssignmentService {
 		}
 	}
 
+	/**
+	 * Grades one team's copy with a 0-100 score, a note, or both; a later save replaces the grade. Any team of the
+	 * program may be graded whatever it has handed in, and also once the program is archived. Every mentee of the
+	 * team is told, on the first grade and on each change; a save that changes nothing tells nobody.
+	 */
+	@Transactional
+	public ProgramAssignmentResponse grade(UUID actorId, UUID programId, UUID assignmentId, UUID organizationId,
+			GradeProgramAssignmentRequest request) {
+		Program program = coordinatorProgramService.requireManagedProgram(actorId, programId);
+		ProgramAssignment assignment = requireAssignmentOf(program, assignmentId);
+		// Validation has already refused a fraction or a value outside 0-100.
+		Integer score = request.score() == null ? null : request.score().intValueExact();
+		String note = TextUtils.normalizeOptional(request.note());
+		if (score == null && note == null) {
+			throw new InvalidRequestException(Texts.forRequest("error.programAssignmentGradeEmpty"));
+		}
+		List<Organization> teams = teamsOf(program.getId());
+		// A team that has left the program is no longer in its list, so it is not graded through it either.
+		Organization team = teams.stream()
+				.filter(candidate -> candidate.getId().equals(organizationId))
+				.findFirst()
+				.orElseThrow(() -> new ResourceNotFoundException("Team not found: " + organizationId));
+		ActionItem copy = actionItemRepository
+				.findByProgramAssignmentIdAndOrganizationId(assignment.getId(), team.getId())
+				.orElseThrow(() -> new ResourceNotFoundException("Team copy not found: " + organizationId));
+
+		if (!Objects.equals(score, copy.getGradeScore()) || !Objects.equals(note, copy.getGradeNote())) {
+			boolean regrade = copy.getGradedAt() != null;
+			AppUser actor = appUserRepository.findById(actorId)
+					.orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorId));
+			// Grading writes the copy, which moves its last change; a hand-in dated by that must keep its time.
+			if (handedIn(copy, assignment)) {
+				pinHandInTime(copy);
+			}
+			copy.setGradeScore(score);
+			copy.setGradeNote(note);
+			copy.setGradedBy(actor);
+			copy.setGradedAt(clock.instant());
+			actionItemRepository.flush();
+			tellGraded(copy, team, assignment.getTitle(), score, regrade, actorId);
+		}
+		return describe(List.of(assignment), teams).getFirst();
+	}
+
+	private void tellGraded(ActionItem copy, Organization team, String title, @Nullable Integer score,
+			boolean regrade, UUID actorId) {
+		String titleKey = regrade ? "notification.programTaskGradeChanged.title"
+				: "notification.programTaskGraded.title";
+		appUserRepository.findByOrganizationIdOrderByFullNameAsc(team.getId()).stream()
+				.filter(member -> member.has(UserRole.MENTEE) && !member.getId().equals(actorId))
+				.forEach(member -> notificationService.createAndMail(
+						member,
+						NotificationCategory.TASK_ASSIGNED,
+						Texts.get(member, titleKey),
+						score == null
+								? Texts.get(member, "notification.programTaskGraded.noteBody", title)
+								: Texts.get(member, "notification.programTaskGraded.scoreBody", title, score),
+						"/startup/process?assignment=" + copy.getId()));
+	}
+
 	private ProgramAssignment requireAssignmentOf(Program program, UUID assignmentId) {
 		return programAssignmentRepository.findById(assignmentId)
 				.filter(found -> found.getProgramId().equals(program.getId()))
@@ -357,7 +418,11 @@ public class ProgramAssignmentService {
 							stateOf(item, assignment, today),
 							handedIn(item, assignment) ? handedInAt(item) : null,
 							item.getSubmissionDocumentId(),
-							filenames.get(item.getSubmissionDocumentId())))
+							filenames.get(item.getSubmissionDocumentId()),
+							item.getGradeScore(),
+							item.getGradeNote(),
+							item.getGradedBy() == null ? null : item.getGradedBy().getFullName(),
+							item.getGradedAt()))
 					.sorted(BY_TEAM_NAME)
 					.toList();
 			Map<ProgramAssignmentSubmissionState, Long> counts = standing.stream()

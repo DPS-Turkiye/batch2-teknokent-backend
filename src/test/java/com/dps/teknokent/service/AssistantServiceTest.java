@@ -125,6 +125,47 @@ class AssistantServiceTest {
 	}
 
 	@Test
+	void hadBotSinceCountsOnlyABotTheProviderMadeForTheRoomSinceThen() {
+		java.time.Instant since = java.time.Instant.parse("2026-12-09T14:58:00Z");
+		when(providerClient.findLatestBot("google_meet", "abc-defg-hij")).thenReturn(null,
+				new ProviderBotSummary(61L, "google_meet", "abc-defg-hij", "completed", "left_alone",
+						since.minusSeconds(60)),
+				new ProviderBotSummary(62L, "google_meet", "abc-defg-hij", "active", null, since),
+				new ProviderBotSummary(63L, "google_meet", "abc-defg-hij", "active", null, null));
+
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isFalse();
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isFalse();
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isTrue();
+		// An undated bot is taken as this meeting's, so an unclear answer closes the meeting as before.
+		assertThat(assistantService.hadBotSince("google_meet", "abc-defg-hij", since)).isTrue();
+	}
+
+	@Test
+	void addAdHocBotAsksFirstWhenTheMeetingIsAlreadyOver() {
+		allowed();
+		running();
+		when(accessService.sessionOver(new MeetingUrlParser.Parsed("google_meet", "abc-defg-hij"))).thenReturn(true);
+
+		assertThatThrownBy(() -> assistantService.addAdHocBot(CALLER, new AddBotRequest(URL)))
+				.isInstanceOfSatisfying(ConflictException.class,
+						conflict -> assertThat(conflict.code()).isEqualTo(AssistantService.MEETING_ENDED))
+				.hasMessageContaining("saati geçti");
+		verify(providerClient, never()).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void addAdHocBotSendsToAnOverMeetingOnceTheCallerConfirms() {
+		allowed();
+		running();
+		when(capacityService.capacity()).thenReturn(1);
+		when(providerClient.sendBot("google_meet", "abc-defg-hij", URL))
+				.thenReturn(new ProviderBotResponse("bot-1", "requested", "New meeting bot"));
+
+		assertThat(assistantService.addAdHocBot(CALLER, new AddBotRequest(URL, true)).id()).isEqualTo("bot-1");
+		verify(accessService, never()).sessionOver(any());
+	}
+
+	@Test
 	void addAdHocBotLeavesTheSlotsOfBookedRecordingsDueWithinTheHour() {
 		allowed();
 		running("aaa-bbbb-ccc");
@@ -224,11 +265,13 @@ class AssistantServiceTest {
 	@Test
 	void stopBotForACallerStopsTheBotAndClosesTheMeeting() {
 		allowed();
+		UUID closed = UUID.randomUUID();
+		when(meetingService.markBotStopped("abc-defg-hij")).thenReturn(List.of(closed));
 
-		assistantService.stopBot(CALLER, "google_meet", "abc-defg-hij");
+		AssistantService.StoppedRoom room = assistantService.stopBot(CALLER, "google_meet", "abc-defg-hij");
 
 		verify(providerClient).stopBot("google_meet", "abc-defg-hij");
-		verify(meetingService).markBotStopped("abc-defg-hij");
+		assertThat(room).isEqualTo(new AssistantService.StoppedRoom("google_meet", "abc-defg-hij", List.of(closed)));
 	}
 
 	@Test

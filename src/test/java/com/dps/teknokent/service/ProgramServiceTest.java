@@ -487,16 +487,13 @@ class ProgramServiceTest {
 	}
 
 	@Test
-	void decideMentorRequestAcceptsAMentorsRequestAndTellsThem() {
-		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
+	void settleMentorRequestAcceptsAMentorsRequestAndTellsThem() {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
 		ProgramMentor request = membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.MENTOR);
-		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(request));
 
-		programService.decideMentorRequest(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID, true);
+		programService.settleMentorRequest(program(), MENTOR_ID, true);
 
 		assertThat(request.getStatus()).isEqualTo(ProgramMentorStatus.ACCEPTED);
 		assertThat(request.getDecidedAt()).isNotNull();
@@ -506,32 +503,15 @@ class ProgramServiceTest {
 
 	// A coordinator's own invitation is the mentor's to answer, not the coordinator's.
 	@Test
-	void decideMentorRequestRefusesToDecideACoordinatorsInvitation() {
-		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+	void settleMentorRequestRefusesToDecideACoordinatorsInvitation() {
 		ProgramMentor invitation = membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.COORDINATOR);
 		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(invitation));
 
-		assertThatThrownBy(() -> programService.decideMentorRequest(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID, true))
+		assertThatThrownBy(() -> programService.settleMentorRequest(program(), MENTOR_ID, true))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("cannot be decided");
 		assertThat(invitation.getStatus()).isEqualTo(ProgramMentorStatus.PENDING);
-	}
-
-	@Test
-	void decideMentorRequestRefusesAnotherCoordinator() {
-		UUID otherCoordinatorId = UUID.fromString("00000000-0000-0000-0000-0000000000c2");
-		AppUser other = coordinator();
-		other.setId(otherCoordinatorId);
-		when(domainLookupService.requireUser(otherCoordinatorId)).thenReturn(other);
-		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programCoordinatorRepository.existsByProgramIdAndUserId(PROGRAM_ID, otherCoordinatorId))
-				.thenReturn(false);
-
-		assertThatThrownBy(() -> programService.decideMentorRequest(otherCoordinatorId, PROGRAM_ID, MENTOR_ID, true))
-				.isInstanceOf(InvalidRequestException.class)
-				.hasMessageContaining("Only the program coordinator");
 	}
 
 	@Test
@@ -546,6 +526,57 @@ class ProgramServiceTest {
 		var result = programService.list(MENTOR_ID);
 
 		assertThat(result).extracting(ProgramResponse::id).containsExactly(PROGRAM_ID);
+	}
+
+	@Test
+	void listGivesAMentorTheStartupsOnlyOfTheProgramsWhosePoolTheyAreIn() {
+		Program other = program();
+		other.setId(OTHER_PROGRAM_ID);
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(program(), other));
+		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID, OTHER_PROGRAM_ID)))
+				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED),
+						membershipOf(MENTOR_ID, OTHER_PROGRAM_ID, ProgramMentorStatus.PENDING)));
+		when(programMentorRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(MENTOR_ID,
+				ProgramMentorStatus.ACCEPTED)).thenReturn(List.of(
+						membershipOf(MENTOR_ID, PROGRAM_ID,
+								ProgramMentorStatus.ACCEPTED)));
+		when(programStartupRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
+				.thenReturn(List.of(assignment(PROGRAM_ID)));
+		when(organizationRepository.findAllById(any())).thenReturn(List.of(mentee(null).getOrganization()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator(), mentor()));
+
+		var result = programService.list(MENTOR_ID);
+
+		assertThat(result).extracting(ProgramResponse::id).containsExactly(PROGRAM_ID, OTHER_PROGRAM_ID);
+		assertThat(result.get(0).startups()).extracting(OrganizationResponse::name).containsExactly("NovaMed AI");
+		assertThat(result.get(1).startups()).isEmpty();
+		assertThat(result.get(1).mentors()).singleElement()
+				.satisfies(row -> assertThat(row.status()).isEqualTo(ProgramMentorStatus.PENDING));
+	}
+
+	@Test
+	void listGivesAMentorInNoPoolNoStartupAndAsksForNone() {
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
+
+		assertThat(programService.list(MENTOR_ID)).singleElement()
+				.satisfies(program -> assertThat(program.startups()).isEmpty());
+		verify(programStartupRepository, never()).findByProgramIdInOrderByCreatedAtAsc(any());
+	}
+
+	@Test
+	void requestToJoinAnswersWithoutTheProgramsStartups() {
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator(), mentor()));
+		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
+				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.PENDING)));
+
+		assertThat(programService.requestToJoin(MENTOR_ID, PROGRAM_ID).startups()).isEmpty();
+		verify(programStartupRepository, never()).findByProgramIdInOrderByCreatedAtAsc(any());
 	}
 
 	@Test

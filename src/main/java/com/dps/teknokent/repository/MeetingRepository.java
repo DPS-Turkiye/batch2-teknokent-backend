@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,7 +15,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 
 public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
@@ -32,7 +35,18 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	long countByOrganizationIdAndStatusAndScheduledAtAfter(UUID organizationId, MeetingStatus status,
 			Instant threshold);
 
-	Optional<Meeting> findByMentorshipRequestId(UUID mentorshipRequestId);
+	/**
+	 * The request's meeting unless it was cancelled: a cancelled meeting stays on record and the request may be booked
+	 * again, and {@code uq_meeting_mentorship_request} keeps only one that is not cancelled.
+	 */
+	@Query("select m from Meeting m where m.mentorshipRequest.id = :requestId"
+			+ " and m.status <> com.dps.teknokent.domain.MeetingStatus.CANCELLED")
+	Optional<Meeting> findLiveByMentorshipRequestId(@Param("requestId") UUID mentorshipRequestId);
+
+	boolean existsByMentorshipRequestIdAndStatusNot(UUID mentorshipRequestId, MeetingStatus status);
+
+	boolean existsByMentorshipRequestIsNullAndMentorIdAndOrganizationIdAndStatusNot(UUID mentorId,
+			UUID organizationId, MeetingStatus status);
 
 	List<Meeting> findByMentorshipRequestIdIn(Collection<UUID> mentorshipRequestIds);
 
@@ -63,6 +77,11 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	boolean existsByOrganizationIdAndScheduledAtAndReminderSentAtIsNotNull(UUID organizationId, Instant scheduledAt);
 
+	boolean existsByMentorIdAndScheduledAtAndDayReminderSentAtIsNotNull(UUID mentorId, Instant scheduledAt);
+
+	boolean existsByOrganizationIdAndScheduledAtAndDayReminderSentAtIsNotNull(UUID organizationId,
+			Instant scheduledAt);
+
 	/** Every copy of the session a mentor planned for that start, on all the mentors' calendars. */
 	List<Meeting> findByCreatedByIdAndScheduledAt(UUID createdById, Instant scheduledAt);
 
@@ -76,13 +95,29 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	List<Meeting> findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus status, String meetLinkFragment);
 
-	Optional<Meeting> findByMentorIdAndOrganizationIdAndScheduledAt(
-			UUID mentorId, UUID organizationId, Instant scheduledAt);
-
 	List<Meeting> findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant until);
 
 	List<Meeting> findByTranscribeRequestedTrueAndBotDispatchedAtIsNotNullAndStatus(MeetingStatus status);
+
+	/** Cancelled meetings whose bot had already been sent, cancelled since {@code since}: the bots to call back. */
+	List<Meeting> findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(MeetingStatus status, Instant since);
+
+	/**
+	 * Cancels one meeting if it is still scheduled and has not started; 0 when it was cancelled, held or started
+	 * meanwhile, so a second click or a race changes nothing and tells no one twice.
+	 */
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Meeting m set m.status = com.dps.teknokent.domain.MeetingStatus.CANCELLED,
+			m.cancelledAt = :at, m.cancelledBy = :by, m.cancelCategory = :category, m.cancelNote = :note,
+			m.cancelledLate = case when m.scheduledAt < :lateBefore then true else false end, m.updatedAt = :at
+			where m.id = :id and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED
+			and m.scheduledAt > :at""")
+	int cancelIfUpcoming(@Param("id") UUID id, @Param("by") AppUser by,
+			@Param("category") MeetingCancelCategory category, @Param("note") @Nullable String note,
+			@Param("at") Instant at, @Param("lateBefore") Instant lateBefore);
 
 	/** An upcoming meeting that has no link yet. */
 	interface MissingLink {
@@ -121,8 +156,27 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	@Modifying
 	@Query("""
 			update Meeting m set m.botDispatchedAt = :at, m.updatedAt = :at
-			where m.id in :ids and m.botDispatchedAt is null""")
+			where m.id in :ids and m.botDispatchedAt is null
+			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
 	int markBotDispatched(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
+
+	/** A bot sent again to a room it left early; it is judged again only after its join grace. */
+	@Transactional
+	@Modifying
+	@Query("""
+			update Meeting m set m.botDispatchedAt = :at, m.updatedAt = :at
+			where m.id in :ids and m.botDispatchedAt is not null
+			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+	int markBotResent(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
+
+	/** A send that never produced a bot goes back to the dispatcher, which sends again while the slot lasts. */
+	@Transactional
+	@Modifying
+	@Query("""
+			update Meeting m set m.botDispatchedAt = null, m.updatedAt = :at
+			where m.id in :ids and m.botDispatchedAt is not null
+			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+	int clearBotDispatched(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 
 	// The dispatcher sends bots a few minutes early; a link that is already over then says nothing about this meeting.
 	@Transactional
@@ -137,7 +191,15 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant to);
 
-	@EntityGraph(attributePaths = "mentorshipRequest")
+	/**
+	 * Takes PostgreSQL's transaction-level advisory lock {@code key}, waiting while another transaction holds it; it is
+	 * let go when the transaction ends. Always 1.
+	 */
+	@Query(value = "SELECT COUNT(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS taken", nativeQuery = true)
+	long lockRecordedBookings(@Param("key") long key);
+
+	/** With each meeting's request and mentor: every caller reads the mentor's name, one select each otherwise. */
+	@EntityGraph(attributePaths = { "mentorshipRequest", "mentor" })
 	List<Meeting> findByOrganizationIdInOrderByScheduledAtDesc(Collection<UUID> organizationIds);
 
 	/** Meetings the mentor confirmed as held, starting in [from, until). */
@@ -146,6 +208,9 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			Collection<UUID> organizationIds, Instant from, Instant until);
 
 	List<Meeting> findByStatusAndReminderSentAtIsNullAndScheduledAtBetween(
+			MeetingStatus status, Instant from, Instant until);
+
+	List<Meeting> findByStatusAndDayReminderSentAtIsNullAndScheduledAtBetween(
 			MeetingStatus status, Instant from, Instant until);
 
 	/** A mentor's sessions confirmed as held, for their achievement badges. */

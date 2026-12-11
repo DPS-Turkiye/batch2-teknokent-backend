@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dps.teknokent.dto.requests.CancelMeetingRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingBatchRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.dto.requests.InviteMeetingGuestRequest;
@@ -29,6 +30,7 @@ import com.dps.teknokent.dto.responses.MeetingRemovalResponse;
 import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MeetingPreviewService;
+import com.dps.teknokent.service.MeetingRecordingService;
 import com.dps.teknokent.service.MeetingService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,6 +45,7 @@ public class MeetingController {
 
 	private final MeetingService meetingService;
 	private final MeetingPreviewService meetingPreviewService;
+	private final MeetingRecordingService meetingRecordingService;
 
 	/**
 	 * The caller's own meetings as a mentor ({@code mentorId}), or a startup's ({@code organizationId}) for its team
@@ -113,6 +116,16 @@ public class MeetingController {
 		return meetingService.confirmHeld(id, CurrentActor.resolve(mentorId), true);
 	}
 
+	/**
+	 * The mentor ended the meeting or opened its evaluation: the recording bot leaves and the transcript and report
+	 * follow. Only the meeting's mentor; a meeting without a bot in it is left as it is.
+	 */
+	@PostMapping("/{id}/recording/finish")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void finishRecording(@PathVariable UUID id, @RequestParam(required = false) UUID mentorId) {
+		meetingRecordingService.finishByMentor(id, CurrentActor.resolve(mentorId));
+	}
+
 	@DeleteMapping("/{id}/held")
 	public MeetingResponse undoHeld(@PathVariable UUID id, @RequestParam(required = false) UUID mentorId) {
 		return meetingService.confirmHeld(id, CurrentActor.resolve(mentorId), false);
@@ -155,6 +168,12 @@ public class MeetingController {
 			@RequestParam(required = false) UUID actorId,
 			@RequestBody InviteMeetingGuestRequest request) {
 		return meetingService.inviteGuest(id, CurrentActor.resolve(actorId), request);
+	}
+
+	/** Either side cancels a meeting that has not started; the caller is always the signed-in account. */
+	@PostMapping("/{id}/cancel")
+	public MeetingResponse cancel(@PathVariable UUID id, @Valid @RequestBody CancelMeetingRequest request) {
+		return meetingService.cancel(id, CurrentActor.resolve(null), request);
 	}
 
 	/** How many calendar entries deleting this meeting would remove for the caller; it changes nothing. */

@@ -1,5 +1,7 @@
 package com.dps.teknokent.service;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -11,6 +13,9 @@ import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.Program;
+import com.dps.teknokent.entity.ProgramMentor;
+import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
@@ -82,6 +87,37 @@ public class StartupAccessService {
 						PersonAccessService.ONGOING_MENTORSHIPS)
 				|| programMentorRepository.countAcceptedForOrganization(actor.getId(), organizationId,
 						ProgramMentorStatus.ACCEPTED) > 0;
+	}
+
+	/**
+	 * The startups a non-admin may list (an admin lists every one): those in the programs a coordinator runs, the same
+	 * programs as {@link CoordinatorProgramService#managedPrograms}, and the ones {@link #mentors} lets a mentor read.
+	 */
+	@Transactional(readOnly = true)
+	public Set<UUID> listableStartupIds(AppUser actor) {
+		Set<UUID> programIds = new HashSet<>();
+		Set<UUID> startupIds = new HashSet<>();
+		if (actor.has(UserRole.COORDINATOR)) {
+			ProgramCoordination.programsOf(actor.getId(), programRepository, programCoordinatorRepository).stream()
+					.map(Program::getId)
+					.forEach(programIds::add);
+		}
+		if (actor.has(UserRole.MENTOR)) {
+			programMentorRepository
+					.findByMentorIdAndStatusOrderByCreatedAtDesc(actor.getId(), ProgramMentorStatus.ACCEPTED).stream()
+					.map(ProgramMentor::getProgramId)
+					.forEach(programIds::add);
+			startupIds.addAll(mentorshipRequestRepository.findOrganizationIdsByMentorIdAndStatusIn(actor.getId(),
+					PersonAccessService.LIVE_REQUESTS));
+			startupIds.addAll(mentorshipRepository.findOrganizationIdsByMentorIdAndStatusIn(actor.getId(),
+					PersonAccessService.ONGOING_MENTORSHIPS));
+		}
+		if (!programIds.isEmpty()) {
+			programStartupRepository.findByProgramIdIn(programIds).stream()
+					.map(ProgramStartup::getOrganizationId)
+					.forEach(startupIds::add);
+		}
+		return startupIds;
 	}
 
 	/**

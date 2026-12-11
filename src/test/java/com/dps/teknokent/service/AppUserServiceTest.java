@@ -3,11 +3,13 @@ package com.dps.teknokent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -26,6 +28,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.ContactPreference;
+import com.dps.teknokent.domain.ProgramMentorInvitedBy;
+import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateOrganizationMemberRequest;
@@ -37,11 +41,13 @@ import com.dps.teknokent.dto.responses.UserResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.OrganizationPendingMember;
+import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.OrganizationPendingMemberRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
+import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.security.LoginProvisioner;
 import com.dps.teknokent.util.InviteCodeGenerator;
 
@@ -86,6 +92,9 @@ class AppUserServiceTest {
 
 	@Mock
 	private StartupAccessService startupAccessService;
+
+	@Mock
+	private ProgramMentorRepository programMentorRepository;
 
 	@InjectMocks
 	private AppUserService appUserService;
@@ -492,7 +501,7 @@ class AppUserServiceTest {
 		organization.setFounder(founder);
 
 		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
-		when(domainLookupService.requireUser(founderId)).thenReturn(founder);
+		when(appUserRepository.findByIdForUpdate(founderId)).thenReturn(Optional.of(founder));
 		when(appUserRepository.save(founder)).thenReturn(founder);
 		when(organizationRepository.findByFounderId(founderId)).thenReturn(Optional.of(organization));
 		when(inviteCodeGenerator.nextUnique(any())).thenReturn("ABCD2345");
@@ -516,7 +525,7 @@ class AppUserServiceTest {
 		mentor.setStatus(UserAccountStatus.PENDING);
 
 		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
-		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentorId)).thenReturn(Optional.of(mentor));
 		when(appUserRepository.save(mentor)).thenReturn(mentor);
 		when(organizationRepository.findByFounderId(mentorId)).thenReturn(Optional.empty());
 
@@ -538,7 +547,7 @@ class AppUserServiceTest {
 		mentor.setStatus(UserAccountStatus.PENDING);
 
 		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
-		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor);
+		when(appUserRepository.findByIdForUpdate(mentorId)).thenReturn(Optional.of(mentor));
 		when(appUserRepository.save(mentor)).thenReturn(mentor);
 
 		var result = appUserService.decideStatus(mentorId,
@@ -547,6 +556,62 @@ class AppUserServiceTest {
 		assertThat(result.user().status()).isEqualTo(UserAccountStatus.REJECTED);
 		assertThat(result.inviteCode()).isNull();
 		verify(organizationRepository, never()).findByFounderId(any());
+	}
+
+	@Test
+	void decideStatus_rejectingAMentorDeclinesTheProgramApplicationsStillWaiting() {
+		UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000812");
+		AppUser admin = user(adminId, "admin@teknokent.demo", "Demo Administrator", UserRole.ADMIN);
+		AppUser mentor = user(mentorId, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		mentor.setStatus(UserAccountStatus.PENDING);
+		ProgramMentor applied = waitingMembership(mentorId, ProgramMentorInvitedBy.MENTOR);
+		ProgramMentor invited = waitingMembership(mentorId, ProgramMentorInvitedBy.COORDINATOR);
+
+		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
+		when(appUserRepository.findByIdForUpdate(mentorId)).thenReturn(Optional.of(mentor));
+		when(appUserRepository.save(mentor)).thenReturn(mentor);
+		when(programMentorRepository.findByMentorIdAndStatusOrderByCreatedAtDesc(mentorId,
+				ProgramMentorStatus.PENDING)).thenReturn(List.of(applied, invited));
+
+		appUserService.decideStatus(mentorId, new DecideAccountStatusRequest(adminId, UserAccountStatus.REJECTED));
+
+		assertThat(List.of(applied, invited)).allSatisfy(membership -> {
+			assertThat(membership.getStatus()).isEqualTo(ProgramMentorStatus.REJECTED);
+			assertThat(membership.getDecidedAt()).isNotNull();
+		});
+		verify(programMentorRepository).save(applied);
+		verify(programMentorRepository).save(invited);
+		verify(notificationService).createAndMail(eq(mentor), any(), any(), any());
+		verifyNoMoreInteractions(notificationService);
+	}
+
+	@Test
+	void decideStatus_approvingAMentorLeavesTheirProgramApplicationsToTheCoordinators() {
+		UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000812");
+		AppUser admin = user(adminId, "admin@teknokent.demo", "Demo Administrator", UserRole.ADMIN);
+		AppUser mentor = user(mentorId, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		mentor.setStatus(UserAccountStatus.PENDING);
+
+		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
+		when(appUserRepository.findByIdForUpdate(mentorId)).thenReturn(Optional.of(mentor));
+		when(appUserRepository.save(mentor)).thenReturn(mentor);
+
+		appUserService.decideStatus(mentorId, new DecideAccountStatusRequest(adminId, UserAccountStatus.APPROVED));
+
+		verifyNoInteractions(programMentorRepository);
+	}
+
+	private static ProgramMentor waitingMembership(UUID mentorId, ProgramMentorInvitedBy invitedBy) {
+		ProgramMentor membership = new ProgramMentor();
+		membership.setId(UUID.randomUUID());
+		membership.setProgramId(UUID.randomUUID());
+		membership.setMentorId(mentorId);
+		membership.setStatus(ProgramMentorStatus.PENDING);
+		membership.setInvitedBy(invitedBy);
+		membership.setCreatedAt(Instant.now());
+		return membership;
 	}
 
 	@Test
@@ -571,7 +636,7 @@ class AppUserServiceTest {
 		AppUser target = user(targetId, "ayse@startup.com", "Ayşe Demir", UserRole.MENTEE);
 
 		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
-		when(domainLookupService.requireUser(targetId)).thenReturn(target);
+		when(appUserRepository.findByIdForUpdate(targetId)).thenReturn(Optional.of(target));
 
 		assertThatThrownBy(() -> appUserService.decideStatus(
 				targetId, new DecideAccountStatusRequest(adminId, UserAccountStatus.APPROVED)))
@@ -585,7 +650,11 @@ class AppUserServiceTest {
 		UUID targetId = UUID.fromString("00000000-0000-0000-0000-000000000811");
 		AppUser admin = user(adminId, "admin@teknokent.demo", "Demo Administrator", UserRole.ADMIN);
 
+		AppUser target = user(targetId, "ayse@startup.com", "Ayşe Demir", UserRole.MENTEE);
+		target.setStatus(UserAccountStatus.PENDING);
+
 		when(domainLookupService.requireUser(adminId)).thenReturn(admin);
+		when(appUserRepository.findByIdForUpdate(targetId)).thenReturn(Optional.of(target));
 
 		assertThatThrownBy(() -> appUserService.decideStatus(
 				targetId, new DecideAccountStatusRequest(adminId, UserAccountStatus.PENDING)))

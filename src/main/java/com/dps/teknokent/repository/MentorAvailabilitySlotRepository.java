@@ -3,6 +3,7 @@ package com.dps.teknokent.repository;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,9 +17,15 @@ public interface MentorAvailabilitySlotRepository extends JpaRepository<MentorAv
 
 	List<MentorAvailabilitySlot> findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(UUID mentorId, Instant startsAt);
 
+	Optional<MentorAvailabilitySlot> findFirstByMentorIdAndStartsAt(UUID mentorId, Instant startsAt);
+
 	boolean existsByMentorIdAndStartsAt(UUID mentorId, Instant startsAt);
 
 	List<MentorAvailabilitySlot> findByRuleIdAndStartsAtAfter(UUID ruleId, Instant startsAt);
+
+	/** When the rule's latest slot starts, booked or not; empty when it has none left. */
+	@Query("select max(slot.startsAt) from MentorAvailabilitySlot slot where slot.rule.id = :ruleId")
+	Optional<Instant> findLatestStartByRuleId(@Param("ruleId") UUID ruleId);
 
 	/**
 	 * The mentors among {@code mentorIds} with at least one slot starting in [{@code from}, {@code until}) that no

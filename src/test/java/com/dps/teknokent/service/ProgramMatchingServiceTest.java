@@ -154,7 +154,8 @@ class ProgramMatchingServiceTest {
 		assertThat(saved.getValue().getStatus()).isEqualTo(MentorshipStatus.ACTIVE);
 		assertThat(saved.getValue().getMentor()).isEqualTo(nihan);
 		assertThat(saved.getValue().getGoals()).isEqualTo("Pazarlama stratejisi");
-		assertThat(toNihan.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		// The match replaces the request to the matched mentor too: accepted, it would wait for a meeting forever.
+		assertThat(toNihan.getStatus()).isEqualTo(MentorshipRequestStatus.WITHDRAWN);
 		assertThat(toKerem.getStatus()).isEqualTo(MentorshipRequestStatus.WITHDRAWN);
 		assertThat(declined.getStatus()).isEqualTo(MentorshipRequestStatus.DECLINED);
 		verify(notificationService).create(eq(nihan), eq("Yeni mentorluk eşleşmesi"), anyString(), anyString());
@@ -495,7 +496,7 @@ class ProgramMatchingServiceTest {
 				Texts.get(founder, "notification.mentorAssigned.body", "METU Stars 2026", "Nihan Öztürk"),
 				"/mentorships");
 		verify(notificationService, never()).create(eq(advisor), anyString(), anyString(), anyString());
-		assertThat(toNihan.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		assertThat(toNihan.getStatus()).isEqualTo(MentorshipRequestStatus.WITHDRAWN);
 		verify(mentorshipRequestRepository).save(toNihan);
 		verify(mentorshipRequestRepository, never()).save(alreadyAccepted);
 	}

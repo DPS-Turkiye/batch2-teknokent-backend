@@ -56,6 +56,7 @@ import com.dps.teknokent.entity.Mentorship;
 import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
+import com.dps.teknokent.entity.ProgramAssignment;
 import com.dps.teknokent.entity.ProgramEvent;
 import com.dps.teknokent.entity.ProgramMentor;
 import com.dps.teknokent.entity.ProgramPhase;
@@ -550,14 +551,27 @@ public class CoordinatorProgramService {
 			}
 		}
 		if (!organizationIds.isEmpty()) {
+			// A program Ödev is copied to every team; its copies make one row, not one per team.
+			Set<UUID> listedAssignments = new HashSet<>();
 			for (ActionItem item : actionItemRepository.findByOrganizationIdInAndStatusNotInAndDueDateBetween(
 					organizationIds, CLOSED_ACTIONS, snapshot.today(), snapshot.today().plusDays(AGENDA_DAYS - 1))) {
-				items.add(new CoordinatorOverviewResponse.AgendaItem(
-						CoordinatorAgendaKind.ACTION,
-						item.getTitle(),
-						item.getOrganization().getName(),
-						item.getDueDate().atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant(),
-						true));
+				Instant due = item.getDueDate().atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant();
+				ProgramAssignment assignment = item.getProgramAssignment();
+				if (assignment == null) {
+					items.add(new CoordinatorOverviewResponse.AgendaItem(
+							CoordinatorAgendaKind.ACTION,
+							item.getTitle(),
+							item.getOrganization().getName(),
+							due,
+							true));
+				} else if (listedAssignments.add(assignment.getId())) {
+					items.add(new CoordinatorOverviewResponse.AgendaItem(
+							CoordinatorAgendaKind.DEADLINE,
+							assignment.getTitle(),
+							programNames.get(assignment.getProgramId()),
+							due,
+							true));
+				}
 			}
 		}
 		return items.stream()

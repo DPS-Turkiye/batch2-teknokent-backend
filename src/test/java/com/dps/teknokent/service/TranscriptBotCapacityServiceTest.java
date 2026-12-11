@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -55,6 +58,29 @@ class TranscriptBotCapacityServiceTest {
 				.isInstanceOf(ConflictException.class)
 				.hasMessageContaining(earliest);
 		assertThat(fourth.isTranscribeRequested()).isTrue();
+	}
+
+	// Two recorded bookings at the same moment are checked one after the other, so both cannot take the last bot.
+	@Test
+	void takesTheBookingLockBeforeCountingTheBots() {
+		recorded(meeting("a", TEN, 60));
+
+		capacity.requireSlot(meeting("b", TEN, 60));
+
+		InOrder order = inOrder(meetingRepository);
+		order.verify(meetingRepository).lockRecordedBookings(TranscriptBotCapacityService.BOOKING_LOCK);
+		order.verify(meetingRepository).findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(
+				eq(MeetingStatus.SCHEDULED), any(), any());
+	}
+
+	@Test
+	void takesNoLockForAMeetingWithoutTheBot() {
+		Meeting unrecorded = meeting("a", TEN, 60);
+		unrecorded.setTranscribeRequested(false);
+
+		capacity.requireSlot(unrecorded);
+
+		verify(meetingRepository, never()).lockRecordedBookings(anyLong());
 	}
 
 	@Test

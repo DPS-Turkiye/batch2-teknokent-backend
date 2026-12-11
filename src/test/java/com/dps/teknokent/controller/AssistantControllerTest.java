@@ -53,6 +53,7 @@ import com.dps.teknokent.exception.MeetingProviderException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.AssistantService;
+import com.dps.teknokent.service.MeetingRecordingService;
 
 @WebMvcTest(AssistantController.class)
 @Import(SecurityConfig.class)
@@ -63,6 +64,8 @@ class AssistantControllerTest {
 
 	@MockitoBean
 	private AssistantService assistantService;
+	@MockitoBean
+	private MeetingRecordingService meetingRecordingService;
 
 	private static final UUID CALLER = UUID.randomUUID();
 
@@ -89,6 +92,37 @@ class AssistantControllerTest {
 				.andExpect(jsonPath("$.id").value("bot-1"))
 				.andExpect(jsonPath("$.platform").value("google_meet"))
 				.andExpect(jsonPath("$.nativeMeetingId").value("abc-defg-hij"));
+	}
+
+	@Test
+	void addBotPassesTheCallersConfirmationThatTheMeetingIsOver() throws Exception {
+		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class)))
+				.thenReturn(new AddBotResponse("bot-1", "google_meet", "abc-defg-hij", "joining", "Mentor Bot"));
+
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\",\"confirmEnded\":true}"))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\"}"))
+				.andExpect(status().isCreated());
+
+		verify(assistantService).addAdHocBot(CALLER,
+				new AddBotRequest("https://meet.google.com/abc-defg-hij", true));
+		verify(assistantService).addAdHocBot(CALLER, new AddBotRequest("https://meet.google.com/abc-defg-hij"));
+	}
+
+	@Test
+	void addBotReturnsConflictWithItsCodeWhenTheMeetingIsOver() throws Exception {
+		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class)))
+				.thenThrow(new ConflictException("Bu görüşmenin saati geçti.", AssistantService.MEETING_ENDED));
+
+		mockMvc.perform(post("/api/assistant/bots").with(signedIn())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"meetingUrl\":\"https://meet.google.com/abc-defg-hij\"}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("MEETING_ENDED"));
 	}
 
 	@Test
@@ -177,7 +211,7 @@ class AssistantControllerTest {
 	@Test
 	void stopBotReturnsBadGatewayWhenTheProviderFails() throws Exception {
 		doThrow(new MeetingProviderException("Could not stop the bot"))
-				.when(assistantService).stopBot(CALLER, "google_meet", "abc-defg-hij");
+				.when(meetingRecordingService).stopByParticipant(CALLER, "google_meet", "abc-defg-hij");
 
 		mockMvc.perform(delete("/api/assistant/bots/google_meet/abc-defg-hij").with(signedIn()))
 				.andExpect(status().isBadGateway())
@@ -187,7 +221,7 @@ class AssistantControllerTest {
 	@Test
 	void aConflictOrABadRequestKeepsItsOwnStatusInsteadOfBecomingABadGateway() throws Exception {
 		doThrow(new ConflictException("Kayıt botu şu anda başka bir görüşmede."))
-				.when(assistantService).stopBot(CALLER, "google_meet", "abc-defg-hij");
+				.when(meetingRecordingService).stopByParticipant(CALLER, "google_meet", "abc-defg-hij");
 		when(assistantService.getTranscript(CALLER, "google_meet", "abc-defg-hij"))
 				.thenThrow(new InvalidRequestException("Geçersiz istek."));
 
@@ -204,7 +238,7 @@ class AssistantControllerTest {
 		mockMvc.perform(delete("/api/assistant/bots/google_meet/abc-defg-hij").with(signedIn()))
 				.andExpect(status().isNoContent());
 
-		verify(assistantService).stopBot(CALLER, "google_meet", "abc-defg-hij");
+		verify(meetingRecordingService).stopByParticipant(CALLER, "google_meet", "abc-defg-hij");
 	}
 
 	@Test
@@ -229,7 +263,7 @@ class AssistantControllerTest {
 		when(assistantService.getTranscript(CALLER, "google_meet", "abc-defg-hij")).thenThrow(forbidden);
 		when(assistantService.addAdHocBot(eq(CALLER), any(AddBotRequest.class))).thenThrow(forbidden);
 		when(assistantService.generateMeetingReport(CALLER, "google_meet", "abc-defg-hij")).thenThrow(forbidden);
-		doThrow(forbidden).when(assistantService).stopBot(CALLER, "google_meet", "abc-defg-hij");
+		doThrow(forbidden).when(meetingRecordingService).stopByParticipant(CALLER, "google_meet", "abc-defg-hij");
 
 		mockMvc.perform(get("/api/assistant/transcripts/google_meet/abc-defg-hij").with(signedIn()))
 				.andExpect(status().isForbidden());

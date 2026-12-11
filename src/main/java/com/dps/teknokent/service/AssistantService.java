@@ -46,6 +46,8 @@ public class AssistantService {
 
 	/** Code of the 409 the frontend shows as "every recording slot is busy". */
 	public static final String RECORDING_SLOTS_FULL = "RECORDING_SLOTS_FULL";
+	/** Code of the 409 the frontend answers with "this meeting is over; send the bot anyway?". */
+	public static final String MEETING_ENDED = "MEETING_ENDED";
 
 	private final MeetingProviderClient providerClient;
 	private final MeetingReportService meetingReportService;
@@ -76,6 +78,9 @@ public class AssistantService {
 			if (existing != null) {
 				return existing;
 			}
+		}
+		if (!alreadyThere && !Boolean.TRUE.equals(request.confirmEnded()) && accessService.sessionOver(parsed)) {
+			throw new ConflictException(Texts.forRequest("error.meetingAlreadyEnded"), MEETING_ENDED);
 		}
 		// ponytail: no lock, so two requests at the same moment can both pass, and a meeting booked later does not see
 		// ad-hoc bots; the dispatcher's retry on Vexa's 429 covers that until a shared ledger is worth it.
@@ -202,13 +207,18 @@ public class AssistantService {
 	}
 
 	/** Stops the meeting's bot and closes the meeting, as its recording has ended. */
-	public void stopBot(UUID callerId, String platform, String nativeMeetingId) {
+	public StoppedRoom stopBot(UUID callerId, String platform, String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
 		fromProvider("Could not stop the bot", () -> {
 			stopBot(parsed.platform(), parsed.nativeMeetingId());
 			return null;
 		});
-		meetingService.markBotStopped(parsed.nativeMeetingId());
+		return new StoppedRoom(parsed.platform(), parsed.nativeMeetingId(),
+				meetingService.markBotStopped(parsed.nativeMeetingId()));
+	}
+
+	/** The room whose bot was stopped, and the meetings that closed with it. */
+	public record StoppedRoom(String platform, String nativeMeetingId, List<UUID> closedMeetingIds) {
 	}
 
 	/**
@@ -244,6 +254,19 @@ public class AssistantService {
 
 	public @Nullable ProviderBotDetails botDetails(String platform, String nativeMeetingId) {
 		return providerClient.getBot(platform, nativeMeetingId);
+	}
+
+	/** Whether the provider created a bot for this room at or after {@code since}; an undated bot counts as one. */
+	boolean hadBotSince(String platform, String nativeMeetingId, Instant since) {
+		ProviderBotSummary latest = providerClient.findLatestBot(platform, nativeMeetingId);
+		return latest != null && (latest.createdAt() == null || !latest.createdAt().isBefore(since));
+	}
+
+	/** Why the meeting's newest bot stopped, as the provider words it, or null when it has none or cannot say. */
+	@Nullable
+	String latestCompletionReason(String platform, String nativeMeetingId) {
+		ProviderBotSummary latest = providerClient.findLatestBot(platform, nativeMeetingId);
+		return latest == null ? null : latest.completionReason();
 	}
 
 	private static String normalized(@Nullable String value) {

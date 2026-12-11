@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -24,6 +25,8 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
 	Optional<Organization> findByIdForUpdate(@Param("id") UUID id);
 
 	Optional<Organization> findByFounderId(UUID founderId);
+
+	List<Organization> findByIdIn(Collection<UUID> ids, Sort sort);
 
 	/** The startup a code opens, by id only, so it can be first read under its lock. */
 	@Query("select o.id from Organization o where o.inviteCode = :code")

@@ -2,12 +2,15 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -22,17 +25,23 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.client.HttpClientErrorException;
 
 import com.dps.teknokent.domain.AiFeature;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.dto.provider.ProviderBotDetails;
 import com.dps.teknokent.dto.provider.ProviderBotStatusResponse;
+import com.dps.teknokent.dto.provider.ProviderBotSummary;
 import com.dps.teknokent.dto.provider.ProviderRunningBot;
 import com.dps.teknokent.dto.provider.ProviderTranscriptResponse;
 import com.dps.teknokent.dto.provider.ProviderTranscriptSegment;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
 import com.dps.teknokent.entity.Meeting;
+import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -51,6 +60,12 @@ class MeetingTranscriptBotWatchdogTest {
 	private MeetingAssistantShareService shareService;
 	@Mock
 	private TranscriptCleanupService transcriptCleanupService;
+	@Mock
+	private AppUserRepository appUserRepository;
+	@Mock
+	private NotificationService notificationService;
+	@Mock
+	private PlatformTransactionManager transactionManager;
 
 	private MeetingTranscriptBotWatchdog watchdog;
 
@@ -60,6 +75,9 @@ class MeetingTranscriptBotWatchdogTest {
 	@BeforeEach
 	void setUp() {
 		when(transcriptCleanupService.clean(any())).thenAnswer(call -> call.getArgument(0));
+		// A bot that came and went: the provider's newest bot for the room is newer than the send.
+		when(providerClient.findLatestBot(anyString(), anyString())).thenReturn(
+				new ProviderBotSummary(57L, "google_meet", "aaa-bbbb-ccc", "completed", "stopped", now));
 		watchdog = watchdogWith(TestAiFeatures.allOn());
 	}
 
@@ -70,9 +88,10 @@ class MeetingTranscriptBotWatchdogTest {
 	private MeetingTranscriptBotWatchdog watchdogWith(AiFeatures aiFeatures, Executor reportExecutor) {
 		AssistantService assistantService = new AssistantService(providerClient, meetingReportService, null, null,
 				aiFeatures, meetingService);
-		return new MeetingTranscriptBotWatchdog(
-				meetingRepository, meetingService, assistantService, shareService, transcriptCleanupService,
-				aiFeatures, reportExecutor);
+		MeetingRecordingFinisher finisher = new MeetingRecordingFinisher(assistantService, shareService,
+				transcriptCleanupService, aiFeatures, meetingRepository, appUserRepository, notificationService,
+				reportExecutor, transactionManager);
+		return new MeetingTranscriptBotWatchdog(meetingRepository, meetingService, assistantService, finisher);
 	}
 
 	@Test
@@ -91,7 +110,7 @@ class MeetingTranscriptBotWatchdogTest {
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
 		verify(meetingService).markBotStopped("ddd-eeee-fff");
-		verify(shareService).storeGeneratedTranscript(other.getId(), List.of());
+		verify(providerClient).getTranscript("google_meet", "ddd-eeee-fff");
 	}
 
 	@Test
@@ -143,6 +162,64 @@ class MeetingTranscriptBotWatchdogTest {
 		verify(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
 		verify(shareService).storeGeneratedTranscript(eq(meetingId), any());
 		verify(shareService).storeGeneratedReport(meetingId, report());
+	}
+
+	@Test
+	void aMeetingNoBotEverReachedGoesBackToTheDispatcherInsteadOfClosing() {
+		// 9 Dec 18:00: the send was refused (the bot account was busy) but taken for "already there".
+		liveMeetings(meeting(now.minus(4, ChronoUnit.MINUTES), 45));
+		runningBots();
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc")).thenReturn(null);
+		when(meetingRepository.clearBotDispatched(List.of(meetingId), now)).thenReturn(1);
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(meetingRepository).clearBotDispatched(List.of(meetingId), now);
+		verify(meetingService, never()).markBotStopped(any());
+		verify(providerClient, never()).stopBot(anyString(), anyString());
+		verify(providerClient, never()).getTranscript(anyString(), anyString());
+	}
+
+	@Test
+	void aBotLeftFromAnEarlierMeetingInTheRoomDoesNotCountAsThisMeetingsBot() {
+		liveMeetings(meeting(now.minus(4, ChronoUnit.MINUTES), 45));
+		runningBots();
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc")).thenReturn(new ProviderBotSummary(40L,
+				"google_meet", "aaa-bbbb-ccc", "completed", "stopped", now.minus(4, ChronoUnit.DAYS)));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(meetingRepository).clearBotDispatched(List.of(meetingId), now);
+		verify(meetingService, never()).markBotStopped(any());
+	}
+
+	@Test
+	void aBotStampedJustBeforeTheSendWasMarkedStillCounts() {
+		Instant sent = now.minus(20, ChronoUnit.MINUTES);
+		liveMeetings(meeting(sent, 60));
+		runningBots();
+		providerTranscript();
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc")).thenReturn(new ProviderBotSummary(57L,
+				"google_meet", "aaa-bbbb-ccc", "completed", "stopped", sent.minusSeconds(20)));
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(meetingRepository, never()).clearBotDispatched(any(), any());
+	}
+
+	@Test
+	void closesAsBeforeWhenTheProviderCannotSayWhetherABotCame() {
+		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
+		runningBots();
+		providerTranscript();
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc"))
+				.thenThrow(new IllegalStateException("provider down"));
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(meetingRepository, never()).clearBotDispatched(any(), any());
 	}
 
 	@Test
@@ -374,7 +451,7 @@ class MeetingTranscriptBotWatchdogTest {
 	}
 
 	@Test
-	void anEmptyTranscriptIsRecordedButNoReportIsWrittenFromIt() {
+	void anEmptyTranscriptStoresNothingAndWritesNoReport() {
 		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
 		runningBots();
 		when(providerClient.getTranscript("google_meet", "aaa-bbbb-ccc"))
@@ -383,7 +460,7 @@ class MeetingTranscriptBotWatchdogTest {
 
 		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
 
-		verify(shareService).storeGeneratedTranscript(meetingId, List.of());
+		verify(shareService, never()).storeGeneratedTranscript(any(), any());
 		verify(meetingReportService, never()).generate(any());
 		verify(shareService, never()).storeGeneratedReport(any(), any());
 	}
@@ -400,6 +477,303 @@ class MeetingTranscriptBotWatchdogTest {
 
 		verify(shareService).storeGeneratedTranscript(eq(meetingId), any());
 		verify(shareService, never()).storeGeneratedReport(any(), any());
+	}
+
+	@Test
+	void callsBackTheBotOfAMeetingCancelledAfterItsBotWasSent() {
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+
+		verify(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
+	}
+
+	@Test
+	void leavesTheBotWhileAnotherMeetingInTheRoomCouldBeRunningWhateverItsStatus() {
+		Meeting cancelled = cancelledWithBot();
+		Meeting markedHeldEarly = meeting(now.minus(20, ChronoUnit.MINUTES), 60);
+		markedHeldEarly.setId(UUID.randomUUID());
+		markedHeldEarly.setStatus(MeetingStatus.COMPLETED);
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled, markedHeldEarly);
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).stopBot(any(), any());
+	}
+
+	@Test
+	void aMeetingLaterTheSameDayInTheRoomDoesNotKeepTheCancelledOnesBot() {
+		Meeting cancelled = cancelledWithBot();
+		Meeting later = meeting(now.plus(3, ChronoUnit.HOURS), 60);
+		later.setId(UUID.randomUUID());
+		later.setBotDispatchedAt(null);
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled, later);
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+	}
+
+	@Test
+	void forgetsACancelledMeetingOnceItsSlotIsOver() {
+		Meeting cancelled = cancelledWithBot();
+		cancelled.setScheduledAt(now.minus(2, ChronoUnit.HOURS));
+		cancelledMeetings(cancelled);
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).getRunningBots();
+	}
+
+	@Test
+	void triesAgainNextTickWhenTheBotCannotBeCalledBack() {
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+		doThrow(new IllegalStateException("provider down")).doNothing()
+				.when(providerClient).stopBot("google_meet", "aaa-bbbb-ccc");
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+		assertThat(watchdog.recallCancelledBots(now)).isEqualTo(1);
+	}
+
+	@Test
+	void asksTheProviderNothingWhenNoCancelledMeetingHadABot() {
+		cancelledMeetings();
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).getRunningBots();
+	}
+
+	@Test
+	void doesNotStopABotThatAlreadyLeft() {
+		Meeting cancelled = cancelledWithBot();
+		cancelledMeetings(cancelled);
+		roomMeetings(cancelled);
+		runningBots();
+
+		assertThat(watchdog.recallCancelledBots(now)).isZero();
+
+		verify(providerClient, never()).stopBot(any(), any());
+	}
+
+	@Test
+	void sendsTheBotAgainWhenItLeftBeforeAnyoneSpoke() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(providerClient).sendBot("google_meet", "aaa-bbbb-ccc", "https://meet.google.com/aaa-bbbb-ccc");
+		verify(meetingRepository).markBotResent(List.of(meetingId), now);
+		verify(meetingService, never()).markBotStopped(any());
+		verify(shareService, never()).storeGeneratedTranscript(any(), any());
+	}
+
+	@Test
+	void sendsTheBotAgainWhenNobodyCameBeforeItGaveUp() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("startup_alone");
+		silentTranscript();
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(meetingRepository).markBotResent(List.of(meetingId), now);
+	}
+
+	@Test
+	void stillJudgesTheRoomWhenTheResentBotIsAlreadyThere() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+		when(providerClient.sendBot(any(), any(), any())).thenThrow(HttpClientErrorException.create(
+				HttpStatus.CONFLICT, "Conflict", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(meetingRepository).markBotResent(List.of(meetingId), now);
+	}
+
+	@Test
+	void closesTheMeetingWhenTheBotLeftAfterPeopleHadSpoken() {
+		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("left_alone");
+		providerTranscript();
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+		when(meetingReportService.generate(any())).thenReturn(report());
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(providerClient, never()).sendBot(any(), any(), any());
+		verify(shareService).storeGeneratedReport(meetingId, report());
+	}
+
+	@Test
+	void doesNotSendBackABotSomeoneInTheCallRemoved() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("evicted");
+		silentTranscript();
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(providerClient, never()).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void closesAsBeforeWhenTheProviderCannotSayWhyTheBotLeft() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc"))
+				.thenThrow(new IllegalStateException("provider down"));
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(providerClient, never()).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void doesNotSendTheBotAgainWhenTooLittleOfTheSlotIsLeft() {
+		liveMeetings(meeting(now.minus(56, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(providerClient, never()).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void givesUpOnAnEmptyRoomAfterThreeMoreBots() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		for (int tick = 0; tick < 3; tick++) {
+			assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+		}
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(providerClient, times(3)).sendBot(any(), any(), any());
+	}
+
+	@Test
+	void countsARefusedSendSoARoomTheProviderKeepsRefusingIsClosed() {
+		liveMeetings(meeting(now.minus(5, ChronoUnit.MINUTES), 60));
+		runningBots();
+		latestBotEnded("join_failure");
+		silentTranscript();
+		when(providerClient.sendBot(any(), any(), any())).thenThrow(new IllegalStateException("provider down"));
+		when(meetingService.markBotStopped("aaa-bbbb-ccc")).thenReturn(List.of(meetingId));
+
+		for (int tick = 0; tick < 3; tick++) {
+			assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+		}
+		assertThat(watchdog.closeFinishedMeetings(now)).isEqualTo(1);
+
+		verify(meetingRepository, never()).markBotResent(any(), any());
+	}
+
+	@Test
+	void sendsAGroupSessionsBotAgainForEverySeat() {
+		Meeting first = meeting(now.minus(5, ChronoUnit.MINUTES), 60);
+		Meeting second = meeting(now.minus(5, ChronoUnit.MINUTES), 90);
+		second.setId(UUID.randomUUID());
+		liveMeetings(first, second);
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(providerClient).sendBot("google_meet", "aaa-bbbb-ccc", "https://meet.google.com/aaa-bbbb-ccc");
+		verify(meetingRepository).markBotResent(List.of(meetingId, second.getId()), now);
+	}
+
+	@Test
+	void aRoomStartsWithAFreshCountOnceItsMeetingWasClosedElsewhere() {
+		Meeting meeting = meeting(now.minus(5, ChronoUnit.MINUTES), 60);
+		liveMeetings(meeting);
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+		for (int tick = 0; tick < 3; tick++) {
+			watchdog.closeFinishedMeetings(now);
+		}
+		liveMeetings();
+		watchdog.closeFinishedMeetings(now);
+		liveMeetings(meeting);
+
+		assertThat(watchdog.closeFinishedMeetings(now)).isZero();
+
+		verify(providerClient, times(4)).sendBot(any(), any(), any());
+		verify(meetingService, never()).markBotStopped(any());
+	}
+
+	@Test
+	void theResentBotIsNotJudgedByWhoTheOldOneSaw() {
+		liveMeetings(meeting(now.minus(20, ChronoUnit.MINUTES), 60));
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+		when(providerClient.getBot("google_meet", "aaa-bbbb-ccc"))
+				.thenReturn(details("active", List.of("Sudenaz Yılmaz")))
+				.thenReturn(details("active", List.of()));
+		watchdog.closeFinishedMeetings(now);
+		watchdog.closeFinishedMeetings(now.plus(30, ChronoUnit.SECONDS));
+		runningBots();
+		latestBotEnded("left_alone");
+		silentTranscript();
+		watchdog.closeFinishedMeetings(now.plus(60, ChronoUnit.SECONDS));
+		runningBots(new ProviderRunningBot("google_meet", "aaa-bbbb-ccc", "running"));
+
+		assertThat(watchdog.closeFinishedMeetings(now.plus(150, ChronoUnit.SECONDS))).isZero();
+
+		verify(providerClient).sendBot(any(), any(), any());
+		verify(meetingService, never()).markBotStopped(any());
+	}
+
+	private void latestBotEnded(String reason) {
+		when(providerClient.findLatestBot("google_meet", "aaa-bbbb-ccc")).thenReturn(new ProviderBotSummary(58L,
+				"google_meet", "aaa-bbbb-ccc", "completed", reason, now.minus(4, ChronoUnit.MINUTES)));
+	}
+
+	private void silentTranscript() {
+		when(providerClient.getTranscript("google_meet", "aaa-bbbb-ccc"))
+				.thenReturn(new ProviderTranscriptResponse(List.of()));
+	}
+
+	private void roomMeetings(Meeting... meetings) {
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase("aaa-bbbb-ccc")).thenReturn(List.of(meetings));
+	}
+
+	private void cancelledMeetings(Meeting... meetings) {
+		when(meetingRepository.findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(
+				MeetingStatus.CANCELLED, now.minus(4, ChronoUnit.HOURS))).thenReturn(List.of(meetings));
+	}
+
+	private Meeting cancelledWithBot() {
+		Meeting meeting = meeting(now.minus(2, ChronoUnit.MINUTES), 60);
+		meeting.setScheduledAt(now.plus(3, ChronoUnit.MINUTES));
+		meeting.setStatus(MeetingStatus.CANCELLED);
+		meeting.setCancelledAt(now.minus(1, ChronoUnit.MINUTES));
+		return meeting;
 	}
 
 	private void liveMeetings(Meeting... meetings) {

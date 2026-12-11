@@ -140,7 +140,7 @@ class MatchProposalMailServiceTest {
 				"Ayşe Demir ↔ Lumen", TEN, "Deniz Ak");
 
 		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-		verify(mailService).sendAfterCommit(anyString(), anyString(), body.capture(), any());
+		verify(mailService).sendAfterCommit(anyString(), anyString(), body.capture(), any(), any(), any());
 		assertThat(body.getValue()).contains("Deniz Ak görüşmeniz için yeni bir saat önerdi:");
 	}
 
@@ -169,7 +169,7 @@ class MatchProposalMailServiceTest {
 				.run(context -> context.getBean(MatchProposalMailService.class).send(reader,
 						NotificationCategory.GENERAL, "mail.matchedWithTeam", "/mentor-dashboard", "METU Stars",
 						"Lumen"));
-		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), any());
+		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), any(), any(), any());
 	}
 
 	@Test
@@ -179,7 +179,7 @@ class MatchProposalMailServiceTest {
 		sendProposal();
 
 		ArgumentCaptor<BooleanSupplier> wanted = ArgumentCaptor.forClass(BooleanSupplier.class);
-		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), wanted.capture());
+		verify(mailService).sendAfterCommit(anyString(), anyString(), anyString(), any(), wanted.capture(), any());
 		verifyNoInteractions(preferences);
 		assertThat(wanted.getValue().getAsBoolean()).isFalse();
 	}
@@ -199,13 +199,14 @@ class MatchProposalMailServiceTest {
 
 	@Test
 	void aFailureWhilePreparingTheMailNeverReachesTheAction() {
-		doThrow(new IllegalStateException("broken")).when(mailService).sendAfterCommit(any(), any(), any(), any());
+		doThrow(new IllegalStateException("broken")).when(mailService).sendAfterCommit(any(), any(), any(), any(),
+				any(), any());
 
 		assertThatCode(this::sendProposal).doesNotThrowAnyException();
 	}
 
 	private void verifyMailed(String subject, String body) {
-		verify(mailService).sendAfterCommit(eq("ayse@tekno.test"), eq(subject), eq(body), any());
+		verify(mailService).sendAfterCommit(eq("ayse@tekno.test"), eq(subject), eq(body), any(), any(), any());
 	}
 
 	private void sendProposal() {

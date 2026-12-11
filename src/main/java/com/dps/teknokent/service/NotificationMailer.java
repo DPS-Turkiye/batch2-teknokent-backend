@@ -22,6 +22,9 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class NotificationMailer {
 
+	/** The app page with the e-mail switches, where an "unsubscribe" link in a mail program leads. */
+	static final String NOTIFICATION_SETTINGS_PATH = "/settings/notifications";
+
 	private final MailService mailService;
 	private final NotificationPreferenceService notificationPreferenceService;
 
@@ -55,12 +58,11 @@ public class NotificationMailer {
 			String subject = Texts.get(reader, key + ".subject", shown);
 			String body = Texts.get(reader, key + ".body", shown);
 			BooleanSupplier wanted = () -> notificationPreferenceService.allowsEmail(readerId, category);
-			if (button) {
-				mailService.sendAfterCommit(reader.getEmail(), subject, body,
-						EmailHtml.textWithButton(body, link, Texts.get(reader, key + ".button", shown)), wanted);
-			} else {
-				mailService.sendAfterCommit(reader.getEmail(), subject, body, wanted);
-			}
+			String html = button
+					? EmailHtml.textWithButton(body, link, Texts.get(reader, key + ".button", shown))
+					: null;
+			mailService.sendAfterCommit(reader.getEmail(), subject, body, html, wanted,
+					NOTIFICATION_SETTINGS_PATH);
 		} catch (RuntimeException failure) {
 			log.warn("Mail {} for user {} could not be prepared", key, reader.getId(), failure);
 		}

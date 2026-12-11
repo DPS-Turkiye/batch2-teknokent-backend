@@ -187,7 +187,7 @@ public class ProgramMatchingService {
 				team);
 		matched.setProgram(program);
 		mentorshipRepository.save(matched);
-		closeOpenRequests(team, mentorId);
+		closeOpenRequests(team);
 		notificationService.create(
 				mentor,
 				Texts.get(mentor, "notification.matchedWithTeam.title"),
@@ -316,18 +316,17 @@ public class ProgramMatchingService {
 		return new Need(MatchNeedSource.NONE, null, null);
 	}
 
-	/** A request to the matched mentor counts as accepted; the ones to other mentors are withdrawn. */
-	private void closeOpenRequests(Organization team, UUID mentorId) {
+	/**
+	 * The match replaces every open request, so they are all withdrawn. One to the matched mentor used to be marked
+	 * accepted, but no meeting was ever booked for it, so it waited in the mentor's Talepler with nothing to do.
+	 */
+	private void closeOpenRequests(Organization team) {
 		for (MentorshipRequest request : mentorshipRequestRepository
 				.findByOrganizationIdOrderByCreatedAtDesc(team.getId())) {
 			if (!OPEN_REQUEST.contains(request.getStatus())) {
 				continue;
 			}
-			if (request.getMentor() != null && request.getMentor().getId().equals(mentorId)) {
-				request.setStatus(MentorshipRequestStatus.ACCEPTED);
-			} else {
-				request.withdraw();
-			}
+			request.withdraw();
 			mentorshipRequestRepository.save(request);
 		}
 	}

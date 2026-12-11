@@ -80,6 +80,8 @@ class MeetingProposalServiceTest {
 	private NotificationService notificationService;
 	@Mock
 	private MatchProposalMailService matchProposalMailService;
+	@Mock
+	private MentorCalendarGuard mentorCalendar;
 
 	@InjectMocks
 	private MeetingProposalService service;
@@ -184,6 +186,7 @@ class MeetingProposalServiceTest {
 		existing.setStatus(MeetingStatus.SCHEDULED);
 		existing.setScheduledAt(Instant.now().plus(1, ChronoUnit.DAYS));
 		existing.setReminderSentAt(Instant.now());
+		existing.setDayReminderSentAt(Instant.now());
 		existing.markNoShow(Instant.now(), "Haber vermedi");
 		MeetingProposal proposal = pending(existing.getId());
 		proposal.setMentorAcceptedAt(Instant.now());
@@ -196,6 +199,7 @@ class MeetingProposalServiceTest {
 		assertThat(response.meetingId()).isEqualTo(existing.getId());
 		assertThat(existing.getScheduledAt()).isEqualTo(nextWeek);
 		assertThat(existing.getReminderSentAt()).isNull();
+		assertThat(existing.getDayReminderSentAt()).isNull();
 		assertThat(existing.didNotTakePlace()).isFalse();
 		assertThat(existing.getNoShowNote()).isNull();
 		verify(meetingService, never()).createSettled(any());
@@ -214,6 +218,51 @@ class MeetingProposalServiceTest {
 		verify(proposalRepository, never()).save(any());
 		verify(notificationService, never()).create(any(), any(), anyString(), anyString(), anyString());
 		verify(notificationService, never()).createAndMail(any(), any(), anyString(), anyString(), anyString());
+	}
+
+	@Test
+	void aNewTimeTheMentorAlreadyHasTakenIsRefusedBeforeAnyoneIsAsked() {
+		Meeting meeting = scheduledMeeting();
+		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		doThrow(new ConflictException("taken")).when(mentorCalendar)
+				.requireFreeToPropose(mentor, meeting, nextWeek, meeting.getDurationMinutes());
+
+		assertThatThrownBy(() -> service.proposeReschedule(mentor.getId(), meeting.getId(),
+				new RescheduleMeetingRequest(null, nextWeek, null))).isInstanceOf(ConflictException.class);
+		verify(proposalRepository, never()).save(any());
+	}
+
+	@Test
+	void aCoordinatorsFirstTimeForAPairIsCheckedAgainstTheMentorsCalendar() {
+		when(coordinatorMentorshipService.requireManagedMentorship(coordinator.getId(), mentorship.getId()))
+				.thenReturn(new Scoped(mentorship, program));
+		doThrow(new ConflictException("taken")).when(mentorCalendar).requireFreeToPropose(mentor, null, nextWeek, 45);
+
+		assertThatThrownBy(() -> service.propose(coordinator.getId(), mentorship.getId(),
+				new ProposeMeetingRequest(null, nextWeek, 45, null, null))).isInstanceOf(ConflictException.class);
+		verify(proposalRepository, never()).save(any());
+	}
+
+	@Test
+	void aRescheduleWhoseTimeTheMentorTookWhileWaitingIsNotConfirmed() {
+		Instant original = Instant.now().plus(1, ChronoUnit.DAYS);
+		Meeting existing = new Meeting();
+		existing.setId(UUID.randomUUID());
+		existing.setOrganization(lumen);
+		existing.setMentor(mentor);
+		existing.setStatus(MeetingStatus.SCHEDULED);
+		existing.setScheduledAt(original);
+		MeetingProposal proposal = pending(existing.getId());
+		proposal.setMentorAcceptedAt(Instant.now());
+		when(proposalRepository.findById(proposal.getId())).thenReturn(Optional.of(proposal));
+		when(meetingRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+		doThrow(new ConflictException("taken")).when(mentorCalendar)
+				.requireFree(eq(existing), eq(nextWeek), any());
+
+		assertThatThrownBy(() -> service.accept(lead.getId(), proposal.getId())).isInstanceOf(ConflictException.class);
+		assertThat(existing.getScheduledAt()).isEqualTo(original);
+		assertThat(proposal.getStatus()).isEqualTo(MeetingProposalStatus.PENDING);
 	}
 
 	@Test

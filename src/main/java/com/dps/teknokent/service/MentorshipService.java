@@ -149,6 +149,13 @@ public class MentorshipService {
 			throw new InvalidRequestException("Selected user does not have the MENTOR role");
 		}
 
+		// A new mentorship opens the startup's profile, team and files to the mentor, so it starts only from a reach
+		// the mentor already has: a program pool the startup is in, or a live request or mentorship with it. Checked
+		// before the lookup, so an unknown id answers the same 403 and does not tell which startups exist.
+		if (!startupAccessService.mentors(mentor, request.organizationId())) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					Texts.forRequest("error.mentorshipStartupOutOfReach"));
+		}
 		Organization organization = domainLookupService.requireOrganization(request.organizationId());
 		Mentorship mentorship = Mentorship.fromRequest(
 				new CreateMentorshipRequest(

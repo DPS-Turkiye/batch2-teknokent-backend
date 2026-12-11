@@ -2,12 +2,18 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +55,7 @@ class MeetingTranscriptBotDispatcherTest {
 				any(), any(), any())).thenReturn(List.of(first, copy));
 		when(assistantService.addBot(any())).thenReturn(
 				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(2);
 
 		int sent = dispatcher.dispatchDueMeetings(now);
 
@@ -92,15 +99,120 @@ class MeetingTranscriptBotDispatcherTest {
 	@Test
 	void recordsTheMeetingAsDispatchedWhenTheProviderAlreadyHasABotThere() {
 		Instant now = Instant.parse("2026-09-02T12:00:00Z");
+		Meeting meeting = refusedWith409(now, "google_meet:aaa-bbbb-ccc");
+
+		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
+		verify(meetingRepository).markBotDispatched(List.of(meeting.getId()), now);
+		verify(meetingRepository, never()).markEndedAtProvider(any(), any());
+		verify(assistantService, never()).stopBot(anyString(), anyString());
+	}
+
+	@Test
+	void aBusyBotAccountIsNotADispatchAndTheMeetingIsTriedAgainNextTick() {
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
+		Meeting meeting = refusedWith409(now, "google_meet:xvc-cprv-bct");
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, "xvc-cprv-bct"))
+				.thenReturn(List.of(bookedRecording("https://meet.google.com/xvc-cprv-bct", now)));
+
+		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
+		assertThat(dispatcher.dispatchDueMeetings(now.plusSeconds(30))).isZero();
+
+		verify(meetingRepository, never()).markBotDispatched(any(), any());
+		verify(assistantService, times(2)).addBot(any());
+		// The other room is a booked recording that is on now, so its bot keeps the account.
+		verify(assistantService, never()).stopBot(anyString(), anyString());
+		assertThat(meeting.getBotDispatchedAt()).isNull();
+	}
+
+	@Test
+	void callsBackABotLeftInAnOldMeetingSoTheBookedRecordingCanStart() {
+		// 9 Dec: a bot sent by hand to a 5 Dec link held the only bot account when the 18:00 meeting's bot was due.
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
+		refusedWith409(now, "google_meet:xvc-cprv-bct");
+		Meeting old = meeting("https://meet.google.com/xvc-cprv-bct");
+		old.setScheduledAt(now.minus(4, ChronoUnit.DAYS));
+		old.setTranscribeRequested(false);
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, "xvc-cprv-bct"))
+				.thenReturn(List.of(old));
+
+		dispatcher.dispatchDueMeetings(now);
+
+		verify(assistantService).stopBot("google_meet", "xvc-cprv-bct");
+		verify(meetingRepository, never()).markBotDispatched(any(), any());
+	}
+
+	@Test
+	void aBookedRecordingOutranksAHandSentBotInACallWithRecordingOff() {
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
+		refusedWith409(now, "google_meet:xvc-cprv-bct");
+		Meeting live = meeting("https://meet.google.com/xvc-cprv-bct");
+		live.setScheduledAt(now.minus(10, ChronoUnit.MINUTES));
+		live.setTranscribeRequested(false);
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, "xvc-cprv-bct"))
+				.thenReturn(List.of(live));
+
+		dispatcher.dispatchDueMeetings(now);
+
+		verify(assistantService).stopBot("google_meet", "xvc-cprv-bct");
+	}
+
+	@Test
+	void aBotInARoomWithNoMentonMeetingIsCalledBackToo() {
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
+		refusedWith409(now, "google_meet:zzz-yyyy-xxx");
+		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, "zzz-yyyy-xxx"))
+				.thenReturn(List.of());
+
+		dispatcher.dispatchDueMeetings(now);
+
+		verify(assistantService).stopBot("google_meet", "zzz-yyyy-xxx");
+	}
+
+	@Test
+	void aBotThatCannotBeCalledBackLeavesTheMeetingWaitingForTheNextTick() {
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
+		refusedWith409(now, "google_meet:xvc-cprv-bct");
+		doThrow(new IllegalStateException("provider down")).when(assistantService)
+				.stopBot("google_meet", "xvc-cprv-bct");
+
+		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
+		verify(meetingRepository, never()).markBotDispatched(any(), any());
+	}
+
+	@Test
+	void aRefusedSendWithTheRunningBotsUnknownIsTriedAgainNextTick() {
+		Instant now = Instant.parse("2026-09-02T11:58:00Z");
 		Meeting meeting = meeting("https://meet.google.com/aaa-bbbb-ccc");
 		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
 				any(), any(), any())).thenReturn(List.of(meeting));
 		when(assistantService.addBot(any())).thenThrow(
 				HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict", null, null, null));
+		when(assistantService.runningBotKeys()).thenReturn(Optional.empty())
+				.thenThrow(new IllegalStateException("provider down"));
 
 		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
-		verify(meetingRepository).markBotDispatched(List.of(meeting.getId()), now);
-		verify(meetingRepository, never()).markEndedAtProvider(any(), any());
+		assertThat(dispatcher.dispatchDueMeetings(now.plusSeconds(30))).isZero();
+
+		verify(meetingRepository, never()).markBotDispatched(any(), any());
+		verify(assistantService, never()).stopBot(anyString(), anyString());
+	}
+
+	private Meeting refusedWith409(Instant now, String runningBot) {
+		Meeting meeting = meeting("https://meet.google.com/aaa-bbbb-ccc");
+		meeting.setScheduledAt(now.plus(2, ChronoUnit.MINUTES));
+		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
+				any(), any(), any())).thenReturn(List.of(meeting));
+		when(assistantService.addBot(any())).thenThrow(
+				HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict", null, null, null));
+		when(assistantService.runningBotKeys()).thenReturn(Optional.of(Set.of(runningBot)));
+		return meeting;
+	}
+
+	private static Meeting bookedRecording(String meetLink, Instant now) {
+		Meeting booked = meeting(meetLink);
+		booked.setScheduledAt(now.minus(15, ChronoUnit.MINUTES));
+		booked.setBotDispatchedAt(now.minus(17, ChronoUnit.MINUTES));
+		return booked;
 	}
 
 	@Test
@@ -138,9 +250,24 @@ class MeetingTranscriptBotDispatcherTest {
 				any(), any(), any())).thenReturn(List.of(meeting));
 		when(assistantService.addBot(any())).thenReturn(
 				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(1);
 
 		assertThat(dispatcher.dispatchDueMeetings(now)).isEqualTo(1);
 		verify(meetingRepository).markBotDispatched(List.of(meeting.getId()), now);
+	}
+
+	@Test
+	void callsTheBotBackWhenEveryMeetingInTheRoomWasCancelledWhileItWasOnItsWay() {
+		Instant now = Instant.parse("2026-09-02T11:56:00Z");
+		Meeting meeting = meeting("https://meet.google.com/aaa-bbbb-ccc");
+		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
+				any(), any(), any())).thenReturn(List.of(meeting));
+		when(assistantService.addBot(any())).thenReturn(
+				new AddBotResponse("bot-1", "google_meet", "aaa-bbbb-ccc", "joining", "Mentor Bot"));
+		when(meetingRepository.markBotDispatched(any(), any())).thenReturn(0);
+
+		assertThat(dispatcher.dispatchDueMeetings(now)).isZero();
+		verify(assistantService).stopBot("google_meet", "aaa-bbbb-ccc");
 	}
 
 	@Test
