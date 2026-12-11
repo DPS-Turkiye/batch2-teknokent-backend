@@ -84,6 +84,7 @@ public class BadgeService {
 	private final TrainingModuleRepository trainingModules;
 	private final TrainingProgressRepository trainingProgress;
 	private final TrainingAttemptRepository trainingAttempts;
+	private final EditionService editionService;
 
 	public List<BadgeCatalogueResponse> catalogue() {
 		return Arrays.stream(BadgeCode.values()).map(BadgeCatalogueResponse::of).toList();
@@ -224,11 +225,12 @@ public class BadgeService {
 	/**
 	 * Accepting a mentor's request to join a peer program ("Kabul Et" in Onaylar or Mentor Havuzu) is the
 	 * coordinator's decision that they mentor there, so it awards the program's gate badge too. Does nothing
-	 * outside peer programs, or when the badge is already active.
+	 * outside peer programs, when the badge is already active, or in an edition without badges: approving a mentor
+	 * is open in both, and an old peer program may still be in the other one's database.
 	 */
 	@Transactional
 	public void awardAfterMentorApproval(UUID actorId, Program program, AppUser mentor) {
-		if (program.getProgramType() != ProgramType.PEER_MENTORING
+		if (!editionService.awardsBadges() || program.getProgramType() != ProgramType.PEER_MENTORING
 				|| activeGate(mentor.getId(), program.getId()) != null) {
 			return;
 		}

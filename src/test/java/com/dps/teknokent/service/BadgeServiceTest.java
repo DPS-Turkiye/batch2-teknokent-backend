@@ -24,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -32,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.dps.teknokent.domain.BadgeCode;
 import com.dps.teknokent.domain.BadgeSource;
 import com.dps.teknokent.domain.BadgeStatus;
+import com.dps.teknokent.domain.Edition;
 import com.dps.teknokent.domain.GateBadgeState;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.PermissionSource;
@@ -80,6 +82,8 @@ class BadgeServiceTest {
 	private com.dps.teknokent.repository.TrainingProgressRepository trainingProgress;
 	@Mock
 	private com.dps.teknokent.repository.TrainingAttemptRepository trainingAttempts;
+	@Spy
+	private EditionService editionService = new EditionService("ODTU");
 
 	@InjectMocks
 	private BadgeService service;
@@ -295,6 +299,17 @@ class BadgeServiceTest {
 		service.awardAfterMentorApproval(coordinator.getId(), program("Girişim", ProgramType.STARTUP_MENTORING),
 				mentorAccount);
 		verify(awards, org.mockito.Mockito.times(1)).save(any(UserBadge.class));
+	}
+
+	@Test
+	void acceptingAMentorAwardsNothingInTheTeknokentEdition() {
+		when(editionService.current()).thenReturn(Edition.TEKNOKENT);
+		AppUser mentorAccount = user("Ayşe Mentor", UserRole.MENTOR);
+
+		service.awardAfterMentorApproval(coordinator.getId(), iskur, mentorAccount);
+
+		verify(awards, never()).save(any());
+		verifyNoInteractions(notificationService, programMentors);
 	}
 
 	@Test
