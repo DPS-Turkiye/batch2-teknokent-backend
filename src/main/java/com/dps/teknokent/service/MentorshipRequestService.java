@@ -316,9 +316,8 @@ public class MentorshipRequestService {
 								: decision.status() == MentorshipRequestStatus.COUNTER_PROPOSED
 										? Texts.get(request.getRequester(), "notification.requestCounterProposed.title")
 										: Texts.get(request.getRequester(), "notification.requestInfoNeeded.title"),
-				message,
-				"/mentor-request/status?request=" + request.getId(),
-				decisionMailText(request.getRequester(), mentor, decision.status(), message, meetingAt));
+				decisionText(request.getRequester(), mentor, decision.status(), message, meetingAt),
+				"/mentor-request/status?request=" + request.getId());
 		return toResponse(savedRequest);
 	}
 
@@ -341,17 +340,18 @@ public class MentorshipRequestService {
 	}
 
 	/**
-	 * An acceptance or a counter-proposal carries machine-readable times in its message; the mail says it in words.
-	 * A decline reason or a question is the mentor's own text and goes as written.
+	 * What the mentee reads in the notification, its push and its mail. An acceptance or a counter-proposal carries
+	 * machine-readable times in its stored message, so it is said in words; a decline reason or a question is the
+	 * mentor's own text and goes as written.
 	 */
-	private static String decisionMailText(AppUser reader, AppUser mentor, MentorshipRequestStatus status,
+	private static String decisionText(AppUser reader, AppUser mentor, MentorshipRequestStatus status,
 			String message, @Nullable Instant meetingAt) {
 		return switch (status) {
 		case ACCEPTED -> meetingAt == null
-				? Texts.get(reader, "mail.requestAcceptedNoTime.text", mentor.getFullName())
-				: Texts.get(reader, "mail.requestAccepted.text", mentor.getFullName(),
+				? Texts.get(reader, "notification.requestAcceptedNoTime.body", mentor.getFullName())
+				: Texts.get(reader, "notification.requestAccepted.body", mentor.getFullName(),
 						MeetingSlotTimes.formatForPeople(meetingAt, reader.getPreferredLanguage()));
-		case COUNTER_PROPOSED -> Texts.get(reader, "mail.requestCounterProposed.text", mentor.getFullName());
+		case COUNTER_PROPOSED -> Texts.get(reader, "notification.requestCounterProposed.body", mentor.getFullName());
 		default -> message == null ? "" : message;
 		};
 	}

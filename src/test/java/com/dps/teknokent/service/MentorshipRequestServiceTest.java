@@ -1640,7 +1640,7 @@ class MentorshipRequestServiceTest {
 		verify(meetingRepository, never()).saveAndFlush(any());
 		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
 				Texts.get(request.getRequester(), "notification.requestDeclined.title"), "Düzenli mentorluğa geçtik",
-				"/mentor-request/status?request=" + REQUEST_ID, "Düzenli mentorluğa geçtik");
+				"/mentor-request/status?request=" + REQUEST_ID);
 	}
 
 	@Test
@@ -1772,7 +1772,7 @@ class MentorshipRequestServiceTest {
 		verify(mentorshipRequestMessageRepository, never()).saveAndFlush(any());
 		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
 				Texts.get(request.getRequester(), "notification.requestDeclined.title"), "Uzmanlık alanım değil",
-				"/mentor-request/status?request=" + REQUEST_ID, "Uzmanlık alanım değil");
+				"/mentor-request/status?request=" + REQUEST_ID);
 	}
 
 	@Test
@@ -1793,7 +1793,7 @@ class MentorshipRequestServiceTest {
 		verify(meetingRepository, never()).saveAndFlush(any());
 		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
 				Texts.get(request.getRequester(), "notification.requestInfoNeeded.title"),
-				"Gelir modeliniz nedir?", "/mentor-request/status?request=" + REQUEST_ID, "Gelir modeliniz nedir?");
+				"Gelir modeliniz nedir?", "/mentor-request/status?request=" + REQUEST_ID);
 	}
 
 	@Test
@@ -1801,17 +1801,22 @@ class MentorshipRequestServiceTest {
 		MentorshipRequest request = stubRequestForItsMentor(MentorshipRequestStatus.PENDING);
 		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
 		stubResponseLookups();
-		String message = "Alternatif öneriyorum.\nproposedSlots:2099-09-12T15:00";
+		request.getRequester().setPreferredLanguage(AppLanguage.EN);
+		String message = "Alternatif öneriyorum.\nMentörün önerdiği saatler: 12 Eylül Cumartesi · 15:00\n"
+				+ "proposedSlots:2099-09-12T15:00";
 
 		mentorshipRequestService.decide(REQUEST_ID, decision(MentorshipRequestStatus.COUNTER_PROPOSED, message));
 
 		verify(meetingRepository, never()).saveAndFlush(any());
-		// The mail says it in words, not with the machine line of proposed times.
+		// The web reads the proposed times back from the stored message, so only what people read loses them.
+		assertThat(request.getMentorMessage()).isEqualTo(message);
+		verify(mentorshipRequestMessageRepository).saveAndFlush(
+				argThat((MentorshipRequestMessage saved) -> saved.getBody().equals(message)));
 		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
-				Texts.get(request.getRequester(), "notification.requestCounterProposed.title"), message,
-				"/mentor-request/status?request=" + REQUEST_ID,
-				Texts.get(request.getRequester(), "mail.requestCounterProposed.text",
-						request.getMentor().getFullName()));
+				"Your mentor suggested other times",
+				request.getMentor().getFullName() + " suggested other times for the meeting. You can pick the one "
+						+ "that suits you on menton.",
+				"/mentor-request/status?request=" + REQUEST_ID);
 		verify(mentorshipRequestRepository).markMenteeMailed(eq(REQUEST_ID), any());
 	}
 
@@ -1837,10 +1842,10 @@ class MentorshipRequestServiceTest {
 		verify(documentRequestService).saveTitlesOnRequest(request, request.getMentor(), List.of("Pitch deck"));
 		verify(documentRequestService).copyFromRequestToMeeting(request, booked.getValue());
 		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
-				Texts.get(request.getRequester(), "notification.requestAccepted.title"),
-				"Görüşme saati: 2099-03-04T11:00", "/mentor-request/status?request=" + REQUEST_ID,
-				Texts.get(request.getRequester(), "mail.requestAccepted.text", request.getMentor().getFullName(),
-						MeetingSlotTimes.formatForPeople(booked.getValue().getScheduledAt(), AppLanguage.TR)));
+				"Mentorluk talebiniz kabul edildi",
+				request.getMentor().getFullName()
+						+ " mentorluk talebinizi kabul etti. Görüşme: 4 Mart Çarşamba · 11:00 (Türkiye saati)",
+				"/mentor-request/status?request=" + REQUEST_ID);
 	}
 
 	@Test
@@ -1906,6 +1911,10 @@ class MentorshipRequestServiceTest {
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
 		verify(meetingRepository, never()).saveAndFlush(any());
 		verify(documentRequestService, never()).copyFromRequestToMeeting(any(), any());
+		verify(notificationService).createAndMail(request.getRequester(), NotificationCategory.GENERAL,
+				"Mentorluk talebiniz kabul edildi",
+				request.getMentor().getFullName() + " mentorluk talebinizi kabul etti.",
+				"/mentor-request/status?request=" + REQUEST_ID);
 	}
 
 	// --- Taking a proposed time, and messages from the startup ---
