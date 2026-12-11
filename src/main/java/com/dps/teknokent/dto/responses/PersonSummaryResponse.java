@@ -51,16 +51,17 @@ public record PersonSummaryResponse(
 			List<MentorExperienceResponse> experiences,
 			List<MentorEducationResponse> educations,
 			@Nullable Integer menteeCapacity,
+			boolean requestsPaused,
 			String meetingMode,
 			long activeMenteeCount,
 			long completedMentorshipCount,
 			Availability availability) {
 
-		public static Mentor of(MentorProfileResponse profile, Availability availability) {
+		public static Mentor of(MentorProfileResponse profile, boolean requestsPaused, Availability availability) {
 			return new Mentor(profile.professionalTitle(), profile.company(), profile.about(),
 					profile.experienceLevel(), profile.sectorExperience(), profile.startupStages(),
 					profile.specialties(), profile.offerings(), profile.languages(), profile.experiences(),
-					profile.educations(), profile.menteeCapacity(), profile.meetingMode(),
+					profile.educations(), profile.menteeCapacity(), requestsPaused, profile.meetingMode(),
 					profile.activeMenteeCount(), profile.completedMentorshipCount(), availability);
 		}
 	}

@@ -513,6 +513,7 @@ class CoordinatorMentorshipServiceTest {
 		stubLoad(3);
 		MentorProfile profile = new MentorProfile();
 		profile.setMenteeCapacity(5);
+		profile.setRequestsPaused(true);
 		when(mentorProfileRepository.findById(AYSE_ID)).thenReturn(Optional.of(profile));
 
 		var detail = service.detail(COORDINATOR_ID, lumen.getId());
@@ -527,6 +528,7 @@ class CoordinatorMentorshipServiceTest {
 		assertThat(detail.meetings().get(1).title()).isEqualTo(Texts.forRequest("label.mentorshipMeeting"));
 		assertThat(detail.mentorLoad()).isEqualTo(3);
 		assertThat(detail.mentorCapacity()).isEqualTo(5);
+		assertThat(detail.mentorRequestsPaused()).isTrue();
 		assertThat(detail.founderName()).isNull();
 		assertThat(detail.memberCount()).isZero();
 		assertThat(detail.meetingFrequencyDays()).isEqualTo(14);

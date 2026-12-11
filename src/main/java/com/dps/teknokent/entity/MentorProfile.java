@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.DynamicUpdate;
 
 import com.dps.teknokent.domain.MeetingFrequency;
 import com.dps.teknokent.domain.MentorLanguage;
@@ -34,6 +35,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+// Only what changed is written: the profile, the availability settings and the request pause are saved separately,
+// and one must not put back what another just changed.
+@DynamicUpdate
 @Entity
 @Table(name = "mentor_profile")
 @Getter
@@ -91,6 +95,10 @@ public class MentorProfile {
 
 	@Column(name = "mentee_capacity")
 	private Integer menteeCapacity;
+
+	/** The mentor takes no request from a startup they do not work with yet, until they turn it off. */
+	@Column(name = "requests_paused", nullable = false)
+	private boolean requestsPaused;
 
 	@Column(name = "about", nullable = false, columnDefinition = "TEXT")
 	private String about = "";

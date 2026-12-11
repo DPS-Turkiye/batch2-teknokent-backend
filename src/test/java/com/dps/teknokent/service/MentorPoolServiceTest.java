@@ -900,6 +900,7 @@ class MentorPoolServiceTest {
 		profile.setId(full.getId());
 		profile.setSpecialties(new ArrayList<>(List.of("Finans")));
 		profile.setMenteeCapacity(2);
+		profile.setRequestsPaused(true);
 		when(mentorProfileRepository.findAllById(shown)).thenReturn(List.of(profile));
 		UUID terra = UUID.randomUUID();
 		UUID lumen = UUID.randomUUID();
@@ -921,6 +922,7 @@ class MentorPoolServiceTest {
 		assertThat(rows.get(0).activeTeams()).isZero();
 		assertThat(rows.get(1).activeTeams()).isEqualTo(1);
 		assertThat(rows.get(2).activeTeams()).isEqualTo(2);
+		assertThat(rows).extracting(row -> row.requestsPaused()).containsExactly(false, false, true);
 		assertThat(rows.get(2).capacity()).isEqualTo(2);
 		assertThat(rows.get(2).expertise()).containsExactly("Finans");
 		assertThat(rows.get(2).programs()).containsExactly("METU Stars 2026", "BİGG");

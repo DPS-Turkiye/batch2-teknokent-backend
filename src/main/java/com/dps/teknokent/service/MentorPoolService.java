@@ -360,7 +360,8 @@ public class MentorPoolService {
 							? membership.getDecidedAt()
 							: membership.getCreatedAt(),
 					null,
-					null));
+					null,
+					profile != null && profile.isRequestsPaused()));
 		}
 		for (ProgramMentorInvite invite : inviteRepository.findByProgramIdOrderByCreatedAtAsc(program.getId())) {
 			if (invite.getMentorId() != null) {
@@ -378,7 +379,8 @@ public class MentorPoolService {
 					program.getDefaultMentorCapacity(),
 					invite.getCreatedAt(),
 					invite.getExpiresAt(),
-					invite.getCode()));
+					invite.getCode(),
+					false));
 		}
 		return rows;
 	}

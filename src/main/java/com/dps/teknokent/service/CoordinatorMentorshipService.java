@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -132,8 +133,8 @@ public class CoordinatorMentorshipService {
 				.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(mentorship.getId());
 		UUID mentorId = mentorship.getMentor().getId();
 		long load = programService.mentorTeams(List.of(mentorId)).getOrDefault(mentorId, Set.of()).size();
-		Integer capacity = mentorProfileRepository.findById(mentorId).map(MentorProfile::getMenteeCapacity)
-				.orElse(null);
+		Optional<MentorProfile> mentorProfile = mentorProfileRepository.findById(mentorId);
+		Integer capacity = mentorProfile.map(MentorProfile::getMenteeCapacity).orElse(null);
 		AppUser founder = mentorship.getOrganization().getFounder();
 		int members = appUserRepository.findByOrganizationIdOrderByFullNameAsc(mentorship.getOrganization().getId())
 				.size();
@@ -149,6 +150,7 @@ public class CoordinatorMentorshipService {
 				goals.size(),
 				load,
 				capacity,
+				mentorProfile.map(MentorProfile::isRequestsPaused).orElse(false),
 				founder == null ? null : founder.getFullName(),
 				members,
 				meetings.stream()

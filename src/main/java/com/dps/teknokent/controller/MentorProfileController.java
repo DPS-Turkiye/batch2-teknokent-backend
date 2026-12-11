@@ -19,15 +19,18 @@ import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorAvailabilitySettingsRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
+import com.dps.teknokent.dto.requests.UpdateMentorRequestPauseRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityRuleResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySettingsResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySlotResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
+import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
+import com.dps.teknokent.service.MentorIntakeService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -44,6 +47,7 @@ public class MentorProfileController {
 	private final MentorProfileService mentorProfileService;
 	private final MentorRatingService mentorRatingService;
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
+	private final MentorIntakeService mentorIntakeService;
 
 	/** A mentee in a program sees only that program's accepted mentors; everyone else sees them all. */
 	@GetMapping
@@ -88,6 +92,21 @@ public class MentorProfileController {
 			@Valid @RequestBody UpdateMentorAvailabilitySettingsRequest request) {
 		requireOwn(id, "You can only edit your own availability settings");
 		return mentorProfileService.updateAvailabilitySettings(id, request);
+	}
+
+	/** Whether the signed-in mentor has new requests turned off. */
+	@GetMapping("/{id}/request-pause")
+	public MentorRequestPauseResponse findRequestPause(@PathVariable UUID id) {
+		requireOwn(id, "You can only read your own request settings");
+		return mentorIntakeService.findPause(id);
+	}
+
+	@PutMapping("/{id}/request-pause")
+	public MentorRequestPauseResponse updateRequestPause(
+			@PathVariable UUID id,
+			@Valid @RequestBody UpdateMentorRequestPauseRequest request) {
+		requireOwn(id, "You can only change your own request settings");
+		return mentorIntakeService.updatePause(id, request.paused());
 	}
 
 	/** This week's "are your times still right?" check for the signed-in mentor. */

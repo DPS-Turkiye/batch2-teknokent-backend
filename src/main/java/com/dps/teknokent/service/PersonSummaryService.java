@@ -107,9 +107,11 @@ public class PersonSummaryService {
 		}
 		rows.sort(Comparator.comparing(PersonSummaryResponse.Program::name, String.CASE_INSENSITIVE_ORDER));
 
-		PersonSummaryResponse.Mentor mentorProfile = mentor && mentorProfileRepository.existsById(personId)
-				? PersonSummaryResponse.Mentor.of(mentorProfileService.findById(personId),
-						mentorAvailabilitySummaryService.of(personId))
+		PersonSummaryResponse.Mentor mentorProfile = mentor
+				? mentorProfileRepository.findById(personId)
+						.map(profile -> PersonSummaryResponse.Mentor.of(mentorProfileService.findById(personId),
+								profile.isRequestsPaused(), mentorAvailabilitySummaryService.of(personId)))
+						.orElse(null)
 				: null;
 		return PersonSummaryResponse.of(person, mentorProfile,
 				startup == null ? null : PersonSummaryResponse.Startup.of(startup), rows);
