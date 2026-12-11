@@ -135,7 +135,7 @@ class ProgramMatchingMailFlowTest {
 		ArgumentCaptor<String> addresses = ArgumentCaptor.forClass(String.class);
 		ArgumentCaptor<BooleanSupplier> wanted = ArgumentCaptor.forClass(BooleanSupplier.class);
 		verify(mailService, atLeastOnce()).sendAfterCommit(addresses.capture(), anyString(), anyString(),
-				wanted.capture());
+				any(), wanted.capture(), any());
 		assertThat(addresses.getAllValues())
 				.containsExactlyInAnyOrder("nihan@tekno.test", "mert@tekno.test", "can@tekno.test");
 		// The reader's "all e-mails" switch is asked about the GENERAL category, and a no stops that reader's mail.
@@ -160,15 +160,15 @@ class ProgramMatchingMailFlowTest {
 	@Test
 	void aMailThatFailsForOneReaderNeitherFailsTheMatchNorStopsTheOthersMail() {
 		doThrow(new IllegalStateException("mail down")).when(mailService)
-				.sendAfterCommit(eq("nihan@tekno.test"), anyString(), anyString(), any());
+				.sendAfterCommit(eq("nihan@tekno.test"), anyString(), anyString(), any(), any(), any());
 
 		match(true);
 
 		verify(mentorshipRepository).save(any(Mentorship.class));
 		for (String address : List.of("nihan@tekno.test", "mert@tekno.test", "can@tekno.test")) {
-			verify(mailService).sendAfterCommit(eq(address), anyString(), anyString(), any());
+			verify(mailService).sendAfterCommit(eq(address), anyString(), anyString(), any(), any(), any());
 		}
-		verify(mailService, times(3)).sendAfterCommit(anyString(), anyString(), anyString(), any());
+		verify(mailService, times(3)).sendAfterCommit(anyString(), anyString(), anyString(), any(), any(), any());
 	}
 
 	private void match(boolean matchMailsOn) {

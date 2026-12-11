@@ -147,7 +147,7 @@ class ProgramMatchingMailIntegrationTest {
 		ArgumentCaptor<String> addresses = ArgumentCaptor.forClass(String.class);
 		ArgumentCaptor<String> subjects = ArgumentCaptor.forClass(String.class);
 		verify(mailService, atLeastOnce()).sendAfterCommit(addresses.capture(), subjects.capture(), anyString(),
-				any());
+				any(), any(), any());
 		List<String> mails = IntStream.range(0, addresses.getAllValues().size())
 				.mapToObj(i -> addresses.getAllValues().get(i) + " → " + subjects.getAllValues().get(i))
 				.toList();
