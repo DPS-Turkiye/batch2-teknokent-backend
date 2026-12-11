@@ -88,6 +88,53 @@ class MatchProposalMailServiceTest {
 	}
 
 	@Test
+	void tellsTheMentorInTurkishWhichProgramAndTeamTheyWereMatchedWith() {
+		service.send(reader, NotificationCategory.GENERAL, "mail.matchedWithTeam", "/mentor-dashboard",
+				"METU Stars 2026", "Lumen");
+
+		verifyMailed("menton: yeni mentorluk eşleşmesi", """
+				Merhaba Ayşe Demir,
+
+				METU Stars 2026 programında Lumen takımıyla eşleştirildiniz.
+
+				menton'da görmek için: https://menton.com.tr/mentor-dashboard
+
+				menton""");
+	}
+
+	@Test
+	void tellsAMenteeInTurkishWhoTheirMentorIsInWhichProgram() {
+		service.send(reader, NotificationCategory.GENERAL, "mail.mentorAssigned", "/mentorships",
+				"METU Stars 2026", "Nihan Öztürk");
+
+		verifyMailed("menton: mentorunuz belirlendi", """
+				Merhaba Ayşe Demir,
+
+				METU Stars 2026 programında mentorunuz Nihan Öztürk oldu.
+
+				menton'da görmek için: https://menton.com.tr/mentorships
+
+				menton""");
+	}
+
+	@Test
+	void tellsAMenteeInEnglishWhoTheirMentorIsInWhichProgram() {
+		reader.setPreferredLanguage(AppLanguage.EN);
+
+		service.send(reader, NotificationCategory.GENERAL, "mail.mentorAssigned", "/mentorships",
+				"METU Stars 2026", "Nihan Öztürk");
+
+		verifyMailed("menton: your mentor has been chosen", """
+				Hello Ayşe Demir,
+
+				Your mentor in the METU Stars 2026 program is Nihan Öztürk.
+
+				To see it on menton: https://menton.com.tr/mentorships
+
+				menton""");
+	}
+
+	@Test
 	void namesWhoSuggestedTheNewTime() {
 		service.send(reader, NotificationCategory.MEETING_CHANGE, "mail.newTimeProposed", "/mentor-dashboard?web=1",
 				"Ayşe Demir ↔ Lumen", TEN, "Deniz Ak");
