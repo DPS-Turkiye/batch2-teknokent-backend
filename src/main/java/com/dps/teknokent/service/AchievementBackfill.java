@@ -19,7 +19,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Gives the achievement badges for sessions and feedback from before the rules existed. It runs once at each
  * start and is idempotent: a person who already has a badge, or had it revoked, is skipped. Awards made here are
- * silent, so the first deploy doesn't send everyone a burst of notifications; the badges just appear.
+ * silent, so the first deploy doesn't send everyone a burst of notifications; the badges just appear. An edition
+ * without badges is skipped.
  */
 @Component
 @RequiredArgsConstructor
@@ -30,13 +31,14 @@ public class AchievementBackfill {
 	private final MeetingRepository meetings;
 	private final MeetingFeedbackRepository feedback;
 	private final AchievementService achievements;
+	private final EditionService editionService;
 
 	@Value("${badges.achievements.backfill-on-startup:true}")
 	private boolean enabled;
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void onStartup() {
-		if (enabled) {
+		if (enabled && editionService.awardsBadges()) {
 			run();
 		}
 	}

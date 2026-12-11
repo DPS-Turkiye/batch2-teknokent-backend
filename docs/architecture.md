@@ -27,6 +27,9 @@ One codebase runs as two deployments, picked by `APP_EDITION`:
 Each edition answers 404 for the other's endpoints. The paths that belong to one edition are listed in
 `domain/Edition.java`; anything not listed is served by both. `filter/EditionPathFilter` enforces it.
 
+Closing a path does not stop work that starts elsewhere. A listener, scheduled job or start-up task that belongs to one
+edition asks `EditionService` first, as the badges do.
+
 ## Code layout
 
 Everything is under `src/main/java/com/dps/teknokent/`. `ArchitectureTest` enforces the dependencies.
