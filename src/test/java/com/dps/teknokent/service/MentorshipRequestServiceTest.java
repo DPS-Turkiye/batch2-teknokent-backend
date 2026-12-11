@@ -317,7 +317,9 @@ class MentorshipRequestServiceTest {
 				eq("Yeni mentorluk talebi"),
 				argThat((String body) -> body.contains("Ayşe Demir")
 						&& body.contains("Product strategy")),
-				any());
+				isNull(),
+				any(),
+				eq("/settings/notifications"));
 	}
 
 	@Test

@@ -246,7 +246,9 @@ public class MentorshipRequestService {
 				title,
 				Texts.get(mentor, "mail.newRequest.body", mentor.getFullName(), body,
 						mailService.link("/mentor-dashboard")),
-				() -> notificationPreferenceService.allowsEmail(mentor.getId(), NotificationCategory.GENERAL));
+				null,
+				() -> notificationPreferenceService.allowsEmail(mentor.getId(), NotificationCategory.GENERAL),
+				NotificationMailer.NOTIFICATION_SETTINGS_PATH);
 		return toResponse(savedRequest);
 	}
 
