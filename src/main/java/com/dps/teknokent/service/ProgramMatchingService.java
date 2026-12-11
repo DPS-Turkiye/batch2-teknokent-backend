@@ -190,7 +190,8 @@ public class ProgramMatchingService {
 		matchProposalMailService.send(mentor, NotificationCategory.GENERAL, "mail.matchedWithTeam",
 				"/mentor-dashboard", program.getName(), team.getName());
 		for (AppUser member : appUserRepository.findByOrganizationIdOrderByFullNameAsc(team.getId())) {
-			if (!member.has(UserRole.MENTEE)) {
+			// A mentor who is also one of the team's mentees was told about the match above, once.
+			if (!member.has(UserRole.MENTEE) || member.getId().equals(mentorId)) {
 				continue;
 			}
 			notificationService.create(
@@ -198,10 +199,8 @@ public class ProgramMatchingService {
 					Texts.get(member, "notification.mentorAssigned.title"),
 					Texts.get(member, "notification.mentorAssigned.body", program.getName(), mentor.getFullName()),
 					"/mentorships");
-			if (!member.getId().equals(mentorId)) {
-				matchProposalMailService.send(member, NotificationCategory.GENERAL, "mail.mentorAssigned",
-						"/mentorships", program.getName(), mentor.getFullName());
-			}
+			matchProposalMailService.send(member, NotificationCategory.GENERAL, "mail.mentorAssigned",
+					"/mentorships", program.getName(), mentor.getFullName());
 		}
 		return overviewOf(program);
 	}

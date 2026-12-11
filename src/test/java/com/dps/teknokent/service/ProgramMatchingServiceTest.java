@@ -1,5 +1,11 @@
 package com.dps.teknokent.service;
 
+import static com.dps.teknokent.service.ProgramMatchingFixtures.PROGRAM_ID;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.mentor;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.program;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.startup;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.team;
+import static com.dps.teknokent.service.ProgramMatchingFixtures.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -95,7 +101,6 @@ class ProgramMatchingServiceTest {
 	private ProgramMatchingService service;
 
 	private static final UUID ELIF = UUID.fromString("00000000-0000-0000-0000-0000000000c1");
-	private static final UUID PROGRAM_ID = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
 
 	@Test
 	void waitingTeamsShowTheirNeedFromARequestOrTheirProfileAndTheOldestComesFirst() {
@@ -646,43 +651,6 @@ class ProgramMatchingServiceTest {
 		membership.setMentorId(mentor.getId());
 		membership.setStatus(ProgramMentorStatus.ACCEPTED);
 		when(programMentorRepository.findByProgramIdOrderByCreatedAtAsc(PROGRAM_ID)).thenReturn(List.of(membership));
-	}
-
-	private static Program program() {
-		Program program = new Program();
-		program.setId(PROGRAM_ID);
-		program.setName("METU Stars 2026");
-		program.setDefaultMentorCapacity(4);
-		return program;
-	}
-
-	private static Organization team(String name, List<String> supportAreas) {
-		Organization team = new Organization();
-		team.setId(UUID.randomUUID());
-		team.setName(name);
-		team.setSupportAreas(new java.util.ArrayList<>(supportAreas));
-		return team;
-	}
-
-	private static ProgramStartup startup(Organization team, int daysAgo) {
-		ProgramStartup startup = new ProgramStartup();
-		startup.setId(UUID.randomUUID());
-		startup.setProgramId(PROGRAM_ID);
-		startup.setOrganizationId(team.getId());
-		startup.setCreatedAt(Instant.now().minus(daysAgo, ChronoUnit.DAYS));
-		return startup;
-	}
-
-	private static AppUser mentor(String name) {
-		return user(name, UserRole.MENTOR);
-	}
-
-	private static AppUser user(String name, UserRole role) {
-		AppUser user = new AppUser();
-		user.setId(UUID.randomUUID());
-		user.setFullName(name);
-		user.setRole(role);
-		return user;
 	}
 
 	private static Mentorship mentorship(Organization team, AppUser mentor, MentorshipStatus status) {
