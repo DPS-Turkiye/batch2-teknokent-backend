@@ -78,7 +78,7 @@ public class NotificationService {
 		return createAndMail(recipient, category, title, body, href, null);
 	}
 
-	/** As above, with {@code mailText} in the mail where the notification's own text is not meant for people. */
+	/** As above, with {@code mailText} in the mail where the notification's own text had to be cut short. */
 	@Transactional
 	public Notification createAndMail(AppUser recipient, NotificationCategory category, String title, String body,
 			String href, @Nullable String mailText) {
