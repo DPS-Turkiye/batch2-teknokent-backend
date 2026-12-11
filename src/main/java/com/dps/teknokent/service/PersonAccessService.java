@@ -45,8 +45,9 @@ import lombok.RequiredArgsConstructor;
  * enough: admins and coordinators open everyone else's profile from their own dashboards. Coordinators are scoped
  * like the admin profile summary: startup-mentoring programs they run, never through their own pool invites, and
  * never other staff. Everyone else gets "not found", so the endpoints do not confirm who exists. Phone numbers
- * and contact preferences stay with the person and admins: no screen shows them to anyone else. A mentor reaches a
- * mentee only through the public profile, never their e-mail (product decision, 25 Nov 2026).
+ * and contact preferences stay with the person and admins here; a coordinator reads the phone on the staff profile
+ * page ({@link PersonSummaryService}), never through these endpoints. A mentor reaches a mentee only through the
+ * public profile, never their e-mail (product decision, 25 Nov 2026).
  */
 @Service
 @RequiredArgsConstructor

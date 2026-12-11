@@ -67,7 +67,10 @@ public class AppUserController {
 		return teamMembershipService.history(CurrentActor.resolve(actorId), id);
 	}
 
-	/** The profile page summary; for admins and the person's coordinators only, "not found" for anyone else. */
+	/**
+	 * The profile page summary, phone number included; for admins and the person's coordinators only, "not found"
+	 * for anyone else.
+	 */
 	@GetMapping("/{id}/summary")
 	public PersonSummaryResponse summary(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
 		return personSummaryService.summary(CurrentActor.resolve(actorId), id);
