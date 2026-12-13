@@ -395,7 +395,8 @@ class AppUserControllerTest {
 		UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000803");
 		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-0000000000c1");
 		when(personSummaryService.summary(signedIn, userId)).thenReturn(new PersonSummaryResponse(userId,
-				"Deniz Yıldız", "deniz@example.test", UserRole.MENTOR, UserAccountStatus.APPROVED, "Danışman",
+				"Deniz Yıldız", "deniz@example.test", "+905550000000", UserRole.MENTOR, UserAccountStatus.APPROVED,
+				"Danışman",
 				null, null, List.of(), null, null, null, List.of()));
 
 		mockMvc.perform(get("/api/users/{id}/summary", userId)
@@ -405,7 +406,8 @@ class AppUserControllerTest {
 								UserAccountStatus.APPROVED, "uid"),
 						null, List.of()))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.fullName").value("Deniz Yıldız"));
+				.andExpect(jsonPath("$.fullName").value("Deniz Yıldız"))
+				.andExpect(jsonPath("$.phone").value("+905550000000"));
 	}
 
 	@Test

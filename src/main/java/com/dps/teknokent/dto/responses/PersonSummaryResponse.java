@@ -19,14 +19,15 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
 
 /**
- * Who a mentor or mentee is and what they do, for the admin and coordinator profile page. Phone numbers and
- * contact preferences stay out. {@code mentor} is null without a mentor profile, {@code startup} without a
- * (non-personal) startup.
+ * Who a mentor or mentee is and what they do, for the admin and coordinator profile page. It carries the phone
+ * number (null when the person gave none), so it must never answer anyone but staff; contact preferences stay out.
+ * {@code mentor} is null without a mentor profile, {@code startup} without a (non-personal) startup.
  */
 public record PersonSummaryResponse(
 		UUID id,
 		String fullName,
 		String email,
+		@Nullable String phone,
 		UserRole role,
 		UserAccountStatus status,
 		String jobTitle,
@@ -112,8 +113,8 @@ public record PersonSummaryResponse(
 
 	public static PersonSummaryResponse of(AppUser person, @Nullable Mentor mentor, @Nullable Startup startup,
 			List<Program> programs) {
-		return new PersonSummaryResponse(person.getId(), person.getFullName(), person.getEmail(), person.getRole(),
-				person.getStatus(), person.getJobTitle(), person.getBio(), person.getLinkedinUrl(),
+		return new PersonSummaryResponse(person.getId(), person.getFullName(), person.getEmail(), person.getPhone(),
+				person.getRole(), person.getStatus(), person.getJobTitle(), person.getBio(), person.getLinkedinUrl(),
 				List.copyOf(person.getExpertise()), person.getCreatedAt(), mentor, startup, programs);
 	}
 }

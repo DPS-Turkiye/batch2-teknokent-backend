@@ -91,6 +91,9 @@ Authorization lives in the services, checked against the resolved caller:
   phone or contact preferences) and gets the startup's member list without e-mails; the account and full
   profile reads answer "not found" to them. The member list answers the startup profile's audience
   (`StartupAccessService.requireTeamStaffOrMentor`); only the team and its staff get the e-mails.
+- **Phone numbers** go to the person themself, to admins, and to the coordinators of a program the person is in,
+  on the staff profile page only (`GET /api/users/{id}/summary`, `PersonSummaryService`). Mentors, mentees and
+  teammates never get one, and a mentor who is also a coordinator gets it only for people in the programs they run.
 - **Meetings**: two meetings form one room only when they share the Meet code *and* the start time. A mentor's
   personal Meet room is therefore not shared across teams or dates. Only participants of the current session on a
   code may use its assistant (live transcript, stop, report). A team member may update notes and mark a meeting
