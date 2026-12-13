@@ -63,6 +63,7 @@ public class AchievementService {
 	private final UserBadgeRepository awards;
 	private final AppUserRepository users;
 	private final BadgeService badgeService;
+	private final EditionService editionService;
 	private final PlatformTransactionManager transactionManager;
 
 	/**
@@ -72,6 +73,9 @@ public class AchievementService {
 	 */
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
 	public void onChange(AchievementsMayChangeEvent event) {
+		if (!editionService.awardsBadges()) {
+			return;
+		}
 		TransactionTemplate perPerson = new TransactionTemplate(transactionManager);
 		perPerson.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 		for (UUID userId : event.userIds()) {
@@ -83,9 +87,15 @@ public class AchievementService {
 		}
 	}
 
-	/** Awards every achievement the person has reached and doesn't hold yet; returns the ones awarded now. */
+	/**
+	 * Awards every achievement the person has reached and doesn't hold yet; returns the ones awarded now. None in an
+	 * edition without badges.
+	 */
 	@Transactional
 	public List<BadgeCode> evaluate(UUID userId, boolean announce) {
+		if (!editionService.awardsBadges()) {
+			return List.of();
+		}
 		AppUser user = users.findById(userId).orElse(null);
 		if (user == null) {
 			return List.of();

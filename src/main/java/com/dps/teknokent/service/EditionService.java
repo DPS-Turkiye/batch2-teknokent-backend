@@ -26,6 +26,14 @@ public class EditionService {
 		return edition;
 	}
 
+	/**
+	 * Badges are the ODTÜ edition's. Its endpoints are closed by path, but a session or feedback earns one on paths
+	 * both editions share, so whatever awards a badge asks here first.
+	 */
+	public boolean awardsBadges() {
+		return current() == Edition.ODTU;
+	}
+
 	/** False for a program of the other edition's type, which nobody may join here. */
 	public boolean serves(Program program) {
 		return current().allows(program.getProgramType());

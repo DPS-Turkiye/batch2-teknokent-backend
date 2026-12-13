@@ -24,6 +24,12 @@ class EditionServiceTest {
 	}
 
 	@Test
+	void onlyTheOdtuEditionAwardsBadges() {
+		assertThat(new EditionService("ODTU").awardsBadges()).isTrue();
+		assertThat(new EditionService("TEKNOKENT").awardsBadges()).isFalse();
+	}
+
+	@Test
 	void theTeknokentEditionTakesOnlyStartupPrograms() {
 		EditionService service = new EditionService("TEKNOKENT");
 
