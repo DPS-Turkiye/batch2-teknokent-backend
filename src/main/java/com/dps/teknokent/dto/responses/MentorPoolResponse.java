@@ -26,7 +26,8 @@ public final class MentorPoolResponse {
 			int capacity,
 			Instant since,
 			@Nullable Instant expiresAt,
-			@Nullable String inviteCode) {
+			@Nullable String inviteCode,
+			boolean requestsPaused) {
 	}
 
 	/** The "Uzmanlık doğrulama" pop-up for a mentor waiting for the coordinator's decision. */

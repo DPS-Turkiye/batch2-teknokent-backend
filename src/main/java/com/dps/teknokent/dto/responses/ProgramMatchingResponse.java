@@ -60,6 +60,7 @@ public final class ProgramMatchingResponse {
 			@Nullable String availability,
 			int activeTeams,
 			int capacity,
+			boolean requestsPaused,
 			List<String> reasons) {
 	}
 }

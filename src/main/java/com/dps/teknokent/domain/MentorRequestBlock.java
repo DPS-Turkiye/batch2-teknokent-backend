@@ -3,6 +3,9 @@ package com.dps.teknokent.domain;
 /** Why a mentor takes no new request from a startup they do not work with yet. */
 public enum MentorRequestBlock {
 
+	/** The mentor turned new requests off for now. */
+	PAUSED("error.mentorPaused", "MENTOR_PAUSED"),
+
 	/** As many startups as the mentor's limit allows. */
 	FULL("error.mentorFull", "MENTOR_FULL");
 

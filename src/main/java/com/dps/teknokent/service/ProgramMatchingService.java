@@ -33,6 +33,7 @@ import com.dps.teknokent.dto.requests.RecommendMentorsRequest;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.ProgramMatchingResponse;
 import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.MentorProfile;
 import com.dps.teknokent.entity.Mentorship;
 import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
@@ -100,9 +101,14 @@ public class ProgramMatchingService {
 		}
 		var ranked = recommendationService.recommendAmong(input.request(), input.pool());
 		Map<UUID, Set<UUID>> teams = coordinatorProgramService.mentorTeams(input.pool());
-		Map<UUID, Integer> capacity = mentorProfileRepository.findAllById(input.pool()).stream()
+		List<MentorProfile> profiles = mentorProfileRepository.findAllById(input.pool());
+		Map<UUID, Integer> capacity = profiles.stream()
 				.filter(profile -> profile.getMenteeCapacity() != null)
-				.collect(Collectors.toMap(profile -> profile.getId(), profile -> profile.getMenteeCapacity()));
+				.collect(Collectors.toMap(MentorProfile::getId, MentorProfile::getMenteeCapacity));
+		Set<UUID> paused = profiles.stream()
+				.filter(MentorProfile::isRequestsPaused)
+				.map(MentorProfile::getId)
+				.collect(Collectors.toSet());
 		Function<MentorProfileResponse, ProgramMatchingResponse.Candidate> candidate = mentor -> new ProgramMatchingResponse.Candidate(
 				mentor.id(),
 				mentor.fullName(),
@@ -112,6 +118,7 @@ public class ProgramMatchingService {
 						: mentor.availabilityLabel(),
 				teams.getOrDefault(mentor.id(), Set.of()).size(),
 				capacity.getOrDefault(mentor.id(), input.defaultCapacity()),
+				paused.contains(mentor.id()),
 				mentor.recommendationReasons() == null ? List.of() : mentor.recommendationReasons());
 		List<ProgramMatchingResponse.Candidate> recommended = ranked.mentors().stream().map(candidate).toList();
 		List<ProgramMatchingResponse.Candidate> everyone = recommendationService.poolProfiles(input.pool()).stream()

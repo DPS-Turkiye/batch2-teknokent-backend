@@ -38,6 +38,7 @@ import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.ConflictException;
+import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
@@ -176,6 +177,54 @@ class MentorIntakeServiceTest {
 	}
 
 	@Test
+	void aMentorWhoPausedRequestsRefusesANewStartupEvenWithRoom() {
+		ownLimits(paused(profile(mentor, 5)));
+		teams(Map.of());
+
+		assertThatThrownBy(() -> service.requireOpen(mentor.getId(), startup, Optional.of(PROGRAM_ID)))
+				.isInstanceOfSatisfying(ConflictException.class,
+						refusal -> assertThat(refusal.code()).isEqualTo("MENTOR_PAUSED"))
+				.hasMessageContaining("yeni talep almıyor");
+	}
+
+	@Test
+	void aMentorWhoIsPausedAndFullReadsAsPaused() {
+		ownLimits(paused(profile(mentor, 1)));
+		teams(Map.of(mentor.getId(), Set.of(TERRA)));
+
+		assertThat(service.markedFor(mentee.getId(), shown(mentor)).requestBlock())
+				.isEqualTo(MentorRequestBlock.PAUSED);
+	}
+
+	@Test
+	void aPausedMentorsOwnStartupCanAskAgain() {
+		ownLimits(paused(profile(mentor, 5)));
+		teams(Map.of(mentor.getId(), Set.of(startup.getId())));
+
+		assertOpen(Optional.of(PROGRAM_ID));
+	}
+
+	@Test
+	void theMentorTurnsRequestsOffAndBackOn() {
+		MentorProfile profile = profile(mentor, 5);
+		when(mentorProfileRepository.findOneById(mentor.getId())).thenReturn(Optional.of(profile));
+		when(mentorProfileRepository.save(profile)).thenReturn(profile);
+		assertThat(service.findPause(mentor.getId()).paused()).isFalse();
+
+		assertThat(service.updatePause(mentor.getId(), true).paused()).isTrue();
+		assertThat(service.findPause(mentor.getId()).paused()).isTrue();
+		assertThat(service.updatePause(mentor.getId(), false).paused()).isFalse();
+	}
+
+	@Test
+	void someoneWithoutAMentorProfileHasNothingToPause() {
+		when(mentorProfileRepository.findOneById(mentee.getId())).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.updatePause(mentee.getId(), true))
+				.isInstanceOf(ResourceNotFoundException.class);
+	}
+
+	@Test
 	void aMenteeSeesWhichMentorsAreFull() {
 		ownLimits(profile(mentor, 1), profile(otherMentor, 2));
 		teams(Map.of(mentor.getId(), Set.of(TERRA), otherMentor.getId(), Set.of(TERRA)));
@@ -254,6 +303,11 @@ class MentorIntakeServiceTest {
 		profile.setId(mentor.getId());
 		profile.setUser(mentor);
 		profile.setMenteeCapacity(limit);
+		return profile;
+	}
+
+	private static MentorProfile paused(MentorProfile profile) {
+		profile.setRequestsPaused(true);
 		return profile;
 	}
 

@@ -300,6 +300,7 @@ class ProgramMatchingServiceTest {
 		MentorProfile ownLimit = new MentorProfile();
 		ownLimit.setId(nihan.getId());
 		ownLimit.setMenteeCapacity(3);
+		ownLimit.setRequestsPaused(true);
 		MentorProfile noLimit = new MentorProfile();
 		noLimit.setId(kerem.getId());
 		when(mentorProfileRepository.findAllById(offered)).thenReturn(List.of(ownLimit, noLimit));
@@ -316,11 +317,13 @@ class ProgramMatchingServiceTest {
 		assertThat(first.availability()).isEqualTo("Haftada 2 saat");
 		assertThat(first.activeTeams()).isEqualTo(3);
 		assertThat(first.capacity()).isEqualTo(3);
+		assertThat(first.requestsPaused()).isTrue();
 		assertThat(first.reasons()).containsExactly("Pazarlama deneyimi");
 		var second = suggestions.recommended().get(1);
 		assertThat(second.availability()).isNull();
 		assertThat(second.activeTeams()).isEqualTo(1);
 		assertThat(second.capacity()).isEqualTo(4);
+		assertThat(second.requestsPaused()).isFalse();
 		assertThat(second.reasons()).isEmpty();
 		// The whole pool is for picking by hand: alphabetical, and without the ranking's reasons.
 		assertThat(suggestions.pool()).extracting(candidate -> candidate.fullName())
