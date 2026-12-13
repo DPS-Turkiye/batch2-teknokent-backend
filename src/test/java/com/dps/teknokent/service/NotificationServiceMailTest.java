@@ -24,6 +24,7 @@ import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.repository.NotificationRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -109,6 +110,33 @@ class NotificationServiceMailTest {
 
 		verify(notificationRepository).save(any());
 		verifyNoInteractions(mailService, preferences);
+	}
+
+	@Test
+	void aLongTextIsCutShortInTheNotificationWithoutSplittingAnEmojiAndMailedWhole() {
+		String reason = "Ş".repeat(NotificationService.BODY_MAX - 2) + "😀 son";
+
+		service(true).createAndMail(reader, NotificationCategory.GENERAL, "Mentorluk talebiniz sonuçlandı", reason,
+				"/mentor-request/status?request=1");
+
+		ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+		verify(notificationRepository).save(saved.capture());
+		assertThat(saved.getValue().getBody()).hasSize(NotificationService.BODY_MAX - 1).endsWith("Ş…");
+		ArgumentCaptor<String> mailBody = ArgumentCaptor.forClass(String.class);
+		verify(mailService).sendAfterCommit(eq("deniz@tekno.test"), anyString(), mailBody.capture(), any(), any(),
+				any());
+		assertThat(mailBody.getValue()).contains(reason);
+	}
+
+	@Test
+	void aTextThatFitsIsKeptAsItIs() {
+		String question = "x".repeat(NotificationService.BODY_MAX);
+
+		service(true).create(reader, NotificationCategory.GENERAL, "Mentorunuz ek bilgi istedi", question, "/");
+
+		ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+		verify(notificationRepository).save(saved.capture());
+		assertThat(saved.getValue().getBody()).isEqualTo(question);
 	}
 
 	@Test

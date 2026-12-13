@@ -25,6 +25,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class NotificationService {
 
+	/** {@code notification.body} is VARCHAR(500): a longer text is cut short there, and its mail keeps all of it. */
+	static final int BODY_MAX = 500;
+
 	private final NotificationRepository notificationRepository;
 	private final ApplicationEventPublisher eventPublisher;
 	private final ActivityMailService activityMailService;
@@ -78,15 +81,16 @@ public class NotificationService {
 		return createAndMail(recipient, category, title, body, href, null);
 	}
 
-	/** As above, with {@code mailText} in the mail where the notification's own text is not meant for people. */
+	/** As above, with {@code mailText} in the mail instead of the notification's own text. */
 	@Transactional
 	public Notification createAndMail(AppUser recipient, NotificationCategory category, String title, String body,
 			String href, @Nullable String mailText) {
 		Notification notification = create(recipient, category, title, body, href);
 		// A notification without a link still mails one, to the home page.
 		String path = notification.getHref() == null ? "/" : notification.getHref();
+		String text = mailText != null ? mailText : TextUtils.trim(body);
 		activityMailService.send(recipient, category, "mail.notification", path, notification.getTitle(),
-				mailText != null ? mailText : notification.getBody() == null ? "" : notification.getBody());
+				text == null ? "" : text);
 		return notification;
 	}
 
@@ -98,7 +102,7 @@ public class NotificationService {
 		notification.setRecipient(recipient);
 		notification.setCategory(category);
 		notification.setTitle(TextUtils.trim(title));
-		notification.setBody(TextUtils.trim(body));
+		notification.setBody(clip(TextUtils.trim(body)));
 		notification.setHref(TextUtils.normalizeOptional(href));
 		notificationRepository.save(notification);
 		eventPublisher.publishEvent(new NotificationCreatedEvent(recipient.getId(), new PushMessage(
@@ -108,6 +112,17 @@ public class NotificationService {
 				notification.getBody(),
 				notification.getHref())));
 		return notification;
+	}
+
+	private static @Nullable String clip(@Nullable String text) {
+		if (text == null || text.length() <= BODY_MAX) {
+			return text;
+		}
+		int end = BODY_MAX - 1;
+		if (Character.isHighSurrogate(text.charAt(end - 1))) {
+			end--;
+		}
+		return text.substring(0, end) + "…";
 	}
 
 	private Notification requireOwned(UUID recipientId, UUID notificationId) {
