@@ -42,7 +42,8 @@ import lombok.RequiredArgsConstructor;
  * The profile page admins and coordinators open from their lists, for mentors and mentees only. An approved admin
  * sees any of them; an approved coordinator only people in a startup-mentoring (Teknokent) program they run (its
  * mentor pool, or the mentee's program reach as with team history), and only those programs. Everyone else gets
- * "not found", so the endpoint does not confirm who exists.
+ * "not found", so the endpoint does not confirm who exists. The summary carries the person's phone number, so being
+ * their mentor, mentee or teammate must never open it, not even for a coordinator of another program.
  */
 @Service
 @RequiredArgsConstructor

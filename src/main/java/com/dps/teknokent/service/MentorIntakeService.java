@@ -113,6 +113,12 @@ public class MentorIntakeService {
 		}
 	}
 
+	/** Whether a startup of the program that does not work with the mentor yet could ask them now. */
+	@Transactional(readOnly = true)
+	public boolean takesNewStartups(UUID mentorId, UUID programId) {
+		return blocks(null, Optional.of(programId), List.of(mentorId)).isEmpty();
+	}
+
 	/** The mentors that take no new request from {@code startup}, which is null for someone without one yet. */
 	private Map<UUID, MentorRequestBlock> blocks(@Nullable Organization startup, Optional<UUID> programId,
 			Collection<UUID> mentorIds) {

@@ -111,6 +111,8 @@ class MentorProfileServiceTest {
 	private MentorEmailAccess mentorEmailAccess;
 	@Mock
 	private MentorIntakeService mentorIntakeService;
+	@Mock
+	private MentorHoursMailService mentorHoursMailService;
 
 	private MentorProfileService mentorProfileService;
 
@@ -125,7 +127,8 @@ class MentorProfileServiceTest {
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
 				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess,
 				mentorIntakeService,
-				new AvailabilitySlotGenerator(mentorAvailabilitySlotRepository, mentorAvailabilityExceptionRepository));
+				new AvailabilitySlotGenerator(mentorAvailabilitySlotRepository, mentorAvailabilityExceptionRepository),
+				mentorHoursMailService);
 		// Who gets e-mails is MentorEmailAccessTest's; here the rule hands every list back as it was.
 		lenient().when(mentorEmailAccess.asSeenBy(any(UUID.class), anyList()))
 				.thenAnswer(call -> call.getArgument(1));
@@ -248,7 +251,10 @@ class MentorProfileServiceTest {
 
 		mentorProfileService.deleteAvailabilitySlot(mentorId, slotId);
 
-		verify(mentorAvailabilitySlotRepository).delete(slot);
+		// The hours mail needs the times as they were, so it is told before the slot goes.
+		InOrder order = inOrder(mentorHoursMailService, mentorAvailabilitySlotRepository);
+		order.verify(mentorHoursMailService).beforeChange(mentorId);
+		order.verify(mentorAvailabilitySlotRepository).delete(slot);
 		verify(mentorAvailabilityWeekService).markChanged(mentorId);
 	}
 

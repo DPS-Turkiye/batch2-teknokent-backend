@@ -86,6 +86,16 @@ class MentorIntakeServiceTest {
 	}
 
 	@Test
+	void aMentorTakesNewStartupsInAProgramUntilTheirLimit() {
+		ownLimits(profile(mentor, 2));
+		teams(Map.of(mentor.getId(), Set.of(TERRA)));
+		assertThat(service.takesNewStartups(mentor.getId(), PROGRAM_ID)).isTrue();
+
+		teams(Map.of(mentor.getId(), Set.of(TERRA, LUMEN)));
+		assertThat(service.takesNewStartups(mentor.getId(), PROGRAM_ID)).isFalse();
+	}
+
+	@Test
 	void aMentorAtTheirOwnLimitRefusesANewStartupInWordsAndWithACode() {
 		ownLimits(profile(mentor, 1));
 		teams(Map.of(mentor.getId(), Set.of(TERRA)));

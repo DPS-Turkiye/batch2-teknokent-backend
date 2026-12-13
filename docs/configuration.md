@@ -32,6 +32,7 @@ Never commit `.env`: it holds real keys.
 | `MATCH_PROPOSAL_MAIL_ENABLED` | `true` also e-mails coordinator matches and meeting proposals; off by default. |
 | `ACTIVITY_MAIL_ENABLED`, `ACTIVITY_MAIL_INTERVAL_MS` | `true` e-mails mentors about accepted times, messages unread for 15 minutes and requests unanswered for 2 days, and tells coordinators after 3 days; off by default. |
 | `AVAILABILITY_WEEK_MAIL_ENABLED`, `AVAILABILITY_WEEK_MAIL_INTERVAL_MS` | `true` e-mails mentors of running startup programs on Monday at 10:00 Istanbul time to update or confirm their times, and again from 12:00 if they have not; once each per week. Off by default. |
+| `NEW_HOURS_MAIL_ENABLED`, `NEW_HOURS_MAIL_INTERVAL_MS` | `true` e-mails the mentees of a mentor's running startup programs when the mentor opens new bookable times: 15 minutes after the mentor's last change, at most once a day per mentor. Hours open before it was turned on are never announced. Keep `AVAILABILITY_HORIZON_ENABLED` on with it. TEKNOKENT only; off by default. |
 | `AVAILABILITY_HORIZON_ENABLED`, `AVAILABILITY_HORIZON_INTERVAL_MS` | Extends every mentor's weekly times to eight weeks ahead, every 6 hours by default, so they never run out without a re-save. On by default. |
 | `EMAIL_CENTER_ENABLED` | Coordinators' and admins' mails to a program's people. Off by default. |
 | `EMAIL_CENTER_ALLOWLIST` | Addresses and domains the email center may write to; `*` is everybody, blank nobody. |

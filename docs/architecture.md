@@ -27,6 +27,9 @@ One codebase runs as two deployments, picked by `APP_EDITION`:
 Each edition answers 404 for the other's endpoints. The paths that belong to one edition are listed in
 `domain/Edition.java`; anything not listed is served by both. `filter/EditionPathFilter` enforces it.
 
+Closing a path does not stop work that starts elsewhere. A listener, scheduled job or start-up task that belongs to one
+edition asks `EditionService` first, as the badges do.
+
 ## Code layout
 
 Everything is under `src/main/java/com/dps/teknokent/`. `ArchitectureTest` enforces the dependencies.
@@ -84,6 +87,7 @@ it and the room it subscribes to.
 | Transcript bot | `MeetingTranscriptBotScheduler` | Sends the meeting bot near each recorded meeting's start; the watchdog stops it and stores the transcript and report |
 | Reminders | `NotificationReminderScheduler` | Meeting reminders 30 minutes before, task deadlines the day before (push + in-app) |
 | Weekly availability mails | `MentorAvailabilityWeekScheduler` | Monday 10:00 and 12:00 (Istanbul) mails asking mentors to update or confirm their times; marked per mentor and week (`mentor_availability_week`) |
+| New hours mails | `MentorHoursMailScheduler` | Every minute, mails a mentor's program about new bookable times once the mentor stopped editing for 15 minutes, at most once a day (`mentor_hours_announcement`, settled under a row lock) |
 | User deletion cleanup | `UserDeletionCleanupScheduler` | Finishes deletions whose outside cleanup (Firebase, S3) failed |
 
 The scheduler pool has a thread per job, so a slow job does not delay the others. Long AI work (meeting reports,
