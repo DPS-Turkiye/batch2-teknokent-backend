@@ -2,6 +2,7 @@ package com.dps.teknokent.util;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -25,6 +26,10 @@ public final class MeetingSlotTimes {
 			Locale.forLanguageTag("tr-TR"));
 	private static final DateTimeFormatter FOR_PEOPLE_EN = DateTimeFormatter.ofPattern("EEEE, d MMMM · HH:mm",
 			Locale.ENGLISH);
+	private static final DateTimeFormatter DAY_FOR_PEOPLE = DateTimeFormatter.ofPattern("d MMMM EEEE",
+			Locale.forLanguageTag("tr-TR"));
+	private static final DateTimeFormatter DAY_FOR_PEOPLE_EN = DateTimeFormatter.ofPattern("EEEE, d MMMM",
+			Locale.ENGLISH);
 	private static final Pattern DECISION_SLOT = Pattern
 			.compile("Görüşme saati:\\s*(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})");
 
@@ -46,6 +51,11 @@ public final class MeetingSlotTimes {
 	/** "23 Eylül Çarşamba · 12:00" / "Wednesday, 23 September · 12:00" in Turkey time, for text people read. */
 	public static String formatForPeople(Instant instant, AppLanguage language) {
 		return (language == AppLanguage.EN ? FOR_PEOPLE_EN : FOR_PEOPLE).format(instant.atZone(APP_ZONE));
+	}
+
+	/** "23 Eylül Çarşamba" / "Wednesday, 23 September", for text people read. */
+	public static String formatDayForPeople(LocalDate day, AppLanguage language) {
+		return (language == AppLanguage.EN ? DAY_FOR_PEOPLE_EN : DAY_FOR_PEOPLE).format(day);
 	}
 
 	/** The other way round from {@link #parseMachineSlot}: "2026-11-24T14:00" in Turkey time; seconds are dropped. */

@@ -18,7 +18,10 @@ import com.dps.teknokent.repository.EmailCampaignRecipientRepository;
 import com.dps.teknokent.repository.EmailSuppressionRepository;
 import com.dps.teknokent.util.Sha256;
 
-/** The addresses the email center no longer writes to. Account mails never ask this service. */
+/**
+ * The addresses the email center, and the mail about a mentor's new hours, no longer write to. Account mails never ask
+ * this service.
+ */
 @Service
 public class EmailSuppressionService {
 
