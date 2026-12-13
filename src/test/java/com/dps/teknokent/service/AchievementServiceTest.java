@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -62,6 +65,8 @@ class AchievementServiceTest {
 	private BadgeService badgeService;
 	@Mock
 	private PlatformTransactionManager transactionManager;
+	@Spy
+	private EditionService editionService = new EditionService("ODTU");
 
 	@InjectMocks
 	private AchievementService service;
@@ -82,6 +87,19 @@ class AchievementServiceTest {
 
 		assertThat(service.evaluate(mentor.getId(), true)).containsExactly(BadgeCode.FIRST_SESSION);
 		verify(badgeService).award(mentor, BadgeCode.FIRST_SESSION, null, BadgeSource.RULE, null, true);
+	}
+
+	@Test
+	void theTeknokentEditionAwardsNothingForTheSameSession() {
+		lenient().when(meetings.findByMentorIdAndHeldConfirmedAtIsNotNull(mentor.getId()))
+				.thenReturn(List.of(held(MONDAY, 60)));
+		AchievementService teknokent = new AchievementService(meetings, feedback, awards, users, badgeService,
+				new EditionService("TEKNOKENT"), transactionManager);
+
+		assertThat(teknokent.evaluate(mentor.getId(), true)).isEmpty();
+		teknokent.onChange(new AchievementsMayChangeEvent(Set.of(mentor.getId())));
+
+		verifyNoInteractions(badgeService, awards, transactionManager);
 	}
 
 	@Test
