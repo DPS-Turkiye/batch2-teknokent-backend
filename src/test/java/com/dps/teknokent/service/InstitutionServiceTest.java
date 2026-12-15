@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.DefaultInstitution;
@@ -157,7 +161,7 @@ class InstitutionServiceTest {
 	void editingKeepsItsOwnNameAvailableAndChangesTheKind() {
 		asAdmin();
 		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
 		when(institutionRepository.findAll()).thenReturn(List.of(bilkent));
 		when(institutionRepository.saveAndFlush(bilkent)).thenReturn(bilkent);
 		when(programRepository.countByInstitutionId(BILKENT)).thenReturn(2L);
@@ -173,7 +177,7 @@ class InstitutionServiceTest {
 	@Test
 	void anUnknownInstitutionIsNotFound() {
 		asAdmin();
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.empty());
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.update(ADMIN, BILKENT,
 				new InstitutionRequest(null, "Bilkent", InstitutionKind.UNIVERSITY)))
@@ -183,7 +187,7 @@ class InstitutionServiceTest {
 	@Test
 	void theDefaultInstitutionIsNeverDeleted() {
 		asAdmin();
-		when(institutionRepository.findById(DefaultInstitution.ID)).thenReturn(Optional.of(
+		when(institutionRepository.findByIdForUpdate(DefaultInstitution.ID)).thenReturn(Optional.of(
 				institution(DefaultInstitution.ID, "ODTÜ Teknokent", InstitutionKind.TECHNOPARK)));
 
 		assertThatThrownBy(() -> service.delete(ADMIN, DefaultInstitution.ID)).isInstanceOf(ConflictException.class);
@@ -193,7 +197,7 @@ class InstitutionServiceTest {
 	@Test
 	void anInstitutionWithProgramsIsNotDeleted() {
 		asAdmin();
-		when(institutionRepository.findById(BILKENT))
+		when(institutionRepository.findByIdForUpdate(BILKENT))
 				.thenReturn(Optional.of(institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY)));
 		when(programRepository.countByInstitutionId(BILKENT)).thenReturn(1L);
 
@@ -206,7 +210,7 @@ class InstitutionServiceTest {
 		asAdmin();
 		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
 		bilkent.setLogoDocumentId(OLD_LOGO);
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
 		when(programRepository.countByInstitutionId(BILKENT)).thenReturn(0L);
 		StoredDocument logo = logoFile(OLD_LOGO, "institution-logos/old.png");
 		when(storedDocumentRepository.findById(OLD_LOGO)).thenReturn(Optional.of(logo));
@@ -223,7 +227,7 @@ class InstitutionServiceTest {
 		asAdmin();
 		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
 		bilkent.setLogoDocumentId(OLD_LOGO);
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
 		byte[] png = { (byte) 0x89, 'P', 'N', 'G' };
 		when(documentService.store(ADMIN, null, DocumentKind.INSTITUTION_LOGO, "logo.png", "image/png", png))
 				.thenReturn(new StoredDocumentResponse(NEW_LOGO, ADMIN, null, DocumentKind.INSTITUTION_LOGO,
@@ -248,7 +252,7 @@ class InstitutionServiceTest {
 		asAdmin();
 		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
 		bilkent.setLogoDocumentId(OLD_LOGO);
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
 		when(storedDocumentRepository.findById(OLD_LOGO)).thenReturn(Optional.empty());
 
 		InstitutionResponse updated = service.removeLogo(ADMIN, BILKENT);
@@ -263,7 +267,7 @@ class InstitutionServiceTest {
 		asAdmin();
 		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
 		bilkent.setLogoDocumentId(OLD_LOGO);
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
 		StoredDocument cv = logoFile(OLD_LOGO, "documents/cv.pdf");
 		cv.setKind(DocumentKind.CV);
 		when(storedDocumentRepository.findById(OLD_LOGO)).thenReturn(Optional.of(cv));
@@ -278,8 +282,8 @@ class InstitutionServiceTest {
 		asAdmin();
 		Program program = new Program();
 		program.setId(PROGRAM);
-		when(programRepository.findById(PROGRAM)).thenReturn(Optional.of(program));
-		when(institutionRepository.findById(BILKENT))
+		when(programRepository.findByIdForUpdate(PROGRAM)).thenReturn(Optional.of(program));
+		when(institutionRepository.findByIdForShare(BILKENT))
 				.thenReturn(Optional.of(institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY)));
 
 		ProgramInstitutionResponse moved = service.moveProgram(ADMIN, PROGRAM, BILKENT);
@@ -293,15 +297,15 @@ class InstitutionServiceTest {
 	@Test
 	void movingAnUnknownProgramOrToAnUnknownInstitutionChangesNothing() {
 		asAdmin();
-		when(programRepository.findById(PROGRAM)).thenReturn(Optional.empty());
+		when(programRepository.findByIdForUpdate(PROGRAM)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.moveProgram(ADMIN, PROGRAM, BILKENT))
 				.isInstanceOf(ResourceNotFoundException.class);
 
 		Program program = new Program();
 		program.setId(PROGRAM);
-		when(programRepository.findById(PROGRAM)).thenReturn(Optional.of(program));
-		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.empty());
+		when(programRepository.findByIdForUpdate(PROGRAM)).thenReturn(Optional.of(program));
+		when(institutionRepository.findByIdForShare(BILKENT)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.moveProgram(ADMIN, PROGRAM, BILKENT))
 				.isInstanceOf(ResourceNotFoundException.class);
@@ -326,11 +330,47 @@ class InstitutionServiceTest {
 	}
 
 	@Test
-	void oneProgramsInstitutionIsReadByItsId() {
-		when(institutionRepository.findById(BILKENT))
-				.thenReturn(Optional.of(institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY)));
+	void aProgramWhoseInstitutionCannotBeReadIsLeftOut() {
+		Program known = programOf(UUID.randomUUID(), BILKENT);
+		Program orphan = programOf(UUID.randomUUID(), UUID.randomUUID());
+		when(institutionRepository.findAllById(List.of(BILKENT, orphan.getInstitutionId())))
+				.thenReturn(List.of(institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY)));
 
-		assertThat(service.ofProgram(programOf(PROGRAM, BILKENT)).name()).isEqualTo("Bilkent");
+		Map<UUID, ProgramInstitutionResponse> institutions = service.ofPrograms(List.of(known, orphan, known));
+
+		assertThat(institutions).containsOnlyKeys(known.getId());
+	}
+
+	@Test
+	void anUnreadableUploadStoresNothing() throws Exception {
+		asAdmin();
+		when(institutionRepository.findByIdForUpdate(BILKENT))
+				.thenReturn(Optional.of(institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY)));
+		MultipartFile broken = mock(MultipartFile.class);
+		when(broken.getBytes()).thenThrow(new IOException("connection reset"));
+
+		assertThatThrownBy(() -> service.uploadLogo(ADMIN, BILKENT, broken))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(documentService, never()).store(any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void aStoredLogoThatCannotBeFoundAgainLeavesTheInstitutionAsItWas() {
+		asAdmin();
+		Institution bilkent = institution(BILKENT, "Bilkent", InstitutionKind.UNIVERSITY);
+		bilkent.setLogoDocumentId(OLD_LOGO);
+		when(institutionRepository.findByIdForUpdate(BILKENT)).thenReturn(Optional.of(bilkent));
+		byte[] png = { (byte) 0x89, 'P', 'N', 'G' };
+		when(documentService.store(ADMIN, null, DocumentKind.INSTITUTION_LOGO, "logo.png", "image/png", png))
+				.thenReturn(new StoredDocumentResponse(NEW_LOGO, ADMIN, null, DocumentKind.INSTITUTION_LOGO,
+						"logo.png", "image/png", 4, Instant.EPOCH));
+		when(storedDocumentRepository.findById(NEW_LOGO)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.uploadLogo(ADMIN, BILKENT,
+				new MockMultipartFile("file", "logo.png", "image/png", png)))
+				.isInstanceOf(ResourceNotFoundException.class);
+		assertThat(bilkent.getLogoDocumentId()).isEqualTo(OLD_LOGO);
+		verify(institutionRepository, never()).saveAndFlush(any());
 	}
 
 	@Test
@@ -344,9 +384,13 @@ class InstitutionServiceTest {
 		when(objectStorage.require("institution-logos/new.png")).thenReturn(png);
 
 		InstitutionService.Logo logo = service.logo(BILKENT);
+		InstitutionService.Logo again = service.logo(BILKENT);
 
+		assertThat(logo.version()).isEqualTo(NEW_LOGO.toString());
 		assertThat(logo.contentType()).isEqualTo("image/png");
 		assertThat(logo.bytes()).isEqualTo(png);
+		assertThat(again).isSameAs(logo);
+		verify(objectStorage, times(1)).require("institution-logos/new.png");
 		verify(domainLookupService, never()).requireUser(any());
 
 		when(institutionRepository.findById(DefaultInstitution.ID)).thenReturn(Optional.of(
