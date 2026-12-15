@@ -64,6 +64,7 @@ public class ProgramService {
 	private final NotificationService notificationService;
 	private final ProgramEligibilityService programEligibilityService;
 	private final EditionService editionService;
+	private final InstitutionService institutionService;
 
 	@Transactional
 	public ProgramResponse create(UUID actorId, String name) {
@@ -467,7 +468,8 @@ public class ProgramService {
 				coordinator.getFullName(),
 				program.getCreatedAt(),
 				startups,
-				mentors);
+				mentors,
+				institutionService.ofPrograms(List.of(program)).get(program.getId()));
 	}
 
 	private OrganizationProgramResponse toOrganizationProgram(Program program) {

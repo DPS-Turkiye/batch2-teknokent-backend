@@ -58,4 +58,10 @@ class TextUtilsTest {
 		// Turkish locale would give "İ" here, which is in no invite code.
 		assertThat(TextUtils.normalizeInviteCode("invite")).isEqualTo("INVITE");
 	}
+
+	@Test
+	void cleanName_dropsInvisibleCharactersAndExtraSpaces() {
+		assertThat(TextUtils.cleanName("  ODTÜ\u200b   Teknokent\t ")).isEqualTo("ODTÜ Teknokent");
+		assertThat(TextUtils.cleanName("\u200b\u200e ")).isEmpty();
+	}
 }

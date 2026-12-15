@@ -75,6 +75,7 @@ public class ProgramLaunchService {
 	private final NotificationService notificationService;
 	private final AdminCoordinatorService adminCoordinatorService;
 	private final EditionService editionService;
+	private final InstitutionService institutionService;
 
 	/** An admin creates every program as a draft (Taslak) with its coordinators; launching is a separate step. */
 	@Transactional
@@ -88,6 +89,9 @@ public class ProgramLaunchService {
 		ProgramCoordinators coordinators = checkCoordinators(actorId, request);
 		Program program = new Program();
 		program.setId(UUID.randomUUID());
+		if (request.institutionId() != null) {
+			program.setInstitutionId(institutionService.require(request.institutionId()).getId());
+		}
 		program.setName(request.name().trim());
 		program.setDescription(request.description() == null || request.description().isBlank()
 				? null

@@ -46,6 +46,7 @@ import com.dps.teknokent.dto.requests.UpdateProgramDetailsRequest;
 import com.dps.teknokent.dto.responses.CoordinatorOverviewResponse;
 import com.dps.teknokent.dto.responses.CoordinatorProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramEventResponse;
+import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
 import com.dps.teknokent.dto.responses.ProgramPhaseResponse;
 import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
@@ -134,6 +135,7 @@ public class CoordinatorProgramService {
 	private final MeetingNoteRepository meetingNoteRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final TeamChangeRequestRepository teamChangeRequestRepository;
+	private final InstitutionService institutionService;
 
 	public enum HealthBucket {
 		HEALTHY,
@@ -161,9 +163,10 @@ public class CoordinatorProgramService {
 		List<Program> programs = managedPrograms(requireCoordinatorOrAdmin(actorId));
 		Snapshot snapshot = snapshot(programs);
 		Map<UUID, List<ProgramWeek>> weeks = weeksOf(programs);
+		Map<UUID, ProgramInstitutionResponse> institutions = institutionService.ofPrograms(programs);
 		return programs.stream()
 				.map(program -> summarize(program, snapshot,
-						weeks.getOrDefault(program.getId(), List.of())))
+						weeks.getOrDefault(program.getId(), List.of()), institutions.get(program.getId())))
 				.toList();
 	}
 
@@ -675,7 +678,8 @@ public class CoordinatorProgramService {
 	private CoordinatorProgramResponse.Detail detailOf(Program program) {
 		Snapshot snapshot = snapshot(List.of(program));
 		CoordinatorProgramResponse summary = summarize(program, snapshot,
-				weeksOf(List.of(program)).getOrDefault(program.getId(), List.of()));
+				weeksOf(List.of(program)).getOrDefault(program.getId(), List.of()),
+				institutionService.ofPrograms(List.of(program)).get(program.getId()));
 		List<ProgramStartup> startups = snapshot.startups().getOrDefault(program.getId(), List.of());
 		List<ProgramStartup> awaiting = awaitingMatch(program, startups, snapshot);
 		List<CoordinatorProgramResponse.AwaitingTeam> awaitingTeams = awaiting.stream()
@@ -776,7 +780,8 @@ public class CoordinatorProgramService {
 				.collect(Collectors.groupingBy(ProgramWeek::getProgramId));
 	}
 
-	private CoordinatorProgramResponse summarize(Program program, Snapshot snapshot, List<ProgramWeek> weeks) {
+	private CoordinatorProgramResponse summarize(Program program, Snapshot snapshot, List<ProgramWeek> weeks,
+			@Nullable ProgramInstitutionResponse institution) {
 		List<ProgramStartup> startups = snapshot.startups().getOrDefault(program.getId(), List.of());
 		List<ProgramMentor> mentors = snapshot.mentors().getOrDefault(program.getId(), List.of());
 		List<ProgramPhase> phases = snapshot.phases().getOrDefault(program.getId(), List.of());
@@ -813,7 +818,8 @@ public class CoordinatorProgramService {
 				current == null ? null : toPhase(current),
 				phases.stream().map(CoordinatorProgramService::toPhase).toList(),
 				currentWeek(program, weeks, snapshot.today()),
-				ProgramCalendar.totalWeeks(program.getStartDate(), program.getEndDate()));
+				ProgramCalendar.totalWeeks(program.getStartDate(), program.getEndDate()),
+				institution);
 	}
 
 	private CoordinatorProgramResponse.Health health(Program program, Snapshot snapshot) {

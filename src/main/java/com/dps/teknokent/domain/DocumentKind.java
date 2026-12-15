@@ -22,7 +22,8 @@ public enum DocumentKind {
 	SYLLABUS("syllabus", 10 * 1024 * 1024, true, false),
 	WEEKLY_PROGRAM("weekly-program", 10 * 1024 * 1024, true, false),
 	PEER_EVIDENCE("peer-evidence", 10 * 1024 * 1024, true, false),
-	WEEK_MATERIAL("week-material", 25 * 1024 * 1024, false, false);
+	WEEK_MATERIAL("week-material", 25 * 1024 * 1024, false, false),
+	INSTITUTION_LOGO("institution-logo", 2 * 1024 * 1024, false, true);
 
 	private final String value;
 	private final long maxBytes;
@@ -55,11 +56,11 @@ public enum DocumentKind {
 	}
 
 	/**
-	 * Files whose own feature decides who sees them (a peer mentor's evidence, a program week's materials): they are
-	 * stored only through that feature and read as missing to the generic document paths.
+	 * Files whose own feature decides who sees them (a peer mentor's evidence, a program week's materials, an
+	 * institution's logo): they are stored only through that feature and read as missing to the generic document paths.
 	 */
 	public boolean hasOwnAccessRules() {
-		return this == PEER_EVIDENCE || this == WEEK_MATERIAL;
+		return this == PEER_EVIDENCE || this == WEEK_MATERIAL || this == INSTITUTION_LOGO;
 	}
 
 	public static Optional<DocumentKind> find(String raw) {

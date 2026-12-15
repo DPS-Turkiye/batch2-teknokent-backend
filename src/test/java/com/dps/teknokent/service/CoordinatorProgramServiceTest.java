@@ -39,7 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.BottleneckStatus;
 import com.dps.teknokent.domain.CoordinatorAgendaKind;
+import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.DocumentKind;
+import com.dps.teknokent.domain.InstitutionKind;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
@@ -59,6 +61,7 @@ import com.dps.teknokent.dto.requests.UpdateProgramDetailsRequest;
 import com.dps.teknokent.dto.responses.CoordinatorOverviewResponse;
 import com.dps.teknokent.dto.responses.CoordinatorProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramEventResponse;
+import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
 import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Bottleneck;
@@ -142,6 +145,8 @@ class CoordinatorProgramServiceTest {
 	private MentorshipRequestRepository mentorshipRequestRepository;
 	@Mock
 	private TeamChangeRequestRepository teamChangeRequestRepository;
+	@Mock
+	private InstitutionService institutionService;
 	@InjectMocks
 	private CoordinatorProgramService service;
 
@@ -183,11 +188,15 @@ class CoordinatorProgramServiceTest {
 				List.of(organization(TERRA_ID, "Terra"), organization(LUMEN_ID, "Lumen")),
 				List.of(mentorship(TERRA_ID, MentorshipStatus.ACTIVE, today.minusDays(3))),
 				List.of(), List.of(), List.of());
+		ProgramInstitutionResponse teknokent = new ProgramInstitutionResponse(DefaultInstitution.ID, "ODTÜ Teknokent",
+				InstitutionKind.TECHNOPARK, null, true);
+		when(institutionService.ofPrograms(List.of(program))).thenReturn(Map.of(program.getId(), teknokent));
 
 		var programs = service.list(COORDINATOR_ID);
 
 		assertThat(programs).hasSize(1);
 		var summary = programs.getFirst();
+		assertThat(summary.institution()).isEqualTo(teknokent);
 		assertThat(summary.lifecycle()).isEqualTo(ProgramLifecycle.ACTIVE);
 		assertThat(summary.coordinatorName()).isEqualTo("Elif Demir");
 		assertThat(summary.teamCount()).isEqualTo(2);

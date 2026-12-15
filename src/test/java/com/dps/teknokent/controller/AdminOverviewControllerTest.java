@@ -41,6 +41,7 @@ class AdminOverviewControllerTest {
 
 	private static final UUID ACTOR_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
 	private static final UUID PROGRAM_ID = UUID.fromString("90000000-0000-0000-0000-000000000001");
+	private static final UUID INSTITUTION_ID = UUID.fromString("90000000-0000-0000-0000-000000000165");
 	private static final UUID ORG_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
 	private static final UUID MENTOR_ID = UUID.fromString("30000000-0000-0000-0000-000000000001");
 	private static final Instant AT = Instant.parse("2026-09-14T08:00:00Z");
@@ -58,7 +59,8 @@ class AdminOverviewControllerTest {
 				List.of(new AdminOverviewResponse.ProgramRow(PROGRAM_ID, "METU Stars 2026", ProgramStatus.ACTIVE,
 						ProgramType.STARTUP_MENTORING, AT, null, null, List.of(), 0, 0, 1, List.of(),
 						List.of(new AdminOverviewResponse.MentorMembershipRow(MENTOR_ID, "Kemal Arslan",
-								"kemal@mentor.test", ProgramMentorStatus.PENDING)))),
+								"kemal@mentor.test", ProgramMentorStatus.PENDING)),
+						INSTITUTION_ID)),
 				List.of(),
 				List.of(new AdminOverviewResponse.MentorshipRow(UUID.randomUUID(), MENTOR_ID, "Kemal Arslan", ORG_ID,
 						"Vega", MentorshipStatus.ACTIVE, LocalDate.parse("2026-09-01"), null, 40, 3L, 1, 2,
@@ -78,6 +80,7 @@ class AdminOverviewControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.programs[0].status").value("ACTIVE"))
 				.andExpect(jsonPath("$.programs[0].type").value("STARTUP_MENTORING"))
+				.andExpect(jsonPath("$.programs[0].institutionId").value(INSTITUTION_ID.toString()))
 				.andExpect(jsonPath("$.programs[0].mentors[0].status").value("PENDING"))
 				.andExpect(jsonPath("$.mentorships[0].status").value("ACTIVE"))
 				.andExpect(jsonPath("$.requests[0].status").value("MORE_INFO_REQUESTED"))

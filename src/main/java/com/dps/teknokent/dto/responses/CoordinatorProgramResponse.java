@@ -15,7 +15,8 @@ import com.dps.teknokent.domain.ProgramType;
 /**
  * A program as its coordinator sees it: the list card, and with {@link Detail} the overview tab. The detail's
  * {@code pendingApprovalCount} is the Onaylar tab's badge. {@code individualMentees}: the teams are single
- * participants (İŞKUR), so the coordinator's screens say "katılımcılar" instead of "takımlar".
+ * participants (İŞKUR), so the coordinator's screens say "katılımcılar" instead of "takımlar". {@code institution}:
+ * the institution the program runs for; null only when it cannot be read, and screens then show the program as before.
  */
 public record CoordinatorProgramResponse(
 		UUID id,
@@ -39,7 +40,8 @@ public record CoordinatorProgramResponse(
 		@Nullable ProgramPhaseResponse currentPhase,
 		List<ProgramPhaseResponse> phases,
 		@Nullable Integer currentWeek,
-		@Nullable Integer totalWeeks) {
+		@Nullable Integer totalWeeks,
+		@Nullable ProgramInstitutionResponse institution) {
 
 	public record Detail(
 			CoordinatorProgramResponse program,

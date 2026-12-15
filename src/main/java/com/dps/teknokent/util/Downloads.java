@@ -1,6 +1,8 @@
 package com.dps.teknokent.util;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Set;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -9,10 +11,30 @@ import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
-/** A file the backend hands out for saving. */
+/** A file the backend hands out for saving, or a public image it shows. */
 public final class Downloads {
 
+	private static final Set<String> PUBLIC_IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/webp");
+
 	private Downloads() {
+	}
+
+	/**
+	 * An image anybody may load, such as an institution's logo in a mail or on a program page: shown inline, cached a
+	 * day (its address changes when the image does), and with nosniff and a sandbox so it can only ever be an image.
+	 * A type other than PNG, JPEG or WebP is sent as plain bytes, which no browser shows.
+	 */
+	public static ResponseEntity<byte[]> publicImage(byte[] body, String contentType) {
+		MediaType type = PUBLIC_IMAGE_TYPES.contains(contentType) ? MediaType.parseMediaType(contentType)
+				: MediaType.APPLICATION_OCTET_STREAM;
+		return ResponseEntity.ok()
+				.contentType(type)
+				.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().build().toString())
+				.header("X-Content-Type-Options", "nosniff")
+				.header("Content-Security-Policy", "default-src 'none'; sandbox")
+				.header("Cross-Origin-Resource-Policy", "cross-origin")
+				.cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic())
+				.body(body);
 	}
 
 	/**

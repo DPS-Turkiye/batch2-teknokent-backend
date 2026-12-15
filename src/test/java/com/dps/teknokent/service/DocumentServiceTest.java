@@ -331,6 +331,17 @@ class DocumentServiceTest {
 		verifyNoInteractions(objectStorage);
 	}
 
+	// Anybody can read an institution's logo, so only an admin's Kurumlar screen may put one there.
+	@Test
+	void institutionLogosAreStoredOnlyThroughTheirInstitution() {
+		UUID userId = UUID.randomUUID();
+
+		assertThatThrownBy(() -> documentService.storeForUser(userId, "institution-logo", pdfFile(), null))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(storedDocumentRepository, never()).save(any());
+		verifyNoInteractions(objectStorage);
+	}
+
 	@Test
 	void rejectsUnknownKindsBeforeLookingAnythingUp() {
 		UUID userId = UUID.randomUUID();

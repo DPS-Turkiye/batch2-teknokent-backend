@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
 
@@ -29,6 +30,10 @@ public class Program {
 
 	@Column(nullable = false)
 	private String name;
+
+	/** The institution the program runs for; ODTÜ Teknokent unless the admin picked another. */
+	@Column(name = "institution_id", nullable = false)
+	private UUID institutionId = DefaultInstitution.ID;
 
 	@Column(name = "created_by", nullable = false)
 	private UUID createdBy;

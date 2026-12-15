@@ -12,7 +12,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -41,6 +40,7 @@ import com.dps.teknokent.repository.ProgramMentorLabelAssignmentRepository;
 import com.dps.teknokent.repository.ProgramMentorLabelRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
+import com.dps.teknokent.util.TextUtils;
 import com.dps.teknokent.util.Texts;
 
 import lombok.RequiredArgsConstructor;
@@ -54,8 +54,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class MentorLabelService {
 
-	private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\p{Cc}&&[^\\s]]");
-	private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\s]+");
 	private static final Comparator<ProgramMentorLabel> BY_NAME = Comparator.comparing(ProgramMentorLabel::getName,
 			String.CASE_INSENSITIVE_ORDER);
 
@@ -314,7 +312,7 @@ public class MentorLabelService {
 	 * space made one, so look-alike spellings are one name.
 	 */
 	static String normalizedName(String raw) {
-		String name = SPACES.matcher(INVISIBLE.matcher(raw).replaceAll("")).replaceAll(" ").strip();
+		String name = TextUtils.cleanName(raw);
 		if (name.isEmpty()) {
 			throw new InvalidRequestException(Texts.forRequest("error.mentorLabelNameRequired"));
 		}
