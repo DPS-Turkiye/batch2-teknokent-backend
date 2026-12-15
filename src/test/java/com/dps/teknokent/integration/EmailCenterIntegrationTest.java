@@ -837,6 +837,26 @@ class EmailCenterIntegrationTest {
 		assertThat(body.text().data()).contains("--\nMenton · Bilkent Cyberpark\n");
 	}
 
+	@Test
+	void anInstitutionWithoutALogoSignsInEscapedTextOnly() {
+		Institution institution = new Institution();
+		institution.setId(UUID.randomUUID());
+		institution.setName("Ar & Ge <Merkez>");
+		institution.setKind(InstitutionKind.INCUBATOR);
+		institution.setCreatedAt(Instant.now());
+		institution.setUpdatedAt(Instant.now());
+		entityManager.persist(institution);
+		program.setInstitutionId(institution.getId());
+		entityManager.merge(program);
+		confirmed();
+		sendDue();
+		Body body = sentToPeople().getFirst().content().simple().body();
+
+		assertThat(body.html().data()).contains("Menton · Ar &amp; Ge &lt;Merkez&gt;")
+				.doesNotContain("<img", "<Merkez>", "ODTÜ Teknokent");
+		assertThat(body.text().data()).contains("--\nMenton · Ar & Ge <Merkez>\n");
+	}
+
 	/** The hold over, and one run of the worker. */
 	private void sendDue() {
 		Instant past = Instant.now().minusSeconds(1);

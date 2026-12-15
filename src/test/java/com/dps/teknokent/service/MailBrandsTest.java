@@ -57,6 +57,16 @@ class MailBrandsTest {
 		assertThat(brands.of(BILKENT)).isEqualTo(MailBrand.ODTU_TEKNOKENT);
 	}
 
+	@Test
+	void anEmptyAddressSettingFallsBackToTheLiveApi() {
+		Institution bilkent = institution();
+		bilkent.setLogoDocumentId(LOGO);
+		when(institutionRepository.findById(BILKENT)).thenReturn(Optional.of(bilkent));
+
+		assertThat(new MailBrands(institutionRepository, " ").of(BILKENT).logoUrl())
+				.startsWith("https://api.menton.com.tr/api/public/institutions/");
+	}
+
 	private static Institution institution() {
 		Institution institution = new Institution();
 		institution.setId(BILKENT);
