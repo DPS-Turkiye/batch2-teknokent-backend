@@ -451,9 +451,9 @@ class ProgramLaunchServiceTest {
 		when(adminCoordinatorService.checkNewProgramCoordinator(ADMIN, "Yeni@Teknokent.org", "Yeni Kişi"))
 				.thenReturn(yeni);
 		when(adminCoordinatorService.checkNewProgramCoordinator(ADMIN, "elif@teknokent.org", "Elif")).thenReturn(elif);
-		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, yeni, "METU BİGG 2026"))
+		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, yeni, "METU BİGG 2026", DefaultInstitution.ID))
 				.thenReturn(user(invited, UserRole.COORDINATOR));
-		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, elif, "METU BİGG 2026"))
+		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, elif, "METU BİGG 2026", DefaultInstitution.ID))
 				.thenReturn(elif.existing());
 
 		service.create(ADMIN, withInvites(List.of(ELIF), List.of(
@@ -474,7 +474,7 @@ class ProgramLaunchServiceTest {
 		CheckedInvite yeni = new CheckedInvite("yeni@teknokent.org", "Yeni Kişi", null);
 		when(adminCoordinatorService.checkNewProgramCoordinator(ADMIN, "yeni@teknokent.org", "Yeni Kişi"))
 				.thenReturn(yeni);
-		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, yeni, "METU BİGG 2026"))
+		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, yeni, "METU BİGG 2026", DefaultInstitution.ID))
 				.thenReturn(user(invited, UserRole.COORDINATOR));
 
 		service.create(ADMIN, withInvites(null, List.of(new NewCoordinatorInput("Yeni Kişi", "yeni@teknokent.org"))));
@@ -499,7 +499,7 @@ class ProgramLaunchServiceTest {
 				.isInstanceOf(InvalidRequestException.class);
 		verify(programRepository, never()).save(any());
 		verify(adminCoordinatorService, never()).checkNewProgramCoordinator(any(), any(), any());
-		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any());
+		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any(), any());
 	}
 
 	// Ege's case on #184: a new email first, then a mentor. The mentor is refused before the new email gets a login.
@@ -516,7 +516,7 @@ class ProgramLaunchServiceTest {
 				new NewCoordinatorInput("Mentor", "mentor@x.org")))))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("mentor@x.org");
-		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any());
+		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any(), any());
 		verify(programRepository, never()).save(any());
 		verify(programCoordinatorRepository, never()).save(any());
 	}
@@ -536,7 +536,7 @@ class ProgramLaunchServiceTest {
 				base.name(), null, null, null, null, base.newCoordinators(), null, null, null, null, twice, null,
 				null, null)))
 				.isInstanceOf(InvalidRequestException.class);
-		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any());
+		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any(), any());
 	}
 
 	@Test

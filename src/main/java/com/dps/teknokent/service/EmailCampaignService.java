@@ -207,7 +207,7 @@ public class EmailCampaignService {
 			if (!settings.canSend()) {
 				throw new ConflictException(Texts.forRequest("error.emailSendingOff"), SENDING_OFF);
 			}
-			return new Prepared(composer.test(campaign, requireSender(actorId), program.getName()),
+			return new Prepared(composer.test(campaign, requireSender(actorId), program),
 					textDigest(campaign));
 		});
 		if (!settings.mayWriteTo(prepared.mail().to())) {

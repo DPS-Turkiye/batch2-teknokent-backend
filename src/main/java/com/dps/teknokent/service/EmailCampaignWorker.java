@@ -218,7 +218,7 @@ public class EmailCampaignWorker {
 		String token = RandomTokens.urlSafe(TOKEN_BYTES);
 		row.setUnsubscribeTokenHash(Sha256.hex(token));
 		recipientRepository.save(row);
-		return composer.mail(campaign, sender, program.getName(), row.getAddress(),
+		return composer.mail(campaign, sender, program, row.getAddress(),
 				reader == null ? null : reader.getPreferredLanguage(), token);
 	}
 

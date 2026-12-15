@@ -185,7 +185,8 @@ public class ProgramLaunchService {
 		Map<UUID, AppUser> byId = new LinkedHashMap<>();
 		coordinators.byId().forEach(user -> byId.putIfAbsent(user.getId(), user));
 		for (AdminCoordinatorService.CheckedInvite invite : coordinators.invites()) {
-			AppUser coordinator = adminCoordinatorService.coordinatorForNewProgram(actorId, invite, program.getName());
+			AppUser coordinator = adminCoordinatorService.coordinatorForNewProgram(actorId, invite, program.getName(),
+					program.getInstitutionId());
 			byId.putIfAbsent(coordinator.getId(), coordinator);
 		}
 		return byId.values();
