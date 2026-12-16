@@ -85,7 +85,8 @@ class ProgramCoordinatorServiceTest {
 		UUID invited = UUID.randomUUID();
 		CheckedInvite checked = new CheckedInvite("yeni@x.org", "Yeni Kişi", null);
 		when(adminCoordinatorService.checkNewProgramCoordinator(ADMIN, "yeni@x.org", "Yeni Kişi")).thenReturn(checked);
-		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, checked, program.getName()))
+		when(adminCoordinatorService.coordinatorForNewProgram(ADMIN, checked, program.getName(),
+				program.getInstitutionId()))
 				.thenReturn(user(invited, "Yeni Kişi", UserRole.COORDINATOR));
 
 		service.invite(ADMIN, PROGRAM_ID, new NewCoordinatorInput("Yeni Kişi", "yeni@x.org"));
@@ -115,7 +116,7 @@ class ProgramCoordinatorServiceTest {
 		when(programCoordinatorRepository.existsByProgramIdAndUserId(PROGRAM_ID, BURCU)).thenReturn(true);
 		assertThatThrownBy(() -> service.invite(ADMIN, PROGRAM_ID, new NewCoordinatorInput("Burcu", "burcu@x.org")))
 				.isInstanceOf(InvalidRequestException.class);
-		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any());
+		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any(), any());
 		verify(programCoordinatorRepository, never()).save(any());
 	}
 

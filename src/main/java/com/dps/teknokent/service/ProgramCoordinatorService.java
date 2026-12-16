@@ -69,7 +69,8 @@ public class ProgramCoordinatorService {
 		}
 		// Someone new was just sent the program invite with a password link; only an existing account is mailed here.
 		return attach(actorId, program,
-				adminCoordinatorService.coordinatorForNewProgram(actorId, checked, program.getName()),
+				adminCoordinatorService.coordinatorForNewProgram(actorId, checked, program.getName(),
+						program.getInstitutionId()),
 				checked.existing() != null);
 	}
 

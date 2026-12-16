@@ -48,6 +48,7 @@ public class AdminCoordinatorService {
 	private final LoginProvisioner loginProvisioner;
 	private final NotificationService notificationService;
 	private final MailService mailService;
+	private final MailBrands mailBrands;
 
 	@Transactional(readOnly = true)
 	public CoordinatorCandidateResponse candidate(UUID actorId, String email) {
@@ -127,11 +128,11 @@ public class AdminCoordinatorService {
 
 	/**
 	 * Acts on a {@link CheckedInvite}: an approved coordinator is returned as is; a new email gets an approved
-	 * coordinator account and a login now, and after the program commits a mail that names the program and carries
-	 * a password setup link.
+	 * coordinator account and a login now, and after the program commits a mail that names the program (and its
+	 * institution, outside ODTÜ Teknokent) and carries a password setup link.
 	 */
 	@Transactional
-	AppUser coordinatorForNewProgram(UUID actorId, CheckedInvite invite, String programName) {
+	AppUser coordinatorForNewProgram(UUID actorId, CheckedInvite invite, String programName, UUID institutionId) {
 		requireAdmin(actorId);
 		if (invite.existing() != null) {
 			return invite.existing();
@@ -141,7 +142,7 @@ public class AdminCoordinatorService {
 		coordinator.setRole(UserRole.COORDINATOR);
 		coordinator.setStatus(UserAccountStatus.APPROVED);
 		appUserRepository.save(coordinator);
-		sendProgramInvite(coordinator, programName);
+		sendProgramInvite(coordinator, programName, mailBrands.of(institutionId));
 		return coordinator;
 	}
 
@@ -197,14 +198,18 @@ public class AdminCoordinatorService {
 	 * Firebase's reset link works once and expires within about an hour, so the mail says how to get a new one. If
 	 * Firebase gives no link, the mail still goes out with the sign-in page, where "Şifremi unuttum" makes one.
 	 */
-	private void sendProgramInvite(AppUser coordinator, String programName) {
+	private void sendProgramInvite(AppUser coordinator, String programName, MailBrand brand) {
 		String login = mailService.link("/login");
 		String setup = loginProvisioner.passwordSetupLink(coordinator.getEmail(), login).orElse(login);
+		String body = brand.isOdtuTeknokent()
+				? Texts.get(coordinator, "mail.programCoordinatorInvite.body",
+						coordinator.getFullName(), programName, setup, login)
+				: Texts.get(coordinator, "mail.programCoordinatorInvite.institutionBody",
+						coordinator.getFullName(), programName, setup, login, brand.institutionName());
 		mailService.sendAfterCommit(
 				coordinator.getEmail(),
 				Texts.get(coordinator, "mail.programCoordinatorInvite.subject", programName),
-				Texts.get(coordinator, "mail.programCoordinatorInvite.body",
-						coordinator.getFullName(), programName, setup, login));
+				body);
 	}
 
 	private CoordinatorCandidateStatus classify(Optional<AppUser> existing) {

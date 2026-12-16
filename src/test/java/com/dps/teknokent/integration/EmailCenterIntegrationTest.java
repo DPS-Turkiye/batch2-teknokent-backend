@@ -40,6 +40,7 @@ import com.dps.teknokent.domain.EmailDeliveryEvent;
 import com.dps.teknokent.domain.EmailExclusion;
 import com.dps.teknokent.domain.EmailRecipientStatus;
 import com.dps.teknokent.domain.EmailSuppressionReason;
+import com.dps.teknokent.domain.InstitutionKind;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
@@ -49,6 +50,7 @@ import com.dps.teknokent.dto.requests.SendEmailCampaignRequest;
 import com.dps.teknokent.dto.responses.EmailCampaignResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.EmailCampaignRecipient;
+import com.dps.teknokent.entity.Institution;
 import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.OrganizationPendingMember;
@@ -808,6 +810,51 @@ class EmailCenterIntegrationTest {
 		assertThat(body.html().data()).contains("<img src=\"https://menton.com.tr/email/menton-odtu-teknokent.png\"",
 				"width=\"260\" height=\"70\"", "alt=\"Menton by ODT");
 		assertThat(body.text().data()).contains("--\nMenton by ODTÜ Teknokent\n").doesNotContain("img");
+	}
+
+	@Test
+	void anotherInstitutionsProgramSignsWithThatInstitutionsLogoOnTheApisOpenAddress() {
+		UUID logo = UUID.randomUUID();
+		Institution bilkent = new Institution();
+		bilkent.setId(UUID.randomUUID());
+		bilkent.setName("Bilkent Cyberpark");
+		bilkent.setKind(InstitutionKind.TECHNOPARK);
+		bilkent.setLogoDocumentId(logo);
+		bilkent.setCreatedAt(Instant.now());
+		bilkent.setUpdatedAt(Instant.now());
+		entityManager.persist(bilkent);
+		program.setInstitutionId(bilkent.getId());
+		entityManager.merge(program);
+		confirmed();
+		sendDue();
+		Body body = sentToPeople().getFirst().content().simple().body();
+
+		assertThat(body.html().data())
+				.contains("<img src=\"https://api.menton.com.tr/api/public/institutions/" + bilkent.getId()
+						+ "/logo?v=" + logo + "\"", "alt=\"Menton · Bilkent Cyberpark\"",
+						"<strong style=\"color:#374151;font:bold 14px Arial,sans-serif\">Menton · Bilkent Cyberpark")
+				.doesNotContain("menton-odtu-teknokent.png", "ODTÜ Teknokent");
+		assertThat(body.text().data()).contains("--\nMenton · Bilkent Cyberpark\n");
+	}
+
+	@Test
+	void anInstitutionWithoutALogoSignsInEscapedTextOnly() {
+		Institution institution = new Institution();
+		institution.setId(UUID.randomUUID());
+		institution.setName("Ar & Ge <Merkez>");
+		institution.setKind(InstitutionKind.INCUBATOR);
+		institution.setCreatedAt(Instant.now());
+		institution.setUpdatedAt(Instant.now());
+		entityManager.persist(institution);
+		program.setInstitutionId(institution.getId());
+		entityManager.merge(program);
+		confirmed();
+		sendDue();
+		Body body = sentToPeople().getFirst().content().simple().body();
+
+		assertThat(body.html().data()).contains("Menton · Ar &amp; Ge &lt;Merkez&gt;")
+				.doesNotContain("<img", "<Merkez>", "ODTÜ Teknokent");
+		assertThat(body.text().data()).contains("--\nMenton · Ar & Ge <Merkez>\n");
 	}
 
 	/** The hold over, and one run of the worker. */

@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.CoordinatorCandidateStatus;
+import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -50,6 +51,8 @@ class AdminCoordinatorServiceTest {
 	private NotificationService notificationService;
 	@Mock
 	private MailService mailService;
+	@Mock
+	private MailBrands mailBrands;
 	@InjectMocks
 	private AdminCoordinatorService service;
 
@@ -224,10 +227,12 @@ class AdminCoordinatorServiceTest {
 		when(mailService.link("/login")).thenReturn(LOGIN);
 		when(loginProvisioner.passwordSetupLink("yeni@teknokent.org", LOGIN))
 				.thenReturn(Optional.of("https://auth.example/reset?oobCode=9"));
+		when(mailBrands.of(DefaultInstitution.ID)).thenReturn(MailBrand.ODTU_TEKNOKENT);
 
 		stubAdmin();
 		AppUser invited = service.coordinatorForNewProgram(ADMIN_ID,
-				service.checkNewProgramCoordinator(ADMIN_ID, " Yeni@Teknokent.ORG ", " Yeni Kişi "), "METU BİGG 2026");
+				service.checkNewProgramCoordinator(ADMIN_ID, " Yeni@Teknokent.ORG ", " Yeni Kişi "), "METU BİGG 2026",
+				DefaultInstitution.ID);
 
 		verify(appUserRepository).save(invited);
 		assertThat(invited.getEmail()).isEqualTo("yeni@teknokent.org");
@@ -241,9 +246,29 @@ class AdminCoordinatorServiceTest {
 		assertThat(subject.getValue()).contains("METU BİGG 2026");
 		assertThat(body.getValue())
 				.contains("Yeni Kişi", "\"METU BİGG 2026\"", "https://auth.example/reset?oobCode=9",
-						"yalnızca bir kez", "1 saat", "Şifremi unuttum", LOGIN)
-				.doesNotContain("''");
+						"yalnızca bir kez", "1 saat", "Şifremi unuttum", LOGIN, "menton'da (ODTÜ Teknokent)")
+				.doesNotContain("''").doesNotContain("menton ·");
 		verify(notificationService, never()).create(any(), anyString(), anyString(), anyString());
+	}
+
+	@Test
+	void anInviteToAnotherInstitutionsProgramNamesThatInstitution() {
+		UUID bilkent = UUID.fromString("00000000-0000-0000-0000-000000000b11");
+		when(appUserRepository.findByEmailIgnoreCase("yeni@teknokent.org")).thenReturn(Optional.empty());
+		when(loginProvisioner.loginFor("yeni@teknokent.org", "Yeni Kişi")).thenReturn("uid-yeni");
+		when(mailService.link("/login")).thenReturn(LOGIN);
+		when(loginProvisioner.passwordSetupLink("yeni@teknokent.org", LOGIN)).thenReturn(Optional.empty());
+		when(mailBrands.of(bilkent)).thenReturn(new MailBrand("Bilkent Cyberpark", null));
+
+		stubAdmin();
+		service.coordinatorForNewProgram(ADMIN_ID,
+				service.checkNewProgramCoordinator(ADMIN_ID, "yeni@teknokent.org", "Yeni Kişi"), "Bilkent 2027",
+				bilkent);
+
+		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+		verify(mailService).sendAfterCommit(eq("yeni@teknokent.org"), contains("Bilkent 2027"), body.capture());
+		assertThat(body.getValue()).contains("menton'da (Bilkent Cyberpark)", "menton · Bilkent Cyberpark")
+				.doesNotContain("ODTÜ Teknokent");
 	}
 
 	@Test
@@ -252,10 +277,12 @@ class AdminCoordinatorServiceTest {
 		when(loginProvisioner.loginFor("yeni@teknokent.org", "Yeni Kişi")).thenReturn("uid-yeni");
 		when(mailService.link("/login")).thenReturn(LOGIN);
 		when(loginProvisioner.passwordSetupLink("yeni@teknokent.org", LOGIN)).thenReturn(Optional.empty());
+		when(mailBrands.of(DefaultInstitution.ID)).thenReturn(MailBrand.ODTU_TEKNOKENT);
 
 		stubAdmin();
 		service.coordinatorForNewProgram(ADMIN_ID,
-				service.checkNewProgramCoordinator(ADMIN_ID, "yeni@teknokent.org", "Yeni Kişi"), "METU BİGG 2026");
+				service.checkNewProgramCoordinator(ADMIN_ID, "yeni@teknokent.org", "Yeni Kişi"), "METU BİGG 2026",
+				DefaultInstitution.ID);
 
 		verify(mailService).sendAfterCommit(eq("yeni@teknokent.org"), anyString(), contains(LOGIN));
 	}
@@ -267,7 +294,8 @@ class AdminCoordinatorServiceTest {
 
 		stubAdmin();
 		assertThat(service.coordinatorForNewProgram(ADMIN_ID,
-				service.checkNewProgramCoordinator(ADMIN_ID, "AYSE@teknokent.org", "Başka Ad"), "METU BİGG 2026"))
+				service.checkNewProgramCoordinator(ADMIN_ID, "AYSE@teknokent.org", "Başka Ad"), "METU BİGG 2026",
+				DefaultInstitution.ID))
 				.isSameAs(existing);
 		assertThat(existing.getFullName()).isEqualTo("Ayşe Demir");
 		verify(appUserRepository, never()).save(any());
@@ -318,7 +346,8 @@ class AdminCoordinatorServiceTest {
 		assertThatThrownBy(() -> service.checkNewProgramCoordinator(coordinatorId, "yeni@teknokent.org", "Yeni Kişi"))
 				.isInstanceOfSatisfying(ResponseStatusException.class,
 						refused -> assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
-		assertThatThrownBy(() -> service.coordinatorForNewProgram(coordinatorId, invite, "METU BİGG 2026"))
+		assertThatThrownBy(() -> service.coordinatorForNewProgram(coordinatorId, invite, "METU BİGG 2026",
+				DefaultInstitution.ID))
 				.isInstanceOfSatisfying(ResponseStatusException.class,
 						refused -> assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		verify(appUserRepository, never()).findByEmailIgnoreCase(anyString());
