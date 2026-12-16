@@ -1485,6 +1485,57 @@ class MentorshipRequestServiceTest {
 				Menton""");
 	}
 
+	// A time the mentee's client sent malformed is not a time: with none left there is no time line, and no gap.
+	@Test
+	void create_leavesOutTheTimeLineWhenNoPickedTimeCanBeRead() {
+		Program program = new Program();
+		program.setId(UUID.fromString("00000000-0000-0000-0000-000000000905"));
+		program.setName("  Kuluçka 2026 ");
+
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), program,
+				"preferredSlots:2099-13-01T10:00,yarın");
+
+		assertThat(body).isEqualTo("""
+				Merhaba Dr. Kemal Arslan,
+
+				Ayşe Demir size Product strategy konusunda bir talep gönderdi.
+
+				Takım: GreenLoop
+				Program: Kuluçka 2026
+
+				Talebi görmek için: https://menton.com.tr/mentor-dashboard
+
+				Menton""");
+	}
+
+	@Test
+	void create_leavesOutABlankProgramName() {
+		Program program = new Program();
+		program.setId(UUID.fromString("00000000-0000-0000-0000-000000000905"));
+		program.setName(" ");
+
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), program, "Need guidance");
+
+		assertThat(body).contains("Takım: GreenLoop\n\nTalebi görmek için:").doesNotContain("Program:");
+	}
+
+	@Test
+	void create_listsSeveralPreferredTimesInTheMentorsLanguage() {
+		AppUser mentor = user(MENTOR_ID, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		mentor.setPreferredLanguage(AppLanguage.EN);
+
+		String body = newRequestMailBody(mentor, organization(ORGANIZATION_ID, "GreenLoop"), null,
+				"preferredSlots:2099-01-05T10:00,2099-01-06T14:00");
+
+		assertThat(body).contains("""
+				Team: GreenLoop
+				Preferred times (Turkey time):
+				- Monday, 5 January · 10:00
+				- Tuesday, 6 January · 14:00
+
+				To see the request:""");
+	}
+
 	@Test
 	void create_writesTheDetailsInTheMentorsLanguage() {
 		AppUser mentor = user(MENTOR_ID, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
