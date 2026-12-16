@@ -2,7 +2,9 @@ package com.dps.teknokent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -18,9 +20,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,7 +105,7 @@ class AdminEndpointsIntegrationTest {
 	@Test
 	void aSignedInCoordinatorMentorOrUnapprovedAdminIsRefusedEverywhereEvenNamingTheAdmin() throws Exception {
 		for (AppUser caller : List.of(coordinator, mentor, pendingAdmin)) {
-			for (MockHttpServletRequestBuilder call : adminCalls()) {
+			for (AbstractMockHttpServletRequestBuilder<?> call : adminCalls()) {
 				mockMvc.perform(call.with(authentication(signedIn(caller))))
 						.andExpect(status().isForbidden());
 			}
@@ -122,7 +126,7 @@ class AdminEndpointsIntegrationTest {
 	@Test
 	void theSignedInAdminReadsWithoutNamingThemselves() throws Exception {
 		for (String path : List.of("/api/admin/overview", "/api/admin/interventions",
-				"/api/admin/platform-feedback")) {
+				"/api/admin/platform-feedback", "/api/admin/institutions")) {
 			mockMvc.perform(get(path).with(authentication(signedIn(admin)))).andExpect(status().isOk());
 		}
 	}
@@ -131,7 +135,7 @@ class AdminEndpointsIntegrationTest {
 	 * Every admin endpoint of this edition, each naming the real admin as its actor, which the session ignores. The
 	 * ODTÜ ones (/api/admin/academics, /api/admin/students) check the same AdminAccess in their service tests.
 	 */
-	private List<MockHttpServletRequestBuilder> adminCalls() {
+	private List<AbstractMockHttpServletRequestBuilder<?>> adminCalls() {
 		String actorId = admin.getId().toString();
 		UUID unknown = UUID.randomUUID();
 		return List.of(
@@ -157,7 +161,18 @@ class AdminEndpointsIntegrationTest {
 				get("/api/admin/platform-feedback").param("actorId", actorId),
 				patch("/api/admin/platform-feedback/{id}/read", unknown).param("actorId", actorId),
 				json(post("/api/admin/users/{id}/delete", mentor.getId()),
-						"{\"confirmEmail\":\"" + mentor.getEmail() + "\"}"));
+						"{\"confirmEmail\":\"" + mentor.getEmail() + "\"}"),
+				get("/api/admin/institutions").param("actorId", actorId),
+				json(post("/api/admin/institutions"),
+						"{\"actorId\":\"" + actorId + "\",\"name\":\"Bilkent\",\"kind\":\"UNIVERSITY\"}"),
+				json(put("/api/admin/institutions/{id}", unknown),
+						"{\"actorId\":\"" + actorId + "\",\"name\":\"Bilkent\",\"kind\":\"UNIVERSITY\"}"),
+				delete("/api/admin/institutions/{id}", unknown).param("actorId", actorId),
+				multipart("/api/admin/institutions/{id}/logo", unknown)
+						.file(new MockMultipartFile("file", "logo.png", "image/png", new byte[] { 1 })),
+				delete("/api/admin/institutions/{id}/logo", unknown).param("actorId", actorId),
+				json(put("/api/admin/programs/{p}/institution", program.getId()),
+						"{\"actorId\":\"" + actorId + "\",\"institutionId\":\"" + unknown + "\"}"));
 	}
 
 	private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder call, String body) {

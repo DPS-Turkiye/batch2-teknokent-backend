@@ -61,6 +61,8 @@ class MentorAvailabilitySettingsPersistenceTest {
 	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	@MockitoBean
 	private MentorHoursMailService mentorHoursMailService;
+	@MockitoBean
+	private InstitutionService institutionService;
 
 	private AppUser mentor;
 

@@ -20,7 +20,8 @@ import jakarta.validation.constraints.Size;
  * The admin's "Yeni Program Oluştur" in one request: type, basic info and coordinators. Rules, phases and teams
  * are optional (null keeps the program defaults); the coordinators configure them after the admin creates the draft.
  * Coordinators are existing ones by id, emails with no account yet (invited as new coordinators), or both: at least one
- * and at most {@value #MAX_COORDINATORS} in all.
+ * and at most {@value #MAX_COORDINATORS} in all. {@code institutionId} is the institution the program runs for; left
+ * out, it is ODTÜ Teknokent.
  */
 public record CreateCoordinatorProgramRequest(
 		UUID actorId,
@@ -37,7 +38,8 @@ public record CreateCoordinatorProgramRequest(
 		@Min(1) @Max(365) Integer bottleneckFlagDays,
 		@Size(max = 200) List<@Valid TeamInviteInput> teams,
 		@Size(max = 12) List<@Valid PhaseInput> phases,
-		UUID syllabusDocumentId) {
+		UUID syllabusDocumentId,
+		UUID institutionId) {
 
 	public static final int MAX_COORDINATORS = 10;
 

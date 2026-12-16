@@ -49,6 +49,9 @@ public class SecurityConfig {
 			"/api/v3/api-docs/**"
 	};
 
+	/** Only an institution's logo, and only for reading: mail programs and program pages load it signed out. */
+	private static final String PUBLIC_LOGO_PATH = "/api/public/institutions/*/logo";
+
 	/**
 	 * Called before anyone is signed in: "Şifremi unuttum" (the same answer for known and unknown addresses,
 	 * rate-limited per address), the invite-code check on /invite, the one-click unsubscribe link in mail (its
@@ -151,6 +154,7 @@ public class SecurityConfig {
 								&& "/error".equals(request.getRequestURI()))
 						.denyAll()
 						.requestMatchers(PUBLIC_PATHS).permitAll()
+						.requestMatchers(HttpMethod.GET, PUBLIC_LOGO_PATH).permitAll()
 						// Signing out works with a session that has already ended.
 						.requestMatchers(HttpMethod.DELETE, "/api/auth/session").permitAll()
 						// Office hours run on the LTI launch's session (ROLE_OFFICE_HOURS), which no Menton account

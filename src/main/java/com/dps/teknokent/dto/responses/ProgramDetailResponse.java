@@ -4,6 +4,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
+/** {@code institution}: null only when it cannot be read, and the page then shows the program as before. */
 public record ProgramDetailResponse(
 		UUID id,
 		String name,
@@ -11,5 +14,6 @@ public record ProgramDetailResponse(
 		String coordinatorName,
 		Instant createdAt,
 		List<ProgramStartupRosterResponse> startups,
-		List<ProgramMentorResponse> mentors) {
+		List<ProgramMentorResponse> mentors,
+		@Nullable ProgramInstitutionResponse institution) {
 }

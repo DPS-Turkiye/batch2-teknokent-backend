@@ -16,9 +16,10 @@ final class StoredDocumentRows {
 	/** Files about a person: they go with that person, and stay when only their startup goes. */
 	static final Set<DocumentKind> PERSONAL_KINDS = EnumSet.of(
 			DocumentKind.CV, DocumentKind.AVATAR, DocumentKind.PROFILE_PDF, DocumentKind.PEER_EVIDENCE);
-	/** Files that belong to a program, whoever uploaded them. */
+	/** Files that belong to a program or an institution, whoever uploaded them. */
 	static final Set<DocumentKind> PROGRAM_KINDS = EnumSet.of(
-			DocumentKind.SYLLABUS, DocumentKind.WEEKLY_PROGRAM, DocumentKind.WEEK_MATERIAL);
+			DocumentKind.SYLLABUS, DocumentKind.WEEKLY_PROGRAM, DocumentKind.WEEK_MATERIAL,
+			DocumentKind.INSTITUTION_LOGO);
 
 	private StoredDocumentRows() {
 	}

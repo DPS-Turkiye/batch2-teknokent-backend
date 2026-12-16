@@ -32,6 +32,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.Edition;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
@@ -46,6 +47,7 @@ import com.dps.teknokent.dto.requests.TeamInviteInput;
 import com.dps.teknokent.dto.responses.CoordinatorMentorshipResponse;
 import com.dps.teknokent.dto.responses.ProgramTeamResponse;
 import com.dps.teknokent.entity.AppUser;
+import com.dps.teknokent.entity.Institution;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramCoordinator;
@@ -90,6 +92,8 @@ class ProgramLaunchServiceTest {
 	private NotificationService notificationService;
 	@Mock
 	private AdminCoordinatorService adminCoordinatorService;
+	@Mock
+	private InstitutionService institutionService;
 	@Spy
 	private EditionService editionService = new EditionService("TEKNOKENT");
 
@@ -149,7 +153,7 @@ class ProgramLaunchServiceTest {
 		when(appUserRepository.findById(ELIF)).thenReturn(Optional.of(user(ELIF, UserRole.COORDINATOR)));
 
 		service.create(ADMIN, new CreateCoordinatorProgramRequest(null, ProgramType.PEER_MENTORING, "ODTÜ Akran",
-				null, null, null, List.of(ELIF), null, null, null, null, null, null, null, null));
+				null, null, null, List.of(ELIF), null, null, null, null, null, null, null, null, null));
 
 		ArgumentCaptor<Program> program = ArgumentCaptor.forClass(Program.class);
 		verify(programRepository).save(program.capture());
@@ -157,7 +161,40 @@ class ProgramLaunchServiceTest {
 		assertThat(program.getValue().isIndividualMentees()).isTrue();
 		assertThat(program.getValue().getDefaultMentorCapacity()).isEqualTo(4);
 		assertThat(program.getValue().getMeetingFrequencyDays()).isEqualTo(14);
+		assertThat(program.getValue().getInstitutionId()).isEqualTo(DefaultInstitution.ID);
 		verify(inviteRepository, never()).save(any());
+		verify(institutionService, never()).require(any());
+	}
+
+	@Test
+	void aProgramRunsForTheInstitutionTheAdminPicked() {
+		UUID bilkent = UUID.fromString("00000000-0000-0000-0000-000000000b11");
+		Institution institution = new Institution();
+		institution.setId(bilkent);
+		when(programService.requireCoordinatorOrAdmin(ADMIN)).thenReturn(user(ADMIN, UserRole.ADMIN));
+		when(appUserRepository.findById(ELIF)).thenReturn(Optional.of(user(ELIF, UserRole.COORDINATOR)));
+		when(institutionService.require(bilkent)).thenReturn(institution);
+
+		service.create(ADMIN, new CreateCoordinatorProgramRequest(null, ProgramType.STARTUP_MENTORING, "Bilkent 2027",
+				null, null, null, List.of(ELIF), null, null, null, null, null, null, null, null, bilkent));
+
+		ArgumentCaptor<Program> program = ArgumentCaptor.forClass(Program.class);
+		verify(programRepository).save(program.capture());
+		assertThat(program.getValue().getInstitutionId()).isEqualTo(bilkent);
+	}
+
+	@Test
+	void anUnknownInstitutionCreatesNothing() {
+		UUID unknown = UUID.fromString("00000000-0000-0000-0000-000000000b12");
+		when(programService.requireCoordinatorOrAdmin(ADMIN)).thenReturn(user(ADMIN, UserRole.ADMIN));
+		when(appUserRepository.findById(ELIF)).thenReturn(Optional.of(user(ELIF, UserRole.COORDINATOR)));
+		when(institutionService.require(unknown)).thenThrow(new ResourceNotFoundException("Kurum bulunamadı."));
+
+		assertThatThrownBy(() -> service.create(ADMIN, new CreateCoordinatorProgramRequest(null,
+				ProgramType.STARTUP_MENTORING, "Bilkent 2027", null, null, null, List.of(ELIF), null, null, null, null,
+				null, null, null, null, unknown)))
+				.isInstanceOf(ResourceNotFoundException.class);
+		verify(programRepository, never()).save(any());
 	}
 
 	@Test
@@ -166,7 +203,7 @@ class ProgramLaunchServiceTest {
 
 		assertThatThrownBy(() -> service.create(ADMIN, new CreateCoordinatorProgramRequest(null,
 				ProgramType.PEER_MENTORING, "ODTÜ Akran", null, null, null, List.of(ELIF), null, null, null, null,
-				null, null, null, null)))
+				null, null, null, null, null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("not available");
 		verify(programRepository, never()).save(any());
@@ -194,7 +231,7 @@ class ProgramLaunchServiceTest {
 
 		service.create(ADMIN, new CreateCoordinatorProgramRequest(null, base.type(), base.name(), base.description(),
 				base.startDate(), base.endDate(), base.coordinatorIds(), null, 4, 14, 14, 21, List.of(), phases,
-				syllabusId));
+				syllabusId, null));
 
 		ArgumentCaptor<Program> program = ArgumentCaptor.forClass(Program.class);
 		verify(programRepository).save(program.capture());
@@ -497,7 +534,7 @@ class ProgramLaunchServiceTest {
 
 		assertThatThrownBy(() -> service.create(ADMIN, new CreateCoordinatorProgramRequest(null, base.type(),
 				base.name(), null, null, null, null, base.newCoordinators(), null, null, null, null, twice, null,
-				null)))
+				null, null)))
 				.isInstanceOf(InvalidRequestException.class);
 		verify(adminCoordinatorService, never()).coordinatorForNewProgram(any(), any(), any());
 	}
@@ -508,7 +545,7 @@ class ProgramLaunchServiceTest {
 
 		assertThatThrownBy(() -> service.create(ADMIN, new CreateCoordinatorProgramRequest(null,
 				ProgramType.STARTUP_MENTORING, "METU BİGG 2026", null, LocalDate.of(2026, 11, 3),
-				LocalDate.of(2026, 11, 2), List.of(ELIF), null, null, null, null, null, null, null, null)))
+				LocalDate.of(2026, 11, 2), List.of(ELIF), null, null, null, null, null, null, null, null, null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("cannot end before it starts");
 		verify(programRepository, never()).save(any());
@@ -522,7 +559,7 @@ class ProgramLaunchServiceTest {
 		LocalDate day = LocalDate.of(2026, 11, 3);
 
 		service.create(ADMIN, new CreateCoordinatorProgramRequest(null, ProgramType.STARTUP_MENTORING,
-				"Demo Day", "   ", day, day, List.of(ELIF), null, null, null, 30, null, null, null, null));
+				"Demo Day", "   ", day, day, List.of(ELIF), null, null, null, 30, null, null, null, null, null));
 
 		ArgumentCaptor<Program> program = ArgumentCaptor.forClass(Program.class);
 		verify(programRepository).save(program.capture());
@@ -789,13 +826,13 @@ class ProgramLaunchServiceTest {
 
 	private static CreateCoordinatorProgramRequest withInvites(List<UUID> ids, List<NewCoordinatorInput> invites) {
 		return new CreateCoordinatorProgramRequest(null, ProgramType.STARTUP_MENTORING, " METU BİGG 2026 ", null, null,
-				null, ids, invites, null, null, null, null, null, null, null);
+				null, ids, invites, null, null, null, null, null, null, null, null);
 	}
 
 	private static CreateCoordinatorProgramRequest request(List<UUID> coordinators, List<TeamInviteInput> teams) {
 		return new CreateCoordinatorProgramRequest(null, ProgramType.STARTUP_MENTORING, " METU BİGG 2026 ", "Kuluçka",
 				LocalDate.of(2026, 11, 3),
-				LocalDate.of(2027, 9, 30), coordinators, null, 4, 14, 14, 21, teams, null, null);
+				LocalDate.of(2027, 9, 30), coordinators, null, 4, 14, 14, 21, teams, null, null, null);
 	}
 
 	private static AppUser user(UUID id, UserRole role) {

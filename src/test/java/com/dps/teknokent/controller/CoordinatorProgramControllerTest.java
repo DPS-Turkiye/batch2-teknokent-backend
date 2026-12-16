@@ -32,6 +32,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.dps.teknokent.config.SecurityConfig;
+import com.dps.teknokent.domain.DefaultInstitution;
+import com.dps.teknokent.domain.InstitutionKind;
 import com.dps.teknokent.domain.ProgramEventKind;
 import com.dps.teknokent.domain.ProgramLifecycle;
 import com.dps.teknokent.domain.ProgramStatus;
@@ -44,6 +46,7 @@ import com.dps.teknokent.dto.requests.NewCoordinatorInput;
 import com.dps.teknokent.dto.responses.CoordinatorProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramEligibleEmailResponse;
 import com.dps.teknokent.dto.responses.ProgramEventResponse;
+import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
 import com.dps.teknokent.dto.responses.ProgramTeamPeopleResponse;
 import com.dps.teknokent.dto.responses.SyllabusPhasesResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
@@ -102,7 +105,10 @@ class CoordinatorProgramControllerTest {
 				.with(signedInAs(ACTOR_ID)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].name").value("METU Stars 2026"))
-				.andExpect(jsonPath("$[0].lifecycle").value("ACTIVE"));
+				.andExpect(jsonPath("$[0].lifecycle").value("ACTIVE"))
+				.andExpect(jsonPath("$[0].institution.name").value("ODTÜ Teknokent"))
+				.andExpect(jsonPath("$[0].institution.kind").value("TECHNOPARK"))
+				.andExpect(jsonPath("$[0].institution.isDefault").value(true));
 	}
 
 	@Test
@@ -485,6 +491,8 @@ class CoordinatorProgramControllerTest {
 				PROGRAM_ID, "METU Stars 2026", ProgramStatus.ACTIVE, ProgramLifecycle.ACTIVE,
 				ProgramType.STARTUP_MENTORING, false,
 				null, null, null,
-				ACTOR_ID, "Elif Demir", 42, 28, 3, 64, 6, 5, 4, null, List.of(), null, null);
+				ACTOR_ID, "Elif Demir", 42, 28, 3, 64, 6, 5, 4, null, List.of(), null, null,
+				new ProgramInstitutionResponse(DefaultInstitution.ID, "ODTÜ Teknokent", InstitutionKind.TECHNOPARK,
+						null, true));
 	}
 }

@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +31,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.Edition;
+import com.dps.teknokent.domain.InstitutionKind;
 import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
@@ -38,6 +40,7 @@ import com.dps.teknokent.domain.ProgramType;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.OrganizationResponse;
+import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
 import com.dps.teknokent.dto.responses.ProgramInvitationResponse;
 import com.dps.teknokent.dto.responses.ProgramMemberSummaryResponse;
 import com.dps.teknokent.dto.responses.ProgramMentorResponse;
@@ -85,6 +88,8 @@ class ProgramServiceTest {
 	@Spy
 	private EditionService editionService = new EditionService("TEKNOKENT");
 
+	@Mock
+	private InstitutionService institutionService;
 	@InjectMocks
 	private ProgramService programService;
 
@@ -297,11 +302,15 @@ class ProgramServiceTest {
 				.thenReturn(List.of(mentee(null).getOrganization(), archived));
 		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(any())).thenReturn(List.of());
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
+		ProgramInstitutionResponse bilkent = new ProgramInstitutionResponse(UUID.randomUUID(), "Bilkent",
+				InstitutionKind.UNIVERSITY, null, false);
+		when(institutionService.ofPrograms(any())).thenReturn(Map.of(PROGRAM_ID, bilkent));
 
 		var detail = programService.findDetail(COORDINATOR_ID, PROGRAM_ID);
 
 		assertThat(detail.startups()).extracting(ProgramStartupRosterResponse::name)
 				.containsExactly("NovaMed AI");
+		assertThat(detail.institution()).isEqualTo(bilkent);
 	}
 
 	@Test

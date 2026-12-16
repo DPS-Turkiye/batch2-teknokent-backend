@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -11,7 +12,18 @@ import org.springframework.lang.Contract;
 
 public final class TextUtils {
 
+	private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\p{Cc}&&[^\\s]]");
+	private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\s]+");
+
 	private TextUtils() {
+	}
+
+	/**
+	 * A short name as typed into a form, cleaned for storing and comparing: invisible characters dropped, any run of
+	 * spaces one space, no space at either end. Empty when nothing visible is left.
+	 */
+	public static String cleanName(String raw) {
+		return SPACES.matcher(INVISIBLE.matcher(raw).replaceAll("")).replaceAll(" ").strip();
 	}
 
 	// Mutable on purpose: assigned to @ElementCollection fields, and Hibernate's

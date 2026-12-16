@@ -23,6 +23,11 @@ public interface ProgramRepository extends JpaRepository<Program, UUID> {
 
 	List<Program> findBySyllabusDocumentId(UUID syllabusDocumentId);
 
+	long countByInstitutionId(UUID institutionId);
+
+	@Query("select p.institutionId as institutionId, count(p) as programCount from Program p group by p.institutionId")
+	List<InstitutionProgramCount> countByInstitution();
+
 	/** The row locked until the transaction ends, so changes to one program's mentor labels run one at a time. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select p from Program p where p.id = :id")
