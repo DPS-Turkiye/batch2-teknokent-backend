@@ -1432,6 +1432,155 @@ class MentorshipRequestServiceTest {
 		verify(recommendationRunRepository, never()).saveAndFlush(any());
 	}
 
+	@Test
+	void create_mailsTheMentorTheTeamTheProgramAndEachPreferredTimeInWords() {
+		Program program = new Program();
+		program.setId(UUID.fromString("00000000-0000-0000-0000-000000000905"));
+		program.setName("Kuluçka 2026");
+
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), program,
+				"Tercih edilen saatler\npreferredSlots:2099-01-06T14:00,2099-01-05T10:00");
+
+		assertThat(body).isEqualTo("""
+				Merhaba Dr. Kemal Arslan,
+
+				Ayşe Demir size Product strategy konusunda bir talep gönderdi.
+
+				Takım: GreenLoop
+				Program: Kuluçka 2026
+				Tercih edilen saatler (Türkiye saati):
+				- 5 Ocak Pazartesi · 10:00
+				- 6 Ocak Salı · 14:00
+
+				Talebi görmek için: https://menton.com.tr/mentor-dashboard
+
+				Menton""");
+	}
+
+	@Test
+	void create_mailsASinglePreferredTimeOnOneLine() {
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), null,
+				"preferredSlots:2099-01-05T10:00");
+
+		assertThat(body).contains("Takım: GreenLoop\nTercih edilen saat: 5 Ocak Pazartesi · 10:00 (Türkiye saati)\n\n"
+				+ "Talebi görmek için:");
+		assertThat(body).doesNotContain("Program:", "Tercih edilen saatler", "preferredSlots", "2099-01-05T10:00");
+	}
+
+	// A personal team is never shown as a team; a request with no program or no picked time has no line for it.
+	@Test
+	void create_leavesOutTheDetailsARequestDoesNotHave() {
+		Organization personal = organization(ORGANIZATION_ID, "Ayşe Demir");
+		personal.setPersonal(true);
+
+		String body = newRequestMailBody(personal, null, "Need guidance");
+
+		assertThat(body).isEqualTo("""
+				Merhaba Dr. Kemal Arslan,
+
+				Ayşe Demir size Product strategy konusunda bir talep gönderdi.
+
+				Talebi görmek için: https://menton.com.tr/mentor-dashboard
+
+				Menton""");
+	}
+
+	// A time the mentee's client sent malformed is not a time: with none left there is no time line, and no gap.
+	@Test
+	void create_leavesOutTheTimeLineWhenNoPickedTimeCanBeRead() {
+		Program program = new Program();
+		program.setId(UUID.fromString("00000000-0000-0000-0000-000000000905"));
+		program.setName("  Kuluçka 2026 ");
+
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), program,
+				"preferredSlots:2099-13-01T10:00,yarın");
+
+		assertThat(body).isEqualTo("""
+				Merhaba Dr. Kemal Arslan,
+
+				Ayşe Demir size Product strategy konusunda bir talep gönderdi.
+
+				Takım: GreenLoop
+				Program: Kuluçka 2026
+
+				Talebi görmek için: https://menton.com.tr/mentor-dashboard
+
+				Menton""");
+	}
+
+	@Test
+	void create_leavesOutABlankProgramName() {
+		Program program = new Program();
+		program.setId(UUID.fromString("00000000-0000-0000-0000-000000000905"));
+		program.setName(" ");
+
+		String body = newRequestMailBody(organization(ORGANIZATION_ID, "GreenLoop"), program, "Need guidance");
+
+		assertThat(body).contains("Takım: GreenLoop\n\nTalebi görmek için:").doesNotContain("Program:");
+	}
+
+	@Test
+	void create_listsSeveralPreferredTimesInTheMentorsLanguage() {
+		AppUser mentor = user(MENTOR_ID, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		mentor.setPreferredLanguage(AppLanguage.EN);
+
+		String body = newRequestMailBody(mentor, organization(ORGANIZATION_ID, "GreenLoop"), null,
+				"preferredSlots:2099-01-05T10:00,2099-01-06T14:00");
+
+		assertThat(body).contains("""
+				Team: GreenLoop
+				Preferred times (Turkey time):
+				- Monday, 5 January · 10:00
+				- Tuesday, 6 January · 14:00
+
+				To see the request:""");
+	}
+
+	@Test
+	void create_writesTheDetailsInTheMentorsLanguage() {
+		AppUser mentor = user(MENTOR_ID, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR);
+		mentor.setPreferredLanguage(AppLanguage.EN);
+
+		String body = newRequestMailBody(mentor, organization(ORGANIZATION_ID, "GreenLoop"), null,
+				"preferredSlots:2099-01-05T10:00");
+
+		assertThat(body).contains("Team: GreenLoop\nPreferred time: Monday, 5 January · 10:00 (Turkey time)\n\n"
+				+ "To see the request:");
+	}
+
+	private String newRequestMailBody(Organization organization, Program program, String requesterMessage) {
+		return newRequestMailBody(user(MENTOR_ID, "kemal@mentor.com", "Dr. Kemal Arslan", UserRole.MENTOR),
+				organization, program, requesterMessage);
+	}
+
+	/** Sends a request from Ayşe Demir to {@code mentor} and returns the mail the mentor gets. */
+	private String newRequestMailBody(AppUser mentor, Organization organization, Program program,
+			String requesterMessage) {
+		when(domainLookupService.requireUser(REQUESTER_ID))
+				.thenReturn(user(REQUESTER_ID, "ayse@startup.com", "Ayşe Demir", UserRole.MENTEE));
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
+		when(domainLookupService.requireOrganization(ORGANIZATION_ID)).thenReturn(organization);
+		if (program != null) {
+			when(menteeProgramService.programOf(organization)).thenReturn(Optional.of(program.getId()));
+			when(menteeProgramService.acceptedMentorIds(program.getId())).thenReturn(Set.of(MENTOR_ID));
+			when(programRepository.findById(program.getId())).thenReturn(Optional.of(program));
+		}
+		when(mentorshipRequestRepository.saveAndFlush(any(MentorshipRequest.class))).thenAnswer(invocation -> {
+			MentorshipRequest saved = invocation.getArgument(0);
+			saved.setId(NEW_REQUEST_ID);
+			return saved;
+		});
+		when(mailService.link("/mentor-dashboard")).thenReturn("https://menton.com.tr/mentor-dashboard");
+
+		mentorshipRequestService.create(submissionWith(requesterMessage, null));
+
+		ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+		verify(mailService).sendAfterCommit(eq("kemal@mentor.com"),
+				eq(Texts.get(mentor, "notification.newRequest.title")),
+				body.capture(), isNull(), any(), eq("/settings/notifications"));
+		return body.getValue();
+	}
+
 	// The names and evidence kept with a request are the mentor's own, whatever the client put in the snapshot.
 	@Test
 	void create_keepsTheRecommendationSnapshotWithTheMentorsOwnProfileDetails() {
