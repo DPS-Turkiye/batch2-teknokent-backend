@@ -2,6 +2,7 @@ package com.dps.teknokent.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -245,7 +246,7 @@ public class MentorshipRequestService {
 				mentor.getEmail(),
 				title,
 				Texts.get(mentor, "mail.newRequest.body", mentor.getFullName(), body,
-						mailService.link("/mentor-dashboard")),
+						mailService.link("/mentor-dashboard"), newRequestDetails(mentor, savedRequest)),
 				null,
 				() -> notificationPreferenceService.allowsEmail(mentor.getId(), NotificationCategory.GENERAL),
 				NotificationMailer.NOTIFICATION_SETTINGS_PATH);
@@ -339,6 +340,35 @@ public class MentorshipRequestService {
 		if (hasMeeting) {
 			throw new ConflictException(Texts.forRequest("error.acceptedRequestHasMeeting"));
 		}
+	}
+
+	/**
+	 * The team, program and preferred times under the new-request mail's sentence, each on its own line, ending in a
+	 * blank line; one the request does not have is left out, and with none of them it is empty. The times are the
+	 * ones the mentee picked, in words, never the {@code preferredSlots:} line they are stored in.
+	 */
+	private static String newRequestDetails(AppUser reader, MentorshipRequest request) {
+		List<String> lines = new ArrayList<>();
+		String team = Organization.visibleName(request.getOrganization());
+		if (team != null && !team.isBlank()) {
+			lines.add(Texts.get(reader, "mail.newRequest.team", team.trim()));
+		}
+		String program = request.getProgram() == null ? null : request.getProgram().getName();
+		if (program != null && !program.isBlank()) {
+			lines.add(Texts.get(reader, "mail.newRequest.program", program.trim()));
+		}
+		List<Instant> times = ProposedSlots.preferred(request.getRequesterMessage()).stream()
+				.map(MeetingSlotTimes::parseMachineSlot)
+				.filter(Objects::nonNull)
+				.sorted()
+				.toList();
+		if (times.size() == 1) {
+			lines.add(Texts.get(reader, "mail.newRequest.time", times.getFirst()));
+		} else if (times.size() > 1) {
+			lines.add(Texts.get(reader, "mail.newRequest.times"));
+			times.forEach(at -> lines.add("- " + MeetingSlotTimes.formatForPeople(at, reader.getPreferredLanguage())));
+		}
+		return lines.isEmpty() ? "" : String.join("\n", lines) + "\n\n";
 	}
 
 	/**
