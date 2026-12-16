@@ -69,8 +69,9 @@ class ProgramListQueryCountTest {
 		long largeQueries = countQueries(() -> programService.findDetail(coordinator.getId(), large.getId()));
 
 		assertThat(largeQueries).isEqualTo(smallQueries);
-		// 22 before; some of these name the program's coordinator and load users' permissions in batches.
-		assertThat(largeQueries).isLessThanOrEqualTo(11);
+		// 22 before; some of these name the program's coordinator and load users' permissions in batches, and one
+		// reads the program's institution.
+		assertThat(largeQueries).isLessThanOrEqualTo(12);
 	}
 
 	private long countQueries(Runnable call) {
