@@ -93,34 +93,40 @@ public class MentorMeetingCapService {
 	/** The mentors whose current week or month is full, with that period; for coordinators, who are only warned. */
 	@Transactional(readOnly = true)
 	public Map<UUID, MeetingCapPeriod> fullNow(Collection<UUID> mentorIds) {
+		Map<UUID, MeetingCapPeriod> full = new HashMap<>();
+		fullCaps(mentorIds).forEach((mentorId, cap) -> full.put(mentorId, cap.period()));
+		return full;
+	}
+
+	/**
+	 * {@link #fullNow}, with the first day a startup can meet each of those mentors again. That day takes a few reads
+	 * for each full mentor; the mentors with room, usually nearly all of a list, take none.
+	 */
+	@Transactional(readOnly = true)
+	public Map<UUID, MeetingsFullResponse> fullNowForStartups(Collection<UUID> mentorIds) {
+		Map<UUID, MeetingsFullResponse> result = new HashMap<>();
+		fullCaps(mentorIds).forEach((mentorId, cap) -> result.put(mentorId,
+				new MeetingsFullResponse(cap.period(), firstOpen(mentorId, cap))));
+		return result;
+	}
+
+	/** The caps of the mentors whose current period already holds as many meetings as the cap. */
+	private Map<UUID, Cap> fullCaps(Collection<UUID> mentorIds) {
 		LocalDate today = today();
 		Map<MeetingCapPeriod, Map<UUID, Cap>> byPeriod = new EnumMap<>(MeetingCapPeriod.class);
 		caps(mentorIds).forEach((mentorId, cap) -> byPeriod.computeIfAbsent(cap.period(), key -> new HashMap<>())
 				.put(mentorId, cap));
-		Map<UUID, MeetingCapPeriod> full = new HashMap<>();
+		Map<UUID, Cap> full = new HashMap<>();
 		byPeriod.forEach((period, group) -> {
 			LocalDate start = period.startOf(today);
 			Map<UUID, Map<LocalDate, Integer>> counts = counts(group.keySet(), period, start, period.next(start));
 			group.forEach((mentorId, cap) -> {
 				if (counts.getOrDefault(mentorId, Map.of()).getOrDefault(start, 0) >= cap.limit()) {
-					full.put(mentorId, period);
+					full.put(mentorId, cap);
 				}
 			});
 		});
 		return full;
-	}
-
-	/** {@link #fullNow}, with the first day a startup can meet each of those mentors again. */
-	@Transactional(readOnly = true)
-	public Map<UUID, MeetingsFullResponse> fullNowForStartups(Collection<UUID> mentorIds) {
-		Map<UUID, MeetingCapPeriod> full = fullNow(mentorIds);
-		if (full.isEmpty()) {
-			return Map.of();
-		}
-		Map<UUID, MeetingsFullResponse> result = new HashMap<>();
-		caps(full.keySet()).forEach((mentorId, cap) -> result.put(mentorId,
-				new MeetingsFullResponse(cap.period(), firstOpen(mentorId, cap))));
-		return result;
 	}
 
 	/** The mentor's slots whose week or month still has room, in their order. */
@@ -180,18 +186,17 @@ public class MentorMeetingCapService {
 				.map(Map.Entry::getKey)
 				.collect(Collectors.toSet());
 
-		List<MentorAvailabilitySlot> slots = slotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(mentorId,
-				clock.instant().plus(MeetingSlotTimes.MIN_BOOKING_LEAD));
+		// Only up to the horizon: past it nothing was counted, so a slot there could be in a full period.
+		List<MentorAvailabilitySlot> slots = slotRepository
+				.findByMentorIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(mentorId,
+						clock.instant().plus(MeetingSlotTimes.MIN_BOOKING_LEAD), startOfDay(horizon));
 		if (!slots.isEmpty()) {
 			MentorAvailabilitySlot last = slots.getLast();
 			MentorCalendarGuard.Calendar calendar = mentorCalendar.calendarOf(mentorId,
 					slots.getFirst().getStartsAt(),
 					last.getStartsAt().plus(Duration.ofMinutes(last.getDurationMinutes())));
 			Optional<LocalDate> slotDay = slots.stream()
-					.filter(slot -> {
-						LocalDate period = periodOf(slot.getStartsAt(), cap.period());
-						return !period.isBefore(horizon) || !full.contains(period);
-					})
+					.filter(slot -> !full.contains(periodOf(slot.getStartsAt(), cap.period())))
 					.filter(slot -> calendar.isFree(slot.getStartsAt(), slot.getDurationMinutes()))
 					.map(slot -> slot.getStartsAt().atZone(MeetingSlotTimes.APP_ZONE).toLocalDate())
 					.findFirst();

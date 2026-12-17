@@ -116,6 +116,18 @@ class MentorMeetingCapServiceTest {
 	}
 
 	@Test
+	void severalTimesAreRefusedWhenAnyOfThemFallsInAFullWeek() {
+		caps(profile(MENTOR_ID, 1, MeetingCapPeriod.WEEK));
+		starts(MENTOR_ID, turkey(2026, 12, 15, 14));
+
+		assertThatThrownBy(() -> service.requireRoom(MENTOR_ID,
+				List.of(turkey(2026, 12, 22, 10), turkey(2026, 12, 18, 10))))
+				.isInstanceOf(ConflictException.class);
+		verify(meetingRepository).findMentorStarts(anyCollection(), eq(turkey(2026, 12, 14, 0)),
+				eq(turkey(2026, 12, 28, 0)));
+	}
+
+	@Test
 	void theSlotsOfAFullWeekAreNotOffered() {
 		caps(profile(MENTOR_ID, 1, MeetingCapPeriod.WEEK));
 		starts(MENTOR_ID, turkey(2026, 12, 15, 14));
@@ -132,8 +144,9 @@ class MentorMeetingCapServiceTest {
 		MentorAvailabilitySlot inFullWeek = slot(turkey(2026, 12, 18, 10));
 		MentorAvailabilitySlot taken = slot(turkey(2026, 12, 22, 10));
 		MentorAvailabilitySlot free = slot(turkey(2026, 12, 23, 10));
-		when(slotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(MENTOR_ID,
-				NOW.instant().plus(MeetingSlotTimes.MIN_BOOKING_LEAD)))
+		// Twelve weeks on from this one.
+		when(slotRepository.findByMentorIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(MENTOR_ID,
+				NOW.instant().plus(MeetingSlotTimes.MIN_BOOKING_LEAD), turkey(2027, 3, 8, 0)))
 				.thenReturn(List.of(inFullWeek, taken, free));
 		when(mentorCalendar.calendarOf(eq(MENTOR_ID), eq(inFullWeek.getStartsAt()), any()))
 				.thenReturn(new MentorCalendarGuard.Calendar(List.of(planned(taken.getStartsAt()))));
@@ -146,8 +159,8 @@ class MentorMeetingCapServiceTest {
 	void withoutAnOpenSlotAStartupIsToldTheFirstDayOfTheNextPeriodWithRoom() {
 		caps(profile(MENTOR_ID, 1, MeetingCapPeriod.MONTH));
 		starts(MENTOR_ID, turkey(2026, 12, 2, 14), turkey(2027, 1, 5, 14));
-		when(slotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(eq(MENTOR_ID), any()))
-				.thenReturn(List.of());
+		when(slotRepository.findByMentorIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(
+				eq(MENTOR_ID), any(), any())).thenReturn(List.of());
 
 		assertThat(service.fullNowForStartups(List.of(MENTOR_ID))).containsExactly(Map.entry(MENTOR_ID,
 				new MeetingsFullResponse(MeetingCapPeriod.MONTH, LocalDate.of(2027, 2, 1))));

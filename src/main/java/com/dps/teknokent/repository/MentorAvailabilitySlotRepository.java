@@ -17,6 +17,9 @@ public interface MentorAvailabilitySlotRepository extends JpaRepository<MentorAv
 
 	List<MentorAvailabilitySlot> findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(UUID mentorId, Instant startsAt);
 
+	List<MentorAvailabilitySlot> findByMentorIdAndStartsAtGreaterThanEqualAndStartsAtLessThanOrderByStartsAtAsc(
+			UUID mentorId, Instant from, Instant to);
+
 	/** The mentor's slots after {@code after}, booked or not, as plain values: nothing is loaded to be managed. */
 	@Query("""
 			select slot.startsAt as startsAt, slot.durationMinutes as durationMinutes, slot.rule.id as ruleId
