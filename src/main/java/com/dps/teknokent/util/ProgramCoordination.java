@@ -30,6 +30,11 @@ public final class ProgramCoordination {
 	private ProgramCoordination() {
 	}
 
+	/** The program's approvals tab, where its coordinators decide mentor requests and team changes. */
+	public static String approvalsHref(UUID programId) {
+		return "/coordinator/programs/" + programId + "/approvals";
+	}
+
 	public static boolean coordinates(Program program, UUID userId, ProgramCoordinatorRepository coordinators) {
 		return program.getCreatedBy().equals(userId)
 				|| coordinators.existsByProgramIdAndUserId(program.getId(), userId);
