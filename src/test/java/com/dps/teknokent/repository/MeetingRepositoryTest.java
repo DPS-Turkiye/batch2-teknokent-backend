@@ -91,6 +91,42 @@ class MeetingRepositoryTest {
 				.extracting(Meeting::getBotDispatchedAt).isEqualTo(sent);
 	}
 
+	@Test
+	void findMentorStartsCountsASessionOnceAndLeavesOutCancelledMeetingsAndOtherTimes() {
+		Instant monday = Instant.parse("2026-12-14T07:00:00Z");
+		Meeting session = meeting(monday);
+		AppUser mentor = session.getMentor();
+		Meeting sessionCopy = meetingWith(mentor, monday);
+		Meeting held = meetingWith(mentor, monday.plus(1, ChronoUnit.DAYS));
+		held.setStatus(MeetingStatus.COMPLETED);
+		meetingWith(mentor, monday.plus(2, ChronoUnit.DAYS)).setStatus(MeetingStatus.CANCELLED);
+		meetingWith(mentor, monday.plus(8, ChronoUnit.DAYS));
+		meeting(monday.plus(3, ChronoUnit.DAYS));
+		entityManager.flush();
+
+		List<MeetingRepository.MentorStart> starts = meetingRepository.findMentorStarts(List.of(mentor.getId()),
+				monday, monday.plus(7, ChronoUnit.DAYS));
+
+		assertThat(sessionCopy.getScheduledAt()).isEqualTo(session.getScheduledAt());
+		assertThat(starts).extracting(MeetingRepository.MentorStart::getScheduledAt)
+				.containsExactlyInAnyOrder(monday, held.getScheduledAt());
+		assertThat(starts).extracting(MeetingRepository.MentorStart::getMentorId).containsOnly(mentor.getId());
+	}
+
+	private Meeting meetingWith(AppUser mentor, Instant scheduledAt) {
+		Organization organization = new Organization();
+		organization.setName("Kubit");
+		entityManager.persist(organization);
+		Meeting meeting = new Meeting();
+		meeting.setOrganization(organization);
+		meeting.setMentor(mentor);
+		meeting.setScheduledAt(scheduledAt);
+		meeting.setDurationMinutes(45);
+		meeting.setStatus(MeetingStatus.SCHEDULED);
+		entityManager.persist(meeting);
+		return meeting;
+	}
+
 	private Meeting meeting(Instant scheduledAt) {
 		Organization organization = new Organization();
 		organization.setName("Kubit");

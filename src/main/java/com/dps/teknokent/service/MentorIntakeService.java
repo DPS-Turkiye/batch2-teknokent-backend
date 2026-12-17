@@ -20,6 +20,7 @@ import com.dps.teknokent.domain.MentorRequestBlock;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.responses.MeetingsFullResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.entity.AppUser;
@@ -59,10 +60,12 @@ public class MentorIntakeService {
 	private final MentorProfileRepository mentorProfileRepository;
 	private final MentorshipRepository mentorshipRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
+	private final MentorMeetingCapService mentorMeetingCapService;
 
 	/**
 	 * {@code mentors} as {@code actorId} may ask them: for a mentee, each one that would refuse their startup's
-	 * request says why. Anyone else does not send requests, so nothing is marked for them.
+	 * request says why, and each whose week or month of meetings is full says when they meet again. Anyone else does
+	 * not send requests, so nothing is marked for them.
 	 */
 	@Transactional(readOnly = true)
 	public List<MentorProfileResponse> markedFor(UUID actorId, List<MentorProfileResponse> mentors) {
@@ -70,15 +73,22 @@ public class MentorIntakeService {
 			return mentors;
 		}
 		AppUser actor = domainLookupService.requireUser(actorId);
-		// A student in an individual program asks for their personal team, which may not exist before the first
-		// request.
-		if (!actor.has(UserRole.MENTEE)
-				|| (actor.getOrganization() == null && menteeProgramService.inIndividualProgram(actor))) {
+		if (!actor.has(UserRole.MENTEE)) {
 			return mentors;
 		}
-		Map<UUID, MentorRequestBlock> blocks = blocks(actor.getOrganization(), menteeProgramService.programOf(actor),
-				mentors.stream().map(MentorProfileResponse::id).toList());
-		return mentors.stream().map(mentor -> mentor.withRequestBlock(blocks.get(mentor.id()))).toList();
+		List<UUID> mentorIds = mentors.stream().map(MentorProfileResponse::id).toList();
+		// The meeting cap holds for every startup and student alike.
+		Map<UUID, MeetingsFullResponse> full = mentorMeetingCapService.fullNowForStartups(mentorIds);
+		// A student in an individual program asks for their personal team, which may not exist before the first
+		// request.
+		Map<UUID, MentorRequestBlock> blocks = actor.getOrganization() == null
+				&& menteeProgramService.inIndividualProgram(actor)
+						? Map.of()
+						: blocks(actor.getOrganization(), menteeProgramService.programOf(actor), mentorIds);
+		return mentors.stream()
+				.map(mentor -> mentor.withRequestBlock(blocks.get(mentor.id()))
+						.withMeetingsFull(full.get(mentor.id())))
+				.toList();
 	}
 
 	@Transactional(readOnly = true)

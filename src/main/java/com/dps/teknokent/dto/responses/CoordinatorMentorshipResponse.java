@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import com.dps.teknokent.domain.CoordinatorMentorshipHealth;
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipSource;
 import com.dps.teknokent.domain.MentorshipStatus;
@@ -54,6 +55,8 @@ public record CoordinatorMentorshipResponse(
 			long mentorLoad,
 			@Nullable Integer mentorCapacity,
 			boolean mentorRequestsPaused,
+			// The mentor's current week or month holds as many meetings as their cap; a warning only.
+			@Nullable MeetingCapPeriod mentorMeetingsFull,
 			@Nullable String founderName,
 			int memberCount,
 			List<MeetingRow> meetings) {

@@ -78,6 +78,7 @@ public class CoordinatorMentorshipService {
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MentorshipGoalRepository mentorshipGoalRepository;
 	private final MentorProfileRepository mentorProfileRepository;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final AppUserRepository appUserRepository;
 	private final ProgramStartupRepository programStartupRepository;
 	private final NotificationService notificationService;
@@ -151,6 +152,7 @@ public class CoordinatorMentorshipService {
 				load,
 				capacity,
 				mentorProfile.map(MentorProfile::isRequestsPaused).orElse(false),
+				mentorMeetingCapService.fullNow(List.of(mentorId)).get(mentorId),
 				founder == null ? null : founder.getFullName(),
 				members,
 				meetings.stream()

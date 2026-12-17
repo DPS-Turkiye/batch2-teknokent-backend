@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorPoolStatus;
 
 public final class MentorPoolResponse {
@@ -27,7 +28,9 @@ public final class MentorPoolResponse {
 			Instant since,
 			@Nullable Instant expiresAt,
 			@Nullable String inviteCode,
-			boolean requestsPaused) {
+			boolean requestsPaused,
+			// The mentor's current week or month holds as many meetings as their cap; a warning only.
+			@Nullable MeetingCapPeriod meetingsFull) {
 	}
 
 	/** The "Uzmanlık doğrulama" pop-up for a mentor waiting for the coordinator's decision. */

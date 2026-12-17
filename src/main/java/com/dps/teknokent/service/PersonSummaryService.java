@@ -52,6 +52,7 @@ public class PersonSummaryService {
 	private final DomainLookupService domainLookupService;
 	private final MentorProfileService mentorProfileService;
 	private final MentorProfileRepository mentorProfileRepository;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final ProgramMentorRepository programMentorRepository;
 	private final ProgramStartupRepository programStartupRepository;
 	private final TeamMembershipRepository teamMembershipRepository;
@@ -111,7 +112,9 @@ public class PersonSummaryService {
 		PersonSummaryResponse.Mentor mentorProfile = mentor
 				? mentorProfileRepository.findById(personId)
 						.map(profile -> PersonSummaryResponse.Mentor.of(mentorProfileService.findById(personId),
-								profile.isRequestsPaused(), mentorAvailabilitySummaryService.of(personId)))
+								profile.isRequestsPaused(),
+								mentorMeetingCapService.fullNow(List.of(personId)).get(personId),
+								mentorAvailabilitySummaryService.of(personId)))
 						.orElse(null)
 				: null;
 		return PersonSummaryResponse.of(person, mentorProfile,
