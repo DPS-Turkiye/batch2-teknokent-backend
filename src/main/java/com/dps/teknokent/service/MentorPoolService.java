@@ -268,7 +268,7 @@ public class MentorPoolService {
 	 * and unticking would otherwise mail the coordinators every time.
 	 */
 	private void tellRunnersOfRequest(Program program, AppUser mentor) {
-		String href = "/coordinator/programs/" + program.getId() + "/approvals";
+		String href = ProgramCoordination.approvalsHref(program.getId());
 		Instant quietSince = Instant.now().minus(REQUEST_NOTICE_QUIET);
 		for (AppUser runner : ProgramCoordination.runners(program, programCoordinatorRepository, appUserRepository)) {
 			String body = Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName());

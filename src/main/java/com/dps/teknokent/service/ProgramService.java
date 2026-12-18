@@ -253,7 +253,7 @@ public class ProgramService {
 					runner,
 					Texts.get(runner, "notification.joinRequest.title"),
 					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()),
-					"/programs");
+					ProgramCoordination.approvalsHref(program.getId()));
 		}
 		return toMentorResponses(List.of(program), mentor).getFirst();
 	}
