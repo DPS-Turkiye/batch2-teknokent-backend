@@ -270,7 +270,7 @@ public class TeamChangeService {
 				.runners(program, programCoordinatorRepository, appUserRepository)
 				.forEach(coordinator -> notificationService.create(coordinator,
 						Texts.get(coordinator, key + ".title"), Texts.get(coordinator, key + ".body", args),
-						"/coordinator/programs/" + programId + "/approvals")));
+						ProgramCoordination.approvalsHref(programId))));
 	}
 
 	/** The program the startup is in: the one it is active in, else the last it joined (as for its mentor pool). */

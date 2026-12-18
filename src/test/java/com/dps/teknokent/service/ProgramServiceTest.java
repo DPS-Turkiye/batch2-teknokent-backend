@@ -479,7 +479,7 @@ class ProgramServiceTest {
 		assertThat(saved.getValue().getStatus()).isEqualTo(ProgramMentorStatus.PENDING);
 		assertThat(saved.getValue().getInvitedBy()).isEqualTo(ProgramMentorInvitedBy.MENTOR);
 		verify(notificationService).createAndMail(argThat(user -> COORDINATOR_ID.equals(user.getId())), any(), any(),
-				eq("/programs"));
+				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals"));
 	}
 
 	@Test
@@ -690,7 +690,7 @@ class ProgramServiceTest {
 		programService.requestToJoin(MENTOR_ID, PROGRAM_ID);
 
 		verify(notificationService).createAndMail(argThat(user -> COORDINATOR_ID.equals(user.getId())), any(), any(),
-				eq("/programs"));
+				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals"));
 		verify(notificationService, never()).createAndMail(argThat(user -> adminId.equals(user.getId())), any(), any(),
 				any());
 		verify(notificationService, never()).create(argThat(user -> adminId.equals(user.getId())), any(), any(),
