@@ -33,6 +33,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -112,6 +114,8 @@ class MentorProfileServiceTest {
 	@Mock
 	private MentorIntakeService mentorIntakeService;
 	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
+	@Mock
 	private MentorHoursMailService mentorHoursMailService;
 
 	private MentorProfileService mentorProfileService;
@@ -126,7 +130,7 @@ class MentorProfileServiceTest {
 				mentorAvailabilitySlotRepository,
 				meetingRepository, domainLookupService, mentorshipRepository, programMentorRepository,
 				menteeProgramService, coordinatorProgramService, mentorAvailabilityWeekService, mentorEmailAccess,
-				mentorIntakeService,
+				mentorIntakeService, mentorMeetingCapService,
 				new AvailabilitySlotGenerator(mentorAvailabilitySlotRepository, mentorAvailabilityExceptionRepository),
 				mentorHoursMailService);
 		// Who gets e-mails is MentorEmailAccessTest's; here the rule hands every list back as it was.
@@ -296,6 +300,49 @@ class MentorProfileServiceTest {
 
 		assertThat(mentorProfileService.findReadable(mentorId, UUID.randomUUID()).id()).isEqualTo(mentorId);
 		assertThat(mentorProfileService.findReadableAvailability(mentorId, UUID.randomUUID())).isEmpty();
+	}
+
+	@Test
+	void aMenteeIsNotOfferedTheSlotsOfAPeriodTheMentorsCapHasFilled() {
+		AppUser mentee = reader(UserRole.MENTEE);
+		Instant startsAt = Instant.now().plus(1, ChronoUnit.DAYS);
+		readableSlotAt(startsAt);
+		when(mentorMeetingCapService.withRoom(eq(mentorId), anyList(), any())).thenReturn(List.of());
+
+		assertThat(mentorProfileService.findReadableAvailability(mentorId, mentee.getId())).isEmpty();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = UserRole.class, names = { "COORDINATOR", "ADMIN" })
+	void staffSeeEveryOpenSlotWhateverTheCap(UserRole role) {
+		AppUser staff = reader(role);
+		Instant startsAt = Instant.now().plus(1, ChronoUnit.DAYS);
+		readableSlotAt(startsAt);
+
+		assertThat(mentorProfileService.findReadableAvailability(mentorId, staff.getId()))
+				.extracting(MentorAvailabilitySlotResponse::startsAt).containsExactly(startsAt);
+		verifyNoInteractions(mentorMeetingCapService);
+	}
+
+	private AppUser reader(UserRole role) {
+		AppUser reader = new AppUser();
+		reader.setId(UUID.randomUUID());
+		reader.setRole(role);
+		when(domainLookupService.requireUser(reader.getId())).thenReturn(reader);
+		return reader;
+	}
+
+	private void readableSlotAt(Instant startsAt) {
+		when(mentorProfileRepository.findOneById(mentorId))
+				.thenReturn(Optional.of(profileOf(UserAccountStatus.APPROVED)));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor());
+		MentorAvailabilitySlot slot = new MentorAvailabilitySlot();
+		slot.setId(UUID.randomUUID());
+		slot.setMentor(mentor());
+		slot.setStartsAt(startsAt);
+		slot.setDurationMinutes(60);
+		when(mentorAvailabilitySlotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(eq(mentorId), any()))
+				.thenReturn(List.of(slot));
 	}
 
 	@Test

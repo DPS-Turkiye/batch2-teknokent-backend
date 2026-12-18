@@ -99,6 +99,7 @@ public class MentorshipRequestService {
 	private final StartupAccessService startupAccessService;
 	private final MentorEmailAccess mentorEmailAccess;
 	private final MentorIntakeService mentorIntakeService;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final MentorCalendarGuard mentorCalendar;
 	private final NotificationMailer notificationMailer;
 
@@ -232,6 +233,11 @@ public class MentorshipRequestService {
 			throw new InvalidRequestException(Texts.forRequest("error.mentorOutsideProgram"));
 		}
 		mentorIntakeService.requireOpen(mentor.getId(), organization, programId);
+		mentorMeetingCapService.requireRoom(mentor.getId(), ProposedSlots.preferred(request.requesterMessage())
+				.stream()
+				.map(MeetingSlotTimes::parseMachineSlot)
+				.filter(Objects::nonNull)
+				.toList());
 		MentorshipRequest mentorshipRequest = MentorshipRequest.fromRequest(request, requester, organization, mentor);
 		programId.flatMap(programRepository::findById).ifPresent(mentorshipRequest::setProgram);
 		MentorshipRequest savedRequest = mentorshipRequestRepository.saveAndFlush(mentorshipRequest);
@@ -541,11 +547,12 @@ public class MentorshipRequestService {
 		// One read of the mentor's calendar for every slot; a slot another meeting overlaps is not offered.
 		MentorCalendarGuard.Calendar calendar = mentorCalendar.calendarOf(request.getMentor().getId(),
 				slots.getFirst().getStartsAt(), last.getStartsAt().plus(Duration.ofMinutes(last.getDurationMinutes())));
-		return slots.stream()
+		// Nor is one in a week or month the mentor's meeting cap has filled.
+		return mentorMeetingCapService.withRoom(request.getMentor().getId(), slots.stream()
 				.filter(slot -> calendar.isFree(slot.getStartsAt(), slot.getDurationMinutes()))
 				.map(slot -> new MentorAvailabilitySlotResponse(slot.getId(), slot.getStartsAt(),
 						slot.getDurationMinutes(), false))
-				.toList();
+				.toList(), MentorAvailabilitySlotResponse::startsAt);
 	}
 
 	@Transactional
@@ -572,6 +579,8 @@ public class MentorshipRequestService {
 		}
 		Meeting meeting = Meeting.forMentorshipRequest(request, slot);
 		mentorCalendar.requireFree(meeting);
+		// After requireFree, which locks the mentor: a second booking of the period's last place waits and is refused.
+		mentorMeetingCapService.requireRoom(request.getMentor().getId(), List.of(slot.getStartsAt()));
 		Meeting savedMeeting = meetingRepository.saveAndFlush(meeting);
 		notificationService.createAndMail(
 				request.getMentor(),

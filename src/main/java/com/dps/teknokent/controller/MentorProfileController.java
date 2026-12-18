@@ -18,12 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorAvailabilitySettingsRequest;
+import com.dps.teknokent.dto.requests.UpdateMentorMeetingCapRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorRequestPauseRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityRuleResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySettingsResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySlotResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
+import com.dps.teknokent.dto.responses.MentorMeetingCapResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
 import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
@@ -31,6 +33,7 @@ import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorIntakeService;
+import com.dps.teknokent.service.MentorMeetingCapService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -48,6 +51,7 @@ public class MentorProfileController {
 	private final MentorRatingService mentorRatingService;
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	private final MentorIntakeService mentorIntakeService;
+	private final MentorMeetingCapService mentorMeetingCapService;
 
 	/** A mentee in a program sees only that program's accepted mentors; everyone else sees them all. */
 	@GetMapping
@@ -107,6 +111,21 @@ public class MentorProfileController {
 			@Valid @RequestBody UpdateMentorRequestPauseRequest request) {
 		requireOwn(id, "You can only change your own request settings");
 		return mentorIntakeService.updatePause(id, request.paused());
+	}
+
+	/** The signed-in mentor's cap on meetings a week or a month. */
+	@GetMapping("/{id}/meeting-cap")
+	public MentorMeetingCapResponse findMeetingCap(@PathVariable UUID id) {
+		requireOwn(id, "You can only read your own request settings");
+		return mentorMeetingCapService.find(id);
+	}
+
+	@PutMapping("/{id}/meeting-cap")
+	public MentorMeetingCapResponse updateMeetingCap(
+			@PathVariable UUID id,
+			@Valid @RequestBody UpdateMentorMeetingCapRequest request) {
+		requireOwn(id, "You can only change your own request settings");
+		return mentorMeetingCapService.update(id, request);
 	}
 
 	/** This week's "are your times still right?" check for the signed-in mentor. */

@@ -71,6 +71,7 @@ public class MentorProfileService {
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	private final MentorEmailAccess mentorEmailAccess;
 	private final MentorIntakeService mentorIntakeService;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final AvailabilitySlotGenerator slotGenerator;
 	private final MentorHoursMailService mentorHoursMailService;
 
@@ -320,11 +321,19 @@ public class MentorProfileService {
 		return mentorIntakeService.markedFor(actorId, mentorEmailAccess.asSeenBy(actorId, findById(id)));
 	}
 
-	/** The mentor's open slots, under the same rule as {@link #findReadable}. */
+	/**
+	 * The mentor's open slots, under the same rule as {@link #findReadable}. A mentee is not offered the slots of a
+	 * week or month the mentor's meeting cap has filled; the mentor and staff see them all.
+	 */
 	@Transactional(readOnly = true)
 	public List<MentorAvailabilitySlotResponse> findReadableAvailability(UUID mentorId, UUID actorId) {
 		requireReadable(mentorId, actorId);
-		return findAvailability(mentorId);
+		List<MentorAvailabilitySlotResponse> slots = findAvailability(mentorId);
+		if (slots.isEmpty() || mentorId.equals(actorId)
+				|| !domainLookupService.requireUser(actorId).has(UserRole.MENTEE)) {
+			return slots;
+		}
+		return mentorMeetingCapService.withRoom(mentorId, slots, MentorAvailabilitySlotResponse::startsAt);
 	}
 
 	// Missing and not-yet-approved answer alike, so the endpoint does not tell which ids are waiting accounts.

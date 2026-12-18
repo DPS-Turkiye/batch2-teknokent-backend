@@ -63,6 +63,8 @@ class ProgramMatchingMailFlowTest {
 	private static final String MATCHED_WITH_TEAM = "Yeni mentorluk eşleşmesi";
 
 	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
+	@Mock
 	private MailService mailService;
 	@Mock
 	private NotificationPreferenceService preferences;
@@ -178,7 +180,7 @@ class ProgramMatchingMailFlowTest {
 				new ActivityMailService(mailer, true));
 		new ProgramMatchingService(coordinatorProgramService, programStartupRepository, programMentorRepository,
 				organizationRepository, mentorshipRepository, mentorshipRequestRepository, mentorProfileRepository,
-				appUserRepository, recommendationService, notificationService,
+				mentorMeetingCapService, appUserRepository, recommendationService, notificationService,
 				new MatchProposalMailService(mailer, matchMailsOn), transactionManager)
 				.match(COORDINATOR, PROGRAM_ID, team.getId(), mentor.getId());
 	}

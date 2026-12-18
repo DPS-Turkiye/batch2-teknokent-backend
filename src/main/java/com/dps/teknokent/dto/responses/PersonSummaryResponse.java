@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorLanguage;
 import com.dps.teknokent.domain.PersonProgramRelation;
 import com.dps.teknokent.domain.ProgramMentorStatus;
@@ -53,16 +54,18 @@ public record PersonSummaryResponse(
 			List<MentorEducationResponse> educations,
 			@Nullable Integer menteeCapacity,
 			boolean requestsPaused,
+			@Nullable MeetingCapPeriod meetingsFull,
 			String meetingMode,
 			long activeMenteeCount,
 			long completedMentorshipCount,
 			Availability availability) {
 
-		public static Mentor of(MentorProfileResponse profile, boolean requestsPaused, Availability availability) {
+		public static Mentor of(MentorProfileResponse profile, boolean requestsPaused,
+				@Nullable MeetingCapPeriod meetingsFull, Availability availability) {
 			return new Mentor(profile.professionalTitle(), profile.company(), profile.about(),
 					profile.experienceLevel(), profile.sectorExperience(), profile.startupStages(),
 					profile.specialties(), profile.offerings(), profile.languages(), profile.experiences(),
-					profile.educations(), profile.menteeCapacity(), requestsPaused, profile.meetingMode(),
+					profile.educations(), profile.menteeCapacity(), requestsPaused, meetingsFull, profile.meetingMode(),
 					profile.activeMenteeCount(), profile.completedMentorshipCount(), availability);
 		}
 	}

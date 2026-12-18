@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dps.teknokent.domain.MatchNeedSource;
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
 import com.dps.teknokent.domain.MentorshipStatus;
@@ -79,6 +80,7 @@ public class ProgramMatchingService {
 	private final MentorshipRepository mentorshipRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MentorProfileRepository mentorProfileRepository;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final AppUserRepository appUserRepository;
 	private final MentorRecommendationService recommendationService;
 	private final NotificationService notificationService;
@@ -109,6 +111,7 @@ public class ProgramMatchingService {
 				.filter(MentorProfile::isRequestsPaused)
 				.map(MentorProfile::getId)
 				.collect(Collectors.toSet());
+		Map<UUID, MeetingCapPeriod> meetingsFull = mentorMeetingCapService.fullNow(input.pool());
 		Function<MentorProfileResponse, ProgramMatchingResponse.Candidate> candidate = mentor -> new ProgramMatchingResponse.Candidate(
 				mentor.id(),
 				mentor.fullName(),
@@ -119,6 +122,7 @@ public class ProgramMatchingService {
 				teams.getOrDefault(mentor.id(), Set.of()).size(),
 				capacity.getOrDefault(mentor.id(), input.defaultCapacity()),
 				paused.contains(mentor.id()),
+				meetingsFull.get(mentor.id()),
 				mentor.recommendationReasons() == null ? List.of() : mentor.recommendationReasons());
 		List<ProgramMatchingResponse.Candidate> recommended = ranked.mentors().stream().map(candidate).toList();
 		List<ProgramMatchingResponse.Candidate> everyone = recommendationService.poolProfiles(input.pool()).stream()
