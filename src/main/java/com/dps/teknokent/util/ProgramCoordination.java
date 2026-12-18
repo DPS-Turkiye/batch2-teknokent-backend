@@ -35,6 +35,11 @@ public final class ProgramCoordination {
 		return "/coordinator/programs/" + programId + "/approvals";
 	}
 
+	/** The program's Mentor Havuzu, where its coordinators invite mentors and see who joined. */
+	public static String mentorsHref(UUID programId) {
+		return "/coordinator/programs/" + programId + "/mentors";
+	}
+
 	public static boolean coordinates(Program program, UUID userId, ProgramCoordinatorRepository coordinators) {
 		return program.getCreatedBy().equals(userId)
 				|| coordinators.existsByProgramIdAndUserId(program.getId(), userId);

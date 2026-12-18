@@ -36,13 +36,10 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
-import com.dps.teknokent.repository.NotificationRepository;
-import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorInviteRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
 import com.dps.teknokent.util.EmailDomains;
-import com.dps.teknokent.util.ProgramCoordination;
 import com.dps.teknokent.util.ProgramDrafts;
 import com.dps.teknokent.util.Texts;
 
@@ -60,7 +57,6 @@ public class MentorPoolService {
 
 	static final Duration INVITE_VALIDITY = Duration.ofDays(7);
 	static final Duration EXPIRING_SOON = Duration.ofDays(2);
-	static final Duration REQUEST_NOTICE_QUIET = Duration.ofDays(1);
 	private static final Set<ProgramMentorStatus> OPEN_MEMBERSHIPS = EnumSet.of(ProgramMentorStatus.PENDING,
 			ProgramMentorStatus.ACCEPTED);
 
@@ -75,9 +71,6 @@ public class MentorPoolService {
 	private final ProgramEligibilityService programEligibilityService;
 	private final BadgeService badgeService;
 	private final EditionService editionService;
-	private final NotificationService notificationService;
-	private final NotificationRepository notificationRepository;
-	private final ProgramCoordinatorRepository programCoordinatorRepository;
 
 	@Transactional(readOnly = true)
 	public List<MentorPoolResponse.Row> pool(UUID actorId, UUID programId) {
@@ -255,27 +248,9 @@ public class MentorPoolService {
 				membership.setCreatedAt(now);
 				programMentorRepository.save(membership);
 			}
-			programs.forEach(program -> tellRunnersOfRequest(program, mentor));
+			programs.forEach(program -> programService.tellRunnersOfJoinRequest(program, mentor, null));
 		}
 		return chosenProgramsOf(mentor);
-	}
-
-	/**
-	 * Each program's own coordinators decide, so each of them hears about the request to their program. Unticking
-	 * an unanswered request deletes it, so the same notice already sent within a day is not sent again: ticking
-	 * and unticking would otherwise mail the coordinators every time.
-	 */
-	private void tellRunnersOfRequest(Program program, AppUser mentor) {
-		String href = ProgramCoordination.approvalsHref(program.getId());
-		Instant quietSince = Instant.now().minus(REQUEST_NOTICE_QUIET);
-		for (AppUser runner : ProgramCoordination.runners(program, programCoordinatorRepository, appUserRepository)) {
-			String body = Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName());
-			if (notificationRepository.existsByRecipientIdAndHrefAndBodyAndCreatedAtAfter(runner.getId(), href,
-					body.trim(), quietSince)) {
-				continue;
-			}
-			notificationService.createAndMail(runner, Texts.get(runner, "notification.joinRequest.title"), body, href);
-		}
 	}
 
 	/**

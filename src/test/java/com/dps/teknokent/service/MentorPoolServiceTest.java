@@ -50,8 +50,6 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
 import com.dps.teknokent.repository.MentorProgramName;
 import com.dps.teknokent.repository.MentorshipRepository;
-import com.dps.teknokent.repository.NotificationRepository;
-import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorInviteRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.ProgramRepository;
@@ -82,12 +80,6 @@ class MentorPoolServiceTest {
 	private ProgramEligibilityService programEligibilityService;
 	@Mock
 	private BadgeService badgeService;
-	@Mock
-	private NotificationService notificationService;
-	@Mock
-	private NotificationRepository notificationRepository;
-	@Mock
-	private ProgramCoordinatorRepository programCoordinatorRepository;
 	@Spy
 	private EditionService editionService = new EditionService("TEKNOKENT");
 
@@ -666,68 +658,22 @@ class MentorPoolServiceTest {
 	@Test
 	void eachNewlyTickedProgramsCoordinatorsHearOfTheRequestAndNobodyElse() {
 		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
-		mentor.setFullName("Ayşe Kaya");
 		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
 		ProgramMentor alreadyAsked = membershipIn(UUID.randomUUID(), mentor.getId(), ProgramMentorStatus.PENDING);
 		when(programMentorRepository.findByMentorIdOrderByCreatedAtAsc(mentor.getId()))
 				.thenReturn(List.of(alreadyAsked));
-		AppUser coordinatorA = user(UUID.randomUUID(), UserRole.COORDINATOR, UserAccountStatus.APPROVED);
-		AppUser coordinatorB = user(UUID.randomUUID(), UserRole.COORDINATOR, UserAccountStatus.APPROVED);
 		Program programA = programNamed(UUID.randomUUID(), "Build");
-		programA.setCreatedBy(coordinatorA.getId());
 		Program programB = programNamed(UUID.randomUUID(), "Growth");
-		programB.setCreatedBy(coordinatorB.getId());
 		when(programRepository.findAllById(List.of(programA.getId(), programB.getId())))
 				.thenReturn(List.of(programA, programB));
-		when(appUserRepository.findAllById(any())).thenAnswer(call -> {
-			Iterable<?> ids = call.getArgument(0);
-			List<AppUser> found = new ArrayList<>();
-			for (Object id : ids) {
-				for (AppUser runner : List.of(coordinatorA, coordinatorB)) {
-					if (runner.getId().equals(id)) {
-						found.add(runner);
-					}
-				}
-			}
-			return found;
-		});
 
 		service.choosePrograms("uid-1",
 				List.of(alreadyAsked.getProgramId(), programA.getId(), programB.getId()));
 
-		verify(notificationService).createAndMail(eq(coordinatorA), anyString(),
-				eq(Texts.get(coordinatorA, "notification.joinRequest.body", "Ayşe Kaya", "Build")),
-				eq("/coordinator/programs/" + programA.getId() + "/approvals"));
-		verify(notificationService).createAndMail(eq(coordinatorB), anyString(),
-				eq(Texts.get(coordinatorB, "notification.joinRequest.body", "Ayşe Kaya", "Growth")),
-				eq("/coordinator/programs/" + programB.getId() + "/approvals"));
-		org.mockito.Mockito.verifyNoMoreInteractions(notificationService);
-	}
-
-	@Test
-	void aCoordinatorAlreadyToldOfTheRequestTodayIsNotMailedAgainWhenTheMentorTicksItOnceMore() {
-		AppUser mentor = user(UUID.randomUUID(), UserRole.MENTOR, UserAccountStatus.PENDING);
-		mentor.setFullName("Ayşe Kaya");
-		when(appUserRepository.findByFirebaseUid("uid-1")).thenReturn(Optional.of(mentor));
-		AppUser coordinator = user(UUID.randomUUID(), UserRole.COORDINATOR, UserAccountStatus.APPROVED);
-		Program build = programNamed(PROGRAM_ID, "Build");
-		build.setCreatedBy(coordinator.getId());
-		when(programRepository.findAllById(List.of(PROGRAM_ID))).thenReturn(List.of(build));
-		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator));
-		String href = "/coordinator/programs/" + PROGRAM_ID + "/approvals";
-		when(notificationRepository.existsByRecipientIdAndHrefAndBodyAndCreatedAtAfter(eq(coordinator.getId()),
-				eq(href), eq(Texts.get(coordinator, "notification.joinRequest.body", "Ayşe Kaya", "Build")), any()))
-				.thenReturn(true);
-
-		service.choosePrograms("uid-1", List.of(PROGRAM_ID));
-
-		ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
-		verify(notificationRepository).existsByRecipientIdAndHrefAndBodyAndCreatedAtAfter(eq(coordinator.getId()),
-				eq(href), anyString(), since.capture());
-		assertThat(since.getValue()).isBetween(Instant.now().minus(Duration.ofHours(25)),
-				Instant.now().minus(Duration.ofHours(23)));
-		verify(programMentorRepository).save(any());
-		verifyNoInteractions(notificationService);
+		// A brand-new request has no earlier decision, so only the one-day quiet window applies.
+		verify(programService).tellRunnersOfJoinRequest(programA, mentor, null);
+		verify(programService).tellRunnersOfJoinRequest(programB, mentor, null);
+		org.mockito.Mockito.verifyNoMoreInteractions(programService);
 	}
 
 	@Test
@@ -742,7 +688,7 @@ class MentorPoolServiceTest {
 		service.choosePrograms("uid-1", List.of(kept.getProgramId()));
 
 		verify(programMentorRepository).delete(unticked);
-		verifyNoInteractions(notificationService);
+		verify(programService, never()).tellRunnersOfJoinRequest(any(), any(), any());
 	}
 
 	@Test
