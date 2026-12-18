@@ -56,6 +56,7 @@ import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MeetingFeedback;
+import com.dps.teknokent.entity.MentorAvailabilitySlot;
 import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.exception.ConflictException;
@@ -2340,6 +2341,30 @@ class MeetingServiceTest {
 				any());
 		verify(notificationService, never()).createAndMail(eq(canceller), any(), any(), any(), any(), any());
 		verify(meetingRepository, never()).deleteAll(any());
+	}
+
+	// An instant booking has no request and no creator; the mentor's cancel still reaches the startup.
+	@Test
+	void theMentorCancelsAnInstantBookingAndTheStartupHearsWhy() {
+		Organization team = namedOrganization(organizationId, "Teknokent");
+		MentorAvailabilitySlot slot = new MentorAvailabilitySlot();
+		slot.setStartsAt(upcoming());
+		slot.setDurationMinutes(45);
+		Meeting meeting = Meeting.forInstantBooking(team, mentor(mentorId), slot, "Yatırım", "Sunuma bakalım");
+		meeting.setId(UUID.randomUUID());
+		AppUser member = menteeOf(team);
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId)).thenReturn(List.of(member));
+		cancelsForReal(meeting);
+
+		MeetingResponse response = meetingService.cancel(meeting.getId(), mentorId,
+				new CancelMeetingRequest(MeetingCancelCategory.ILLNESS, "Hastayım"));
+
+		assertThat(response.status()).isEqualTo(MeetingStatus.CANCELLED);
+		assertThat(response.instantBooking()).isTrue();
+		verify(notificationService).createAndMail(eq(member), eq(NotificationCategory.MEETING_CHANGE), any(),
+				contains("Hastayım"), eq("/mentorships?tab=active"), any());
 	}
 
 	@Test

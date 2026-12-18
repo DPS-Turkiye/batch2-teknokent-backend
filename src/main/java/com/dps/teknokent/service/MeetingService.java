@@ -71,7 +71,6 @@ public class MeetingService {
 	/** {@code notification.body} is VARCHAR(500); the mail carries the whole text. */
 	private static final int NOTIFICATION_BODY_MAX = 500;
 	/** Line breaks, control and text-direction characters, which could lay a mail out or turn its text around. */
-	private static final String NOTE_SPACING = "[\\s\\p{Cntrl}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+";
 
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
@@ -506,7 +505,7 @@ public class MeetingService {
 						target.getOrganization().getId(), target.getScheduledAt()))
 				.toList();
 
-		String note = oneLine(request.note());
+		String note = TextUtils.normalizeOptional(TextUtils.oneLine(request.note()));
 		Instant lateBefore = now.plus(LATE_CANCEL_WINDOW);
 		List<CancelledSeat> cancelled = seats.stream()
 				.filter(seat -> meetingRepository.cancelIfUpcoming(seat.meetingId(), actor, request.category(), note,
@@ -540,12 +539,6 @@ public class MeetingService {
 		if (meeting.getStatus() != MeetingStatus.SCHEDULED || !meeting.getScheduledAt().isAfter(now)) {
 			throw new ConflictException(Texts.forRequest("error.meetingCancelStarted"));
 		}
-	}
-
-	/** The note goes into a notification and a mail, so it may not lay out lines of its own there. */
-	private static @Nullable String oneLine(@Nullable String note) {
-		String trimmed = TextUtils.normalizeOptional(note);
-		return trimmed == null ? null : trimmed.replaceAll(NOTE_SPACING, " ").trim();
 	}
 
 	// The mentors and teams who lost the meeting, each once; the canceller is not told of their own cancel.

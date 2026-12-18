@@ -141,8 +141,9 @@ public class Meeting {
 		meeting.mentor = mentor;
 		meeting.scheduledAt = slot.getStartsAt();
 		meeting.durationMinutes = slot.getDurationMinutes();
-		meeting.agenda = TextUtils.trim(topic);
-		meeting.bookingNote = TextUtils.trim(note);
+		// Both go into the mentor's bell and mail.
+		meeting.agenda = TextUtils.oneLine(topic);
+		meeting.bookingNote = TextUtils.oneLine(note);
 		meeting.instantBooking = true;
 		meeting.status = MeetingStatus.SCHEDULED;
 		return meeting;

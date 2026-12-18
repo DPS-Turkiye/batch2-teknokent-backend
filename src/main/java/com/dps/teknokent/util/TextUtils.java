@@ -14,6 +14,9 @@ public final class TextUtils {
 
 	private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\p{Cc}&&[^\\s]]");
 	private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\s]+");
+	// Line breaks, control and bidi-override characters as well as spaces.
+	private static final Pattern LINE_SPACING = Pattern
+			.compile("[\\s\\p{Cntrl}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+");
 
 	private TextUtils() {
 	}
@@ -40,6 +43,15 @@ public final class TextUtils {
 	@Contract("null -> null; !null -> !null")
 	public static @Nullable String trim(@Nullable String value) {
 		return value == null ? null : value.trim();
+	}
+
+	/**
+	 * Text typed by one person that goes into another's notification or mail, on one line: it may not lay out lines
+	 * of its own there. Any run of spaces, line breaks and control characters is one space; no space at either end.
+	 */
+	@Contract("null -> null; !null -> !null")
+	public static @Nullable String oneLine(@Nullable String value) {
+		return value == null ? null : LINE_SPACING.matcher(value).replaceAll(" ").strip();
 	}
 
 	public static String nullToEmpty(@Nullable String value) {

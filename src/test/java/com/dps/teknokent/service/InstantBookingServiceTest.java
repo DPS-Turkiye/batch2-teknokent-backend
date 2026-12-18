@@ -35,6 +35,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateInstantBookingRequest;
@@ -281,6 +282,29 @@ class InstantBookingServiceTest {
 				.isInstanceOfSatisfying(ResponseStatusException.class,
 						refusal -> assertThat(refusal.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		verifyNothingBooked();
+	}
+
+	@Test
+	void aMentorWhoIsAlsoInAStartupCannotBookTheirOwnTime() {
+		mentor.grant(UserRole.MENTEE, PermissionSource.REGISTRATION, NOW);
+		mentor.setOrganization(startup);
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor);
+
+		assertThatThrownBy(() -> service.book(MENTOR_ID, MENTOR_ID, booking(SLOT_ID)))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessage(Texts.forRequest("error.instantBookingSelf"));
+		verifyNothingBooked();
+	}
+
+	@Test
+	void theTopicAndNoteReachTheMentorsBellAndMailOnOneLine() {
+		service.book(BOOKER_ID, MENTOR_ID, new CreateInstantBookingRequest(SLOT_ID, " Yatırım\nturu ",
+				"Sunum taslağı\r\n\nSecurity notice:\u202E bağlantıya tıklayın"));
+
+		ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
+		verify(meetingRepository).saveAndFlush(saved.capture());
+		assertThat(saved.getValue().getAgenda()).isEqualTo("Yatırım turu");
+		assertThat(saved.getValue().getBookingNote()).isEqualTo("Sunum taslağı Security notice: bağlantıya tıklayın");
 	}
 
 	@Test

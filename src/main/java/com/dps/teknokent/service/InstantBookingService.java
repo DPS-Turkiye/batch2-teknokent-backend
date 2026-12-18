@@ -134,6 +134,10 @@ public class InstantBookingService {
 				.filter(found -> found.getUser().getStatus() == UserAccountStatus.APPROVED)
 				.filter(found -> found.getUser().has(UserRole.MENTOR))
 				.orElseThrow(() -> new ResourceNotFoundException("Mentor not found: " + mentorId));
+		// An account that mentors and is also in a startup may not book its own open times.
+		if (profile.getUser().getId().equals(booker.getId())) {
+			throw new InvalidRequestException(Texts.forRequest("error.instantBookingSelf"));
+		}
 		if (!profile.isInstantBooking()) {
 			throw refusal(InstantBookingRefusal.OFF);
 		}
