@@ -24,7 +24,9 @@ class TextUtilsTest {
 
 	@Test
 	void oneLineFoldsLineBreaksControlAndBidiCharactersIntoSingleSpaces() {
-		assertThat(TextUtils.oneLine("  Ateşim\r\n\tvar\u2028ve\u202Eyarın  ")).isEqualTo("Ateşim var ve yarın");
+		String lineSeparator = String.valueOf((char) 0x2028);
+		assertThat(TextUtils.oneLine("  Ateşim\r\n\tvar" + lineSeparator + "ve\u202Eyarın  "))
+				.isEqualTo("Ateşim var ve yarın");
 		assertThat(TextUtils.oneLine(" \n ")).isEmpty();
 		assertThat(TextUtils.oneLine(null)).isNull();
 	}
