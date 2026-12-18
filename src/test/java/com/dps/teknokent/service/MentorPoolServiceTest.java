@@ -30,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorPoolStatus;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
@@ -58,6 +59,8 @@ import com.dps.teknokent.util.Texts;
 @ExtendWith(MockitoExtension.class)
 class MentorPoolServiceTest {
 
+	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
 	@Mock
 	private CoordinatorProgramService coordinatorProgramService;
 	@Mock
@@ -855,6 +858,7 @@ class MentorPoolServiceTest {
 				waiting.getId(), Set.of(UUID.randomUUID())));
 		when(programMentorRepository.findProgramNamesByMentorIds(shown, ProgramMentorStatus.ACCEPTED))
 				.thenReturn(List.of(programName(full.getId(), "METU Stars 2026"), programName(full.getId(), "BİGG")));
+		when(mentorMeetingCapService.fullNow(shown)).thenReturn(Map.of(waiting.getId(), MeetingCapPeriod.WEEK));
 
 		var rows = service.pool(ELIF, PROGRAM_ID);
 
@@ -869,6 +873,7 @@ class MentorPoolServiceTest {
 		assertThat(rows.get(1).activeTeams()).isEqualTo(1);
 		assertThat(rows.get(2).activeTeams()).isEqualTo(2);
 		assertThat(rows).extracting(row -> row.requestsPaused()).containsExactly(false, false, true);
+		assertThat(rows).extracting(row -> row.meetingsFull()).containsExactly(null, MeetingCapPeriod.WEEK, null);
 		assertThat(rows.get(2).capacity()).isEqualTo(2);
 		assertThat(rows.get(2).expertise()).containsExactly("Finans");
 		assertThat(rows.get(2).programs()).containsExactly("METU Stars 2026", "BİGG");

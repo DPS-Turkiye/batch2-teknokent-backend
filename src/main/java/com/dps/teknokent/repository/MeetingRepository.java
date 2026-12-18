@@ -119,6 +119,24 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			@Param("category") MeetingCancelCategory category, @Param("note") @Nullable String note,
 			@Param("at") Instant at, @Param("lateBefore") Instant lateBefore);
 
+	/** A start at which a mentor holds a meeting. */
+	interface MentorStart {
+		UUID getMentorId();
+
+		Instant getScheduledAt();
+	}
+
+	/**
+	 * Each start in [from, to) at which the mentors hold a meeting that is not cancelled, once: the copies of one
+	 * session share their start and count as one meeting.
+	 */
+	@Query("""
+			select distinct m.mentor.id as mentorId, m.scheduledAt as scheduledAt from Meeting m
+			where m.mentor.id in :mentorIds and m.status <> com.dps.teknokent.domain.MeetingStatus.CANCELLED
+			and m.scheduledAt >= :from and m.scheduledAt < :to""")
+	List<MentorStart> findMentorStarts(@Param("mentorIds") Collection<UUID> mentorIds, @Param("from") Instant from,
+			@Param("to") Instant to);
+
 	/** An upcoming meeting that has no link yet. */
 	interface MissingLink {
 		UUID getId();

@@ -3,6 +3,7 @@ package com.dps.teknokent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +28,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorRequestBlock;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.responses.MeetingsFullResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorProfile;
@@ -51,6 +55,8 @@ class MentorIntakeServiceTest {
 	private static final UUID TERRA = UUID.fromString("00000000-0000-0000-0000-000000000301");
 	private static final UUID LUMEN = UUID.fromString("00000000-0000-0000-0000-000000000302");
 
+	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
 	@Mock
 	private DomainLookupService domainLookupService;
 	@Mock
@@ -264,14 +270,38 @@ class MentorIntakeServiceTest {
 		verifyNoInteractions(coordinatorProgramService);
 	}
 
+	@Test
+	void aMenteeSeesWhichMentorsHaveAFullWeekAndWhenTheyMeetAgain() {
+		MeetingsFullResponse full = new MeetingsFullResponse(MeetingCapPeriod.WEEK, LocalDate.of(2026, 12, 21));
+		when(mentorMeetingCapService.fullNowForStartups(List.of(mentor.getId(), otherMentor.getId())))
+				.thenReturn(Map.of(mentor.getId(), full));
+
+		assertThat(service.markedFor(mentee.getId(), List.of(shown(mentor), shown(otherMentor))))
+				.extracting(MentorProfileResponse::meetingsFull, MentorProfileResponse::requestBlock)
+				.containsExactly(tuple(full, null), tuple(null, null));
+	}
+
+	@Test
+	void aStudentWhosePersonalTeamIsYetToBeMadeStillSeesAFullMonth() {
+		mentee.setOrganization(null);
+		when(menteeProgramService.inIndividualProgram(mentee)).thenReturn(true);
+		MeetingsFullResponse full = new MeetingsFullResponse(MeetingCapPeriod.MONTH, null);
+		when(mentorMeetingCapService.fullNowForStartups(List.of(mentor.getId())))
+				.thenReturn(Map.of(mentor.getId(), full));
+
+		assertThat(service.markedFor(mentee.getId(), shown(mentor)).meetingsFull()).isEqualTo(full);
+	}
+
 	@ParameterizedTest
 	@EnumSource(value = UserRole.class, names = { "MENTOR", "COORDINATOR", "ADMIN" })
 	void nothingIsMarkedForSomeoneWhoSendsNoRequests(UserRole role) {
 		AppUser reader = user(role);
 		when(domainLookupService.requireUser(reader.getId())).thenReturn(reader);
 
-		assertThat(service.markedFor(reader.getId(), shown(mentor)).requestBlock()).isNull();
-		verifyNoInteractions(coordinatorProgramService);
+		MentorProfileResponse marked = service.markedFor(reader.getId(), shown(mentor));
+		assertThat(marked.requestBlock()).isNull();
+		assertThat(marked.meetingsFull()).isNull();
+		verifyNoInteractions(coordinatorProgramService, mentorMeetingCapService);
 	}
 
 	@Test

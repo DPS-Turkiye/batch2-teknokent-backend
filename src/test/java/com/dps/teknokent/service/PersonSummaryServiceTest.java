@@ -78,6 +78,8 @@ class PersonSummaryServiceTest {
 	private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
 
 	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
+	@Mock
 	private DomainLookupService domainLookupService;
 	@Mock
 	private MentorProfileService mentorProfileService;
@@ -117,6 +119,7 @@ class PersonSummaryServiceTest {
 		TeamMembershipService teamMembershipService = new TeamMembershipService(teamMembershipRepository,
 				programStartupRepository, programRepository, programCoordinatorRepository, domainLookupService);
 		service = new PersonSummaryService(domainLookupService, mentorProfileService, mentorProfileRepository,
+				mentorMeetingCapService,
 				programMentorRepository, programStartupRepository, teamMembershipRepository, teamMembershipService,
 				new MentorAvailabilitySummaryService(mentorAvailabilityRuleRepository,
 						mentorAvailabilityExceptionRepository, mentorAvailabilitySlotRepository, meetingRepository,
@@ -526,6 +529,6 @@ class PersonSummaryServiceTest {
 				"Ürün lideri", "Örnek Şirket", null, null, "ONLINE", null, null, null, "SENIOR", "Fintech",
 				"MVP", List.of("Ürün"), List.of(), List.of(), 3, "Ürün ekipleriyle çalışıyor.", 45, 10, null,
 				null, List.of(), 2, 5, List.of(), List.of(), List.of(), List.of("Ürün stratejisi"), null,
-				List.of(), null);
+				List.of(), null, null);
 	}
 }

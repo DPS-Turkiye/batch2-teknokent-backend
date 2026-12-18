@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -29,16 +31,20 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.dps.teknokent.config.SecurityConfig;
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
+import com.dps.teknokent.dto.requests.UpdateMentorMeetingCapRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
+import com.dps.teknokent.dto.responses.MentorMeetingCapResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
 import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorIntakeService;
+import com.dps.teknokent.service.MentorMeetingCapService;
 import com.dps.teknokent.service.MentorProfileService;
 import com.dps.teknokent.service.MentorRatingService;
 
@@ -49,6 +55,8 @@ class MentorProfileControllerTest {
 	@Autowired
 	private MockMvc mockMvc;
 
+	@MockitoBean
+	private MentorMeetingCapService mentorMeetingCapService;
 	@MockitoBean
 	private MentorProfileService mentorProfileService;
 	@MockitoBean
@@ -428,5 +436,60 @@ class MentorProfileControllerTest {
 				.andExpect(status().isBadRequest());
 
 		verifyNoInteractions(mentorIntakeService);
+	}
+
+	@Test
+	void aMentorReadsAndSetsTheirOwnMeetingCap() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		when(mentorMeetingCapService.find(signedIn)).thenReturn(new MentorMeetingCapResponse(null, null, 0));
+		when(mentorMeetingCapService.update(signedIn, new UpdateMentorMeetingCapRequest(2, MeetingCapPeriod.WEEK)))
+				.thenReturn(new MentorMeetingCapResponse(2, MeetingCapPeriod.WEEK, 1));
+
+		mockMvc.perform(get("/api/mentors/{id}/meeting-cap", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.limit").doesNotExist())
+				.andExpect(jsonPath("$.used").value(0));
+		mockMvc.perform(put("/api/mentors/{id}/meeting-cap", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"limit\": 2, \"period\": \"WEEK\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.limit").value(2))
+				.andExpect(jsonPath("$.period").value("WEEK"))
+				.andExpect(jsonPath("$.used").value(1));
+	}
+
+	@Test
+	void nobodyElseReadsOrChangesAMentorsMeetingCap() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		UUID otherMentor = UUID.fromString("00000000-0000-0000-0000-000000000802");
+
+		mockMvc.perform(get("/api/mentors/{id}/meeting-cap", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put("/api/mentors/{id}/meeting-cap", otherMentor)
+				.with(signedInAs(signedIn, UserRole.ADMIN))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"limit\": 2, \"period\": \"WEEK\"}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/mentors/{id}/meeting-cap", otherMentor)).andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(mentorMeetingCapService);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "{\"limit\": 2}", "{\"period\": \"MONTH\"}", "{\"limit\": 0, \"period\": \"WEEK\"}",
+			"{\"limit\": 51, \"period\": \"WEEK\"}", "{\"limit\": 2, \"period\": \"DAY\"}" })
+	void aCapWithoutBothALimitAndAPeriodOrOutOfBoundsIsRefused(String body) throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+
+		mockMvc.perform(put("/api/mentors/{id}/meeting-cap", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(mentorMeetingCapService);
 	}
 }

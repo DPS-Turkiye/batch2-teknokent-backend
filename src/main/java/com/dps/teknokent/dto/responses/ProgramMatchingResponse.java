@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import com.dps.teknokent.domain.MatchNeedSource;
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorshipSource;
 import com.dps.teknokent.domain.MentorshipStatus;
 
@@ -61,6 +62,8 @@ public final class ProgramMatchingResponse {
 			int activeTeams,
 			int capacity,
 			boolean requestsPaused,
+			// The mentor's current week or month holds as many meetings as their cap; a warning only.
+			@Nullable MeetingCapPeriod meetingsFull,
 			List<String> reasons) {
 	}
 }

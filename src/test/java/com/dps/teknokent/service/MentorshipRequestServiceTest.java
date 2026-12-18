@@ -3,6 +3,7 @@ package com.dps.teknokent.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -61,6 +63,7 @@ import com.dps.teknokent.dto.requests.ReplyToMentorshipRequest;
 import com.dps.teknokent.dto.requests.ScheduleMentorshipRequest;
 import com.dps.teknokent.dto.requests.UpdatePlannedSessionsRequest;
 import com.dps.teknokent.dto.requests.WithdrawMentorshipRequest;
+import com.dps.teknokent.dto.responses.MentorAvailabilitySlotResponse;
 import com.dps.teknokent.dto.responses.MentorEvidenceResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.entity.AppUser;
@@ -88,6 +91,8 @@ import com.dps.teknokent.util.Texts;
 @ExtendWith(MockitoExtension.class)
 class MentorshipRequestServiceTest {
 
+	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
 	@Mock
 	private MentorshipRequestRepository mentorshipRequestRepository;
 
@@ -976,6 +981,8 @@ class MentorshipRequestServiceTest {
 		overlapping.setStatus(MeetingStatus.SCHEDULED);
 		when(mentorCalendar.calendarOf(eq(MENTOR_ID), eq(free), any()))
 				.thenReturn(new MentorCalendarGuard.Calendar(List.of(overlapping)));
+		when(mentorMeetingCapService.withRoom(eq(MENTOR_ID), anyList(), any()))
+				.thenAnswer(call -> call.getArgument(1));
 
 		var slots = mentorshipRequestService.findAvailability(REQUEST_ID, signedIn(request.getMentor()));
 
@@ -1087,6 +1094,48 @@ class MentorshipRequestServiceTest {
 		verify(meetingRepository, never()).saveAndFlush(any());
 	}
 
+	@Test
+	void scheduleMeeting_refusesASlotInAPeriodTheMentorsCapHasFilledOnceTheMentorIsLocked() {
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.ACCEPTED);
+		Instant startsAt = Instant.now().plus(Duration.ofDays(2));
+		MentorAvailabilitySlot last = slot("00000000-0000-0000-0000-000000000911", request.getMentor(), startsAt);
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		when(meetingRepository.findLiveByMentorshipRequestId(REQUEST_ID)).thenReturn(Optional.empty());
+		when(mentorAvailabilitySlotRepository.findById(last.getId())).thenReturn(Optional.of(last));
+		doThrow(new ConflictException("Görüşme sınırı dolu.", "MENTOR_MEETING_CAP")).when(mentorMeetingCapService)
+				.requireRoom(MENTOR_ID, List.of(startsAt));
+
+		assertThatThrownBy(() -> mentorshipRequestService.scheduleMeeting(REQUEST_ID,
+				new ScheduleMentorshipRequest(REQUESTER_ID, last.getId())))
+				.isInstanceOf(ConflictException.class);
+		InOrder order = inOrder(mentorCalendar, mentorMeetingCapService);
+		order.verify(mentorCalendar).requireFree(any(Meeting.class));
+		order.verify(mentorMeetingCapService).requireRoom(MENTOR_ID, List.of(startsAt));
+		verify(meetingRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void findAvailability_leavesOutTimesInAPeriodTheMentorsCapHasFilled() {
+		MentorshipRequest request = requestIn(MentorshipRequestStatus.ACCEPTED);
+		Instant thisWeek = Instant.now().plus(Duration.ofDays(1));
+		Instant later = Instant.now().plus(Duration.ofDays(9));
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+		when(mentorAvailabilitySlotRepository.findByMentorIdAndStartsAtAfterOrderByStartsAtAsc(eq(MENTOR_ID),
+				any())).thenReturn(List.of(
+						slot("00000000-0000-0000-0000-000000000911", request.getMentor(), thisWeek),
+						slot("00000000-0000-0000-0000-000000000912", request.getMentor(), later)));
+		when(mentorCalendar.calendarOf(eq(MENTOR_ID), eq(thisWeek), any()))
+				.thenReturn(new MentorCalendarGuard.Calendar(List.of()));
+		when(mentorMeetingCapService.withRoom(eq(MENTOR_ID), anyList(), any())).thenAnswer(call -> {
+			List<MentorAvailabilitySlotResponse> slots = call.getArgument(1);
+			return slots.stream().filter(slot -> slot.startsAt().equals(later)).toList();
+		});
+
+		var slots = mentorshipRequestService.findAvailability(REQUEST_ID, signedIn(request.getMentor()));
+
+		assertThat(slots).extracting(item -> item.startsAt()).containsExactly(later);
+	}
+
 	private static MentorshipRequest mentorshipRequest(UUID id, AppUser requester, Organization organization,
 			AppUser mentor,
 			String summary, MentorshipRequestStatus status) {
@@ -1163,6 +1212,31 @@ class MentorshipRequestServiceTest {
 		assertThatThrownBy(() -> mentorshipRequestService.create(
 				submission(requesterId, organizationId, MENTOR_ID)))
 				.isInstanceOf(ConflictException.class);
+		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void create_refusesAPreferredTimeInAWeekTheMentorsMeetingCapHasFilled() {
+		UUID requesterId = UUID.fromString("00000000-0000-0000-0000-000000000101");
+		UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000301");
+		Organization organization = organization(organizationId, "Teknokent");
+		when(domainLookupService.requireUser(requesterId))
+				.thenReturn(user(requesterId, "requester@tekno.com", "Ayşe Demir", UserRole.MENTEE));
+		when(domainLookupService.requireUser(MENTOR_ID))
+				.thenReturn(user(MENTOR_ID, "mentor@tekno.com", "Dr. Kemal Arslan", UserRole.MENTOR));
+		when(domainLookupService.requireOrganization(organizationId)).thenReturn(organization);
+		when(menteeProgramService.programOf(organization)).thenReturn(Optional.empty());
+		List<Instant> asked = List.of(MeetingSlotTimes.parseMachineSlot("2099-01-05T10:00"),
+				MeetingSlotTimes.parseMachineSlot("2099-01-12T10:00"));
+		doThrow(new ConflictException("Görüşme sınırı dolu.", "MENTOR_MEETING_CAP"))
+				.when(mentorMeetingCapService).requireRoom(MENTOR_ID, asked);
+
+		assertThatThrownBy(() -> mentorshipRequestService.create(new CreateMentorshipRequestSubmission(requesterId,
+				organizationId, MENTOR_ID, "Arda Demir", "Product strategy", "We need help validating our roadmap.",
+				MentorshipRequestUrgency.THIS_WEEK, MentorshipRequestFormat.SINGLE_MEETING, MeetingMode.ONLINE,
+				"Tercih edilen saatler\npreferredSlots:2099-01-05T10:00,2099-01-12T10:00", null, null)))
+				.isInstanceOfSatisfying(ConflictException.class,
+						refusal -> assertThat(refusal.code()).isEqualTo("MENTOR_MEETING_CAP"));
 		verify(mentorshipRequestRepository, never()).saveAndFlush(any());
 	}
 

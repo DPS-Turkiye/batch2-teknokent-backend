@@ -67,6 +67,8 @@ import com.dps.teknokent.util.Texts;
 class CoordinatorMentorshipServiceTest {
 
 	@Mock
+	private MentorMeetingCapService mentorMeetingCapService;
+	@Mock
 	private CoordinatorProgramService programService;
 	@Mock
 	private MentorshipRepository mentorshipRepository;

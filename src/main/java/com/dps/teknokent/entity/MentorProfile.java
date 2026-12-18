@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.DynamicUpdate;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MeetingFrequency;
 import com.dps.teknokent.domain.MentorLanguage;
 import com.dps.teknokent.domain.PeerTopicCategory;
@@ -99,6 +100,14 @@ public class MentorProfile {
 	/** The mentor takes no request from a startup they do not work with yet, until they turn it off. */
 	@Column(name = "requests_paused", nullable = false)
 	private boolean requestsPaused;
+
+	/** At most this many meetings each {@link #meetingCapPeriod}; null, with the period, for no cap. */
+	@Column(name = "meeting_cap")
+	private Integer meetingCap;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "meeting_cap_period", length = 16)
+	private MeetingCapPeriod meetingCapPeriod;
 
 	@Column(name = "about", nullable = false, columnDefinition = "TEXT")
 	private String about = "";

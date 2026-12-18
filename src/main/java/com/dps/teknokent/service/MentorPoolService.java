@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.MentorPoolStatus;
 import com.dps.teknokent.domain.ProgramMentorInvitedBy;
 import com.dps.teknokent.domain.ProgramMentorStatus;
@@ -67,6 +68,7 @@ public class MentorPoolService {
 	private final ProgramMentorInviteRepository inviteRepository;
 	private final AppUserRepository appUserRepository;
 	private final MentorProfileRepository mentorProfileRepository;
+	private final MentorMeetingCapService mentorMeetingCapService;
 	private final MailService mailService;
 	private final ProgramEligibilityService programEligibilityService;
 	private final BadgeService badgeService;
@@ -307,6 +309,7 @@ public class MentorPoolService {
 		Map<UUID, MentorProfile> profiles = mentorProfileRepository.findAllById(mentorIds).stream()
 				.collect(Collectors.toMap(MentorProfile::getId, Function.identity()));
 		Map<UUID, Set<UUID>> teams = coordinatorProgramService.mentorTeams(mentorIds);
+		Map<UUID, MeetingCapPeriod> meetingsFull = mentorMeetingCapService.fullNow(mentorIds);
 		Map<UUID, List<String>> programs = mentorIds.isEmpty() ? Map.of()
 				: programMentorRepository.findProgramNamesByMentorIds(mentorIds, ProgramMentorStatus.ACCEPTED).stream()
 						.collect(Collectors.groupingBy(MentorProgramName::getMentorId,
@@ -337,7 +340,8 @@ public class MentorPoolService {
 							: membership.getCreatedAt(),
 					null,
 					null,
-					profile != null && profile.isRequestsPaused()));
+					profile != null && profile.isRequestsPaused(),
+					meetingsFull.get(user.getId())));
 		}
 		for (ProgramMentorInvite invite : inviteRepository.findByProgramIdOrderByCreatedAtAsc(program.getId())) {
 			if (invite.getMentorId() != null) {
@@ -356,7 +360,8 @@ public class MentorPoolService {
 					invite.getCreatedAt(),
 					invite.getExpiresAt(),
 					invite.getCode(),
-					false));
+					false,
+					null));
 		}
 		return rows;
 	}
