@@ -1,15 +1,18 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +40,7 @@ import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
+import com.dps.teknokent.repository.NotificationRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
@@ -54,6 +58,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ProgramService {
 
+	static final Duration REQUEST_NOTICE_QUIET = Duration.ofDays(1);
+
 	private final ProgramRepository programRepository;
 	private final ProgramCoordinatorRepository programCoordinatorRepository;
 	private final ProgramStartupRepository programStartupRepository;
@@ -62,6 +68,7 @@ public class ProgramService {
 	private final AppUserRepository appUserRepository;
 	private final DomainLookupService domainLookupService;
 	private final NotificationService notificationService;
+	private final NotificationRepository notificationRepository;
 	private final ProgramEligibilityService programEligibilityService;
 	private final EditionService editionService;
 	private final InstitutionService institutionService;
@@ -247,15 +254,31 @@ public class ProgramService {
 			throw new ResourceNotFoundException("Program not found: " + programId);
 		}
 		ProgramDrafts.requireLaunched(program);
-		upsertPending(program.getId(), mentor.getId(), ProgramMentorInvitedBy.MENTOR);
-		for (AppUser runner : runnersOf(program)) {
-			notificationService.createAndMail(
-					runner,
-					Texts.get(runner, "notification.joinRequest.title"),
-					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()),
-					ProgramCoordination.approvalsHref(program.getId()));
+		if (program.getStatus() != ProgramStatus.ACTIVE) {
+			throw new InvalidRequestException(Texts.forRequest("error.programNotOpen"));
 		}
+		Instant lastDecision = upsertPending(program.getId(), mentor.getId(), ProgramMentorInvitedBy.MENTOR);
+		tellRunnersOfJoinRequest(program, mentor, lastDecision);
 		return toMentorResponses(List.of(program), mentor).getFirst();
+	}
+
+	/**
+	 * Each coordinator of the program hears of the mentor's request once. The same mentor's request notice sent
+	 * within a day is not sent again, so asking, withdrawing and asking again does not mail them every time. A
+	 * decision on the mentor's earlier request or invitation closes that window: a mentor turned down may ask again,
+	 * and that is news.
+	 */
+	public void tellRunnersOfJoinRequest(Program program, AppUser mentor, @Nullable Instant lastDecision) {
+		String href = ProgramCoordination.joinRequestHref(program.getId(), mentor.getId());
+		Instant dayAgo = Instant.now().minus(REQUEST_NOTICE_QUIET);
+		Instant quietSince = lastDecision != null && lastDecision.isAfter(dayAgo) ? lastDecision : dayAgo;
+		for (AppUser runner : runnersOf(program)) {
+			if (notificationRepository.existsByRecipientIdAndHrefAndCreatedAtAfter(runner.getId(), href, quietSince)) {
+				continue;
+			}
+			notificationService.createAndMail(runner, Texts.get(runner, "notification.joinRequest.title"),
+					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()), href);
+		}
 	}
 
 	@Transactional
@@ -276,7 +299,7 @@ public class ProgramService {
 					Texts.get(runner,
 							accepted ? "notification.inviteAccepted.body" : "notification.inviteDeclined.body",
 							mentor.getFullName()),
-					"/programs");
+					ProgramCoordination.mentorsHref(programId));
 		}
 		return toInvitation(membership);
 	}
@@ -305,21 +328,13 @@ public class ProgramService {
 				"/mentor-dashboard");
 	}
 
-	private void upsertPending(UUID programId, UUID mentorId, ProgramMentorInvitedBy invitedBy) {
+	/** Opens a pending row and returns when the row it reopened was last decided, or null for a new row. */
+	private @Nullable Instant upsertPending(UUID programId, UUID mentorId, ProgramMentorInvitedBy invitedBy) {
 		programEligibilityService.requireMentor(programId, domainLookupService.requireUser(mentorId));
-		programMentorRepository.findByProgramIdAndMentorId(programId, mentorId).ifPresentOrElse(existing -> {
-			if (existing.getStatus() == ProgramMentorStatus.ACCEPTED) {
-				throw new ConflictException("This mentor is already in the program.");
-			}
-			if (existing.getStatus() == ProgramMentorStatus.PENDING) {
-				throw new ConflictException("A pending request already exists for this mentor.");
-			}
-			existing.setStatus(ProgramMentorStatus.PENDING);
-			existing.setInvitedBy(invitedBy);
-			existing.setCreatedAt(Instant.now());
-			existing.setDecidedAt(null);
-			programMentorRepository.save(existing);
-		}, () -> {
+		// Locked, so parallel requests on a decided row cannot each reopen it and each tell the coordinators.
+		Optional<ProgramMentor> found = programMentorRepository.findByProgramIdAndMentorIdForUpdate(programId,
+				mentorId);
+		if (found.isEmpty()) {
 			ProgramMentor membership = new ProgramMentor();
 			membership.setId(UUID.randomUUID());
 			membership.setProgramId(programId);
@@ -328,7 +343,22 @@ public class ProgramService {
 			membership.setInvitedBy(invitedBy);
 			membership.setCreatedAt(Instant.now());
 			programMentorRepository.save(membership);
-		});
+			return null;
+		}
+		ProgramMentor existing = found.get();
+		if (existing.getStatus() == ProgramMentorStatus.ACCEPTED) {
+			throw new ConflictException("This mentor is already in the program.");
+		}
+		if (existing.getStatus() == ProgramMentorStatus.PENDING) {
+			throw new ConflictException("A pending request already exists for this mentor.");
+		}
+		Instant lastDecision = existing.getDecidedAt();
+		existing.setStatus(ProgramMentorStatus.PENDING);
+		existing.setInvitedBy(invitedBy);
+		existing.setCreatedAt(Instant.now());
+		existing.setDecidedAt(null);
+		programMentorRepository.save(existing);
+		return lastDecision;
 	}
 
 	private void applyDecision(ProgramMentor membership, boolean accepted) {

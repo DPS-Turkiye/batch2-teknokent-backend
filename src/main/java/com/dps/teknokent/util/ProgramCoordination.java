@@ -35,6 +35,19 @@ public final class ProgramCoordination {
 		return "/coordinator/programs/" + programId + "/approvals";
 	}
 
+	/**
+	 * A mentor's request to join, on the approvals tab. The mentor's id marks each mentor's request notices, so the
+	 * same request within the quiet window is one notice whatever the mentor calls themselves meanwhile.
+	 */
+	public static String joinRequestHref(UUID programId, UUID mentorId) {
+		return approvalsHref(programId) + "?mentor=" + mentorId;
+	}
+
+	/** The program's Mentor Havuzu, where its coordinators invite mentors and see who joined. */
+	public static String mentorsHref(UUID programId) {
+		return "/coordinator/programs/" + programId + "/mentors";
+	}
+
 	public static boolean coordinates(Program program, UUID userId, ProgramCoordinatorRepository coordinators) {
 		return program.getCreatedBy().equals(userId)
 				|| coordinators.existsByProgramIdAndUserId(program.getId(), userId);

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,7 @@ import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
+import com.dps.teknokent.repository.NotificationRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramCoordinatorRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
@@ -83,6 +85,8 @@ class ProgramServiceTest {
 	private DomainLookupService domainLookupService;
 	@Mock
 	private NotificationService notificationService;
+	@Mock
+	private NotificationRepository notificationRepository;
 	@Mock
 	private ProgramEligibilityService programEligibilityService;
 	@Spy
@@ -171,7 +175,8 @@ class ProgramServiceTest {
 		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
 
 		programService.inviteMentor(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID);
@@ -206,7 +211,7 @@ class ProgramServiceTest {
 		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.COORDINATOR)));
 
 		assertThatThrownBy(() -> programService.inviteMentor(COORDINATOR_ID, PROGRAM_ID, MENTOR_ID))
@@ -470,23 +475,26 @@ class ProgramServiceTest {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
 		ArgumentCaptor<ProgramMentor> saved = ArgumentCaptor.forClass(ProgramMentor.class);
 
 		programService.requestToJoin(MENTOR_ID, PROGRAM_ID);
 
+		// Read under a row lock, so parallel requests on a decided row cannot each reopen it and each mail.
+		verify(programMentorRepository).findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID);
 		verify(programMentorRepository).save(saved.capture());
 		assertThat(saved.getValue().getStatus()).isEqualTo(ProgramMentorStatus.PENDING);
 		assertThat(saved.getValue().getInvitedBy()).isEqualTo(ProgramMentorInvitedBy.MENTOR);
 		verify(notificationService).createAndMail(argThat(user -> COORDINATOR_ID.equals(user.getId())), any(), any(),
-				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals"));
+				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals?mentor=" + MENTOR_ID));
 	}
 
 	@Test
 	void requestToJoinRefusesAMentorAlreadyInTheProgram() {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(membership(ProgramMentorStatus.ACCEPTED, ProgramMentorInvitedBy.MENTOR)));
 
 		assertThatThrownBy(() -> programService.requestToJoin(MENTOR_ID, PROGRAM_ID))
@@ -580,7 +588,8 @@ class ProgramServiceTest {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator(), mentor()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
 		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
 				.thenReturn(List.of(membershipOf(MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.PENDING)));
 
@@ -668,6 +677,88 @@ class ProgramServiceTest {
 	}
 
 	@Test
+	void requestToJoinRefusesACompletedProgram() {
+		Program completed = program();
+		completed.setStatus(ProgramStatus.COMPLETED);
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(completed));
+
+		assertThatThrownBy(() -> programService.requestToJoin(MENTOR_ID, PROGRAM_ID))
+				.isInstanceOf(InvalidRequestException.class)
+				.hasMessage(Texts.forRequest("error.programNotOpen"));
+		verify(programMentorRepository, never()).save(any());
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void askingAgainAfterWithdrawingDoesNotMailTheCoordinatorAgainEvenUnderANewName() {
+		AppUser renamed = mentor();
+		renamed.setFullName("Ece D.");
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(renamed);
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
+		// The withdrawn request's row is gone; only its notice, sent under the old name, is left.
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
+		String href = "/coordinator/programs/" + PROGRAM_ID + "/approvals?mentor=" + MENTOR_ID;
+		when(notificationRepository.existsByRecipientIdAndHrefAndCreatedAtAfter(eq(COORDINATOR_ID), eq(href), any()))
+				.thenReturn(true);
+
+		programService.requestToJoin(MENTOR_ID, PROGRAM_ID);
+
+		ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
+		verify(notificationRepository).existsByRecipientIdAndHrefAndCreatedAtAfter(eq(COORDINATOR_ID), eq(href),
+				since.capture());
+		assertThat(since.getValue()).isBetween(Instant.now().minus(Duration.ofHours(25)),
+				Instant.now().minus(Duration.ofHours(23)));
+		verify(programMentorRepository).save(any());
+		verifyNoInteractions(notificationService);
+	}
+
+	@Test
+	void aMentorTurnedDownMayAskAgainAndTheCoordinatorHearsOfItTheSameDay() {
+		AppUser coordinator = coordinator();
+		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator));
+		Instant firstNotice = Instant.now().minus(Duration.ofHours(2));
+		Instant rejectedAt = Instant.now().minus(Duration.ofHours(1));
+		ProgramMentor rejected = membership(ProgramMentorStatus.REJECTED, ProgramMentorInvitedBy.MENTOR);
+		rejected.setDecidedAt(rejectedAt);
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.of(rejected));
+		// The first request's notice went out two hours ago, before the coordinator turned it down.
+		when(notificationRepository.existsByRecipientIdAndHrefAndCreatedAtAfter(eq(COORDINATOR_ID), any(), any()))
+				.thenAnswer(call -> call.getArgument(2, Instant.class).isBefore(firstNotice));
+
+		programService.requestToJoin(MENTOR_ID, PROGRAM_ID);
+
+		assertThat(rejected.getStatus()).isEqualTo(ProgramMentorStatus.PENDING);
+		assertThat(rejected.getInvitedBy()).isEqualTo(ProgramMentorInvitedBy.MENTOR);
+		assertThat(rejected.getDecidedAt()).isNull();
+		verify(notificationRepository).existsByRecipientIdAndHrefAndCreatedAtAfter(eq(COORDINATOR_ID), any(),
+				eq(rejectedAt));
+		verify(notificationService).createAndMail(same(coordinator), any(),
+				eq(Texts.get(coordinator, "notification.joinRequest.body", "Ece Demir", "Seed 2026")),
+				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals?mentor=" + MENTOR_ID));
+	}
+
+	@Test
+	void aDecisionOlderThanADayLeavesTheOneDayQuietWindow() {
+		AppUser coordinator = coordinator();
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator));
+
+		programService.tellRunnersOfJoinRequest(program(), mentor(), Instant.now().minus(Duration.ofDays(3)));
+
+		ArgumentCaptor<Instant> since = ArgumentCaptor.forClass(Instant.class);
+		verify(notificationRepository).existsByRecipientIdAndHrefAndCreatedAtAfter(eq(COORDINATOR_ID), any(),
+				since.capture());
+		assertThat(since.getValue()).isBetween(Instant.now().minus(Duration.ofHours(25)),
+				Instant.now().minus(Duration.ofHours(23)));
+		verify(notificationService).createAndMail(same(coordinator), any(), any(), any());
+	}
+
+	@Test
 	void requestToJoinTellsTheCoordinatorsOfAnAdminCreatedProgramNotTheAdmin() {
 		UUID adminId = UUID.fromString("00000000-0000-0000-0000-0000000000a9");
 		AppUser admin = coordinator();
@@ -685,12 +776,13 @@ class ProgramServiceTest {
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
 		when(programCoordinatorRepository.findByProgramIdIn(any())).thenReturn(List.of(row));
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(admin, coordinator()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
 
 		programService.requestToJoin(MENTOR_ID, PROGRAM_ID);
 
 		verify(notificationService).createAndMail(argThat(user -> COORDINATOR_ID.equals(user.getId())), any(), any(),
-				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals"));
+				eq("/coordinator/programs/" + PROGRAM_ID + "/approvals?mentor=" + MENTOR_ID));
 		verify(notificationService, never()).createAndMail(argThat(user -> adminId.equals(user.getId())), any(), any(),
 				any());
 		verify(notificationService, never()).create(argThat(user -> adminId.equals(user.getId())), any(), any(),
@@ -881,7 +973,7 @@ class ProgramServiceTest {
 		ProgramMentor rejected = membership(ProgramMentorStatus.REJECTED, ProgramMentorInvitedBy.MENTOR);
 		rejected.setDecidedAt(Instant.parse("2026-09-02T09:00:00Z"));
 		Instant firstAsked = rejected.getCreatedAt();
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID))
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
 				.thenReturn(Optional.of(rejected));
 		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
 
@@ -952,7 +1044,8 @@ class ProgramServiceTest {
 		assertThat(pending.getDecidedAt()).isNotNull();
 		verify(programMentorRepository).save(pending);
 		verify(notificationService).createAndMail(same(coordinator), any(),
-				eq(Texts.get(coordinator, "notification.inviteDeclined.body", "Ece Demir")), eq("/programs"));
+				eq(Texts.get(coordinator, "notification.inviteDeclined.body", "Ece Demir")),
+				eq("/coordinator/programs/" + PROGRAM_ID + "/mentors"));
 		verifyNoInteractions(programEligibilityService);
 	}
 
@@ -970,7 +1063,8 @@ class ProgramServiceTest {
 
 		verify(programEligibilityService).requireMentor(PROGRAM_ID, mentor);
 		verify(notificationService).createAndMail(same(coordinator), any(),
-				eq(Texts.get(coordinator, "notification.inviteAccepted.body", "Ece Demir")), eq("/programs"));
+				eq(Texts.get(coordinator, "notification.inviteAccepted.body", "Ece Demir")),
+				eq("/coordinator/programs/" + PROGRAM_ID + "/mentors"));
 	}
 
 	@Test
@@ -1166,7 +1260,8 @@ class ProgramServiceTest {
 	void aMentorAskingToJoinGetsBackOnlyTheirOwnRow() {
 		when(domainLookupService.requireUser(MENTOR_ID)).thenReturn(mentor());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
-		when(programMentorRepository.findByProgramIdAndMentorId(PROGRAM_ID, MENTOR_ID)).thenReturn(Optional.empty());
+		when(programMentorRepository.findByProgramIdAndMentorIdForUpdate(PROGRAM_ID, MENTOR_ID))
+				.thenReturn(Optional.empty());
 		when(programMentorRepository.findByProgramIdInOrderByCreatedAtAsc(List.of(PROGRAM_ID)))
 				.thenReturn(List.of(membership(ProgramMentorStatus.PENDING, ProgramMentorInvitedBy.MENTOR),
 						membershipOf(CO_MENTOR_ID, PROGRAM_ID, ProgramMentorStatus.ACCEPTED)));
