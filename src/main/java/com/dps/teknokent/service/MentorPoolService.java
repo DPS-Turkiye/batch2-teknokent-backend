@@ -248,6 +248,7 @@ public class MentorPoolService {
 				membership.setCreatedAt(now);
 				programMentorRepository.save(membership);
 			}
+			// Only programs with no row of theirs are added here, so there is no earlier decision to pass on.
 			programs.forEach(program -> programService.tellRunnersOfJoinRequest(program, mentor, null));
 		}
 		return chosenProgramsOf(mentor);

@@ -51,6 +51,10 @@ class ProgramCoordinationTest {
 				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/approvals");
 		assertThat(ProgramCoordination.mentorsHref(programId))
 				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/mentors");
+		assertThat(
+				ProgramCoordination.joinRequestHref(programId, UUID.fromString("00000000-0000-0000-0000-000000000006")))
+				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/approvals"
+						+ "?mentor=00000000-0000-0000-0000-000000000006");
 	}
 
 	@Test

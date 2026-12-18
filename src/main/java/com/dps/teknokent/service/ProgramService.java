@@ -263,21 +263,21 @@ public class ProgramService {
 	}
 
 	/**
-	 * Each coordinator of the program hears of the mentor's request once. The same notice sent within a day is not
-	 * sent again, so asking, withdrawing and asking again does not mail them every time. A coordinator's decision
-	 * on an earlier request closes that window: a mentor turned down may ask again, and that is news.
+	 * Each coordinator of the program hears of the mentor's request once. The same mentor's request notice sent
+	 * within a day is not sent again, so asking, withdrawing and asking again does not mail them every time. A
+	 * decision on the mentor's earlier request or invitation closes that window: a mentor turned down may ask again,
+	 * and that is news.
 	 */
-	void tellRunnersOfJoinRequest(Program program, AppUser mentor, @Nullable Instant lastDecision) {
-		String href = ProgramCoordination.approvalsHref(program.getId());
+	public void tellRunnersOfJoinRequest(Program program, AppUser mentor, @Nullable Instant lastDecision) {
+		String href = ProgramCoordination.joinRequestHref(program.getId(), mentor.getId());
 		Instant dayAgo = Instant.now().minus(REQUEST_NOTICE_QUIET);
 		Instant quietSince = lastDecision != null && lastDecision.isAfter(dayAgo) ? lastDecision : dayAgo;
 		for (AppUser runner : runnersOf(program)) {
-			String body = Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName());
-			if (notificationRepository.existsByRecipientIdAndHrefAndBodyAndCreatedAtAfter(runner.getId(), href,
-					body.trim(), quietSince)) {
+			if (notificationRepository.existsByRecipientIdAndHrefAndCreatedAtAfter(runner.getId(), href, quietSince)) {
 				continue;
 			}
-			notificationService.createAndMail(runner, Texts.get(runner, "notification.joinRequest.title"), body, href);
+			notificationService.createAndMail(runner, Texts.get(runner, "notification.joinRequest.title"),
+					Texts.get(runner, "notification.joinRequest.body", mentor.getFullName(), program.getName()), href);
 		}
 	}
 
@@ -331,7 +331,9 @@ public class ProgramService {
 	/** Opens a pending row and returns when the row it reopened was last decided, or null for a new row. */
 	private @Nullable Instant upsertPending(UUID programId, UUID mentorId, ProgramMentorInvitedBy invitedBy) {
 		programEligibilityService.requireMentor(programId, domainLookupService.requireUser(mentorId));
-		Optional<ProgramMentor> found = programMentorRepository.findByProgramIdAndMentorId(programId, mentorId);
+		// Locked, so parallel requests on a decided row cannot each reopen it and each tell the coordinators.
+		Optional<ProgramMentor> found = programMentorRepository.findByProgramIdAndMentorIdForUpdate(programId,
+				mentorId);
 		if (found.isEmpty()) {
 			ProgramMentor membership = new ProgramMentor();
 			membership.setId(UUID.randomUUID());
