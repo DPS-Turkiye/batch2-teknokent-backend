@@ -130,6 +130,24 @@ public class Meeting {
 		return meeting;
 	}
 
+	/**
+	 * A startup's booking of one of the mentor's open times: confirmed at once, with no mentorship request behind
+	 * it. The topic is its agenda.
+	 */
+	public static Meeting forInstantBooking(Organization organization, AppUser mentor, MentorAvailabilitySlot slot,
+			String topic, String note) {
+		Meeting meeting = new Meeting();
+		meeting.organization = organization;
+		meeting.mentor = mentor;
+		meeting.scheduledAt = slot.getStartsAt();
+		meeting.durationMinutes = slot.getDurationMinutes();
+		meeting.agenda = TextUtils.trim(topic);
+		meeting.bookingNote = TextUtils.trim(note);
+		meeting.instantBooking = true;
+		meeting.status = MeetingStatus.SCHEDULED;
+		return meeting;
+	}
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	private UUID id;
@@ -216,6 +234,14 @@ public class Meeting {
 	/** Cancelled less than 24 hours before the start; recorded, with no other consequence. */
 	@Column(name = "cancelled_late", nullable = false)
 	private boolean cancelledLate;
+
+	/** A startup booked one of the mentor's open times outright, with no request (see InstantBookingService). */
+	@Column(name = "instant_booking", nullable = false)
+	private boolean instantBooking;
+
+	/** What the startup wrote when booking it; only on an instant booking. */
+	@Column(name = "booking_note", length = 500)
+	private String bookingNote;
 
 	@CreationTimestamp
 	@Column(name = "created_at", nullable = false, updatable = false)

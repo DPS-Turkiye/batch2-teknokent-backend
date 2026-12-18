@@ -33,15 +33,19 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.dps.teknokent.config.SecurityConfig;
 import com.dps.teknokent.domain.MeetingCapPeriod;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.requests.CreateInstantBookingRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorMeetingCapRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
+import com.dps.teknokent.dto.responses.MentorInstantBookingResponse;
 import com.dps.teknokent.dto.responses.MentorMeetingCapResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
 import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
+import com.dps.teknokent.exception.ConflictException;
+import com.dps.teknokent.service.InstantBookingService;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorIntakeService;
 import com.dps.teknokent.service.MentorMeetingCapService;
@@ -65,6 +69,8 @@ class MentorProfileControllerTest {
 	private MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	@MockitoBean
 	private MentorIntakeService mentorIntakeService;
+	@MockitoBean
+	private InstantBookingService instantBookingService;
 
 	@Test
 	void requiresAuthentication() throws Exception {
@@ -491,5 +497,108 @@ class MentorProfileControllerTest {
 				.andExpect(status().isBadRequest());
 
 		verifyNoInteractions(mentorMeetingCapService);
+	}
+
+	@Test
+	void aMentorReadsAndSetsTheirOwnInstantBooking() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		when(instantBookingService.find(signedIn)).thenReturn(new MentorInstantBookingResponse(false));
+		when(instantBookingService.update(signedIn, true)).thenReturn(new MentorInstantBookingResponse(true));
+
+		mockMvc.perform(get("/api/mentors/{id}/instant-booking", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.enabled").value(false));
+		mockMvc.perform(put("/api/mentors/{id}/instant-booking", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"enabled\": true}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.enabled").value(true));
+	}
+
+	@Test
+	void nobodyElseReadsOrChangesAMentorsInstantBooking() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		UUID otherMentor = UUID.fromString("00000000-0000-0000-0000-000000000802");
+
+		mockMvc.perform(get("/api/mentors/{id}/instant-booking", otherMentor)
+				.with(signedInAs(signedIn, UserRole.MENTOR)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put("/api/mentors/{id}/instant-booking", otherMentor)
+				.with(signedInAs(signedIn, UserRole.ADMIN))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"enabled\": true}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(put("/api/mentors/{id}/instant-booking", signedIn)
+				.with(signedInAs(signedIn, UserRole.MENTOR))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/mentors/{id}/instant-booking", otherMentor)).andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(instantBookingService);
+	}
+
+	@Test
+	void aStartupMemberBooksForThemselvesWhateverTheBodySays() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000901");
+		UUID mentorId = UUID.fromString("00000000-0000-0000-0000-000000000801");
+		UUID slotId = UUID.fromString("00000000-0000-0000-0000-000000000701");
+
+		mockMvc.perform(post("/api/mentors/{id}/instant-bookings", mentorId)
+				.with(signedInAs(signedIn, UserRole.MENTEE))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"slotId\": \"" + slotId + "\", \"topic\": \"Yatırım\", \"note\": \"Sunum\","
+						+ " \"actorId\": \"" + UUID.randomUUID() + "\"}"))
+				.andExpect(status().isCreated());
+
+		verify(instantBookingService).book(signedIn, mentorId,
+				new CreateInstantBookingRequest(slotId, "Yatırım", "Sunum"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "{\"topic\": \"Yatırım\", \"note\": \"Sunum\"}",
+			"{\"slotId\": \"00000000-0000-0000-0000-000000000701\", \"topic\": \" \", \"note\": \"Sunum\"}",
+			"{\"slotId\": \"00000000-0000-0000-0000-000000000701\", \"topic\": \"Yatırım\"}" })
+	void aBookingWithoutATimeATopicOrANoteIsRefused(String body) throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000901");
+
+		mockMvc.perform(post("/api/mentors/{id}/instant-bookings", UUID.randomUUID())
+				.with(signedInAs(signedIn, UserRole.MENTEE))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(instantBookingService);
+	}
+
+	@Test
+	void aNoteLongerThanFiveHundredCharactersIsRefused() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000901");
+
+		mockMvc.perform(post("/api/mentors/{id}/instant-bookings", UUID.randomUUID())
+				.with(signedInAs(signedIn, UserRole.MENTEE))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"slotId\": \"00000000-0000-0000-0000-000000000701\", \"topic\": \"Yatırım\","
+						+ " \"note\": \"" + "a".repeat(501) + "\"}"))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(instantBookingService);
+	}
+
+	@Test
+	void aRefusedBookingCarriesItsCode() throws Exception {
+		UUID signedIn = UUID.fromString("00000000-0000-0000-0000-000000000901");
+		when(instantBookingService.book(eq(signedIn), any(), any()))
+				.thenThrow(new ConflictException("Zaten bir rezervasyonun var.", "INSTANT_BOOKING_HELD"));
+
+		mockMvc.perform(post("/api/mentors/{id}/instant-bookings", UUID.randomUUID())
+				.with(signedInAs(signedIn, UserRole.MENTEE))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"slotId\": \"00000000-0000-0000-0000-000000000701\", \"topic\": \"Yatırım\","
+						+ " \"note\": \"Sunum\"}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("INSTANT_BOOKING_HELD"));
 	}
 }

@@ -683,6 +683,7 @@ class PeerMentoringServiceTest {
 			Integer capacity, long active, List<String> offerings, StudentProfileResponse studies) {
 		return new MentorProfileResponse(mentor.getId(), mentor.getFullName(), mentor.getEmail(), "ZD", "", "", "", "",
 				"", "", "", "", "", "", "", specialties, List.of(), List.of(), capacity, about, 30, 0, null, null,
-				List.of(), active, 0, List.of(), List.of(), List.of(), offerings, studies, List.of(), null, null);
+				List.of(), active, 0, List.of(), List.of(), List.of(), offerings, studies, List.of(), null, null,
+				false);
 	}
 }
