@@ -23,6 +23,15 @@ class TextUtilsTest {
 	}
 
 	@Test
+	void oneLineFoldsLineBreaksControlAndBidiCharactersIntoSingleSpaces() {
+		String lineSeparator = String.valueOf((char) 0x2028);
+		assertThat(TextUtils.oneLine("  Ateşim\r\n\tvar" + lineSeparator + "ve\u202Eyarın  "))
+				.isEqualTo("Ateşim var ve yarın");
+		assertThat(TextUtils.oneLine(" \n ")).isEmpty();
+		assertThat(TextUtils.oneLine(null)).isNull();
+	}
+
+	@Test
 	void normalizesOptionalAndComparisonText() {
 		assertThat(TextUtils.normalizeOptional("  hello  ")).isEqualTo("hello");
 		assertThat(TextUtils.normalizeOptional("   ")).isNull();

@@ -109,6 +109,10 @@ public class MentorProfile {
 	@Column(name = "meeting_cap_period", length = 16)
 	private MeetingCapPeriod meetingCapPeriod;
 
+	/** Startups may book the mentor's open times outright, without a request the mentor approves first. */
+	@Column(name = "instant_booking", nullable = false)
+	private boolean instantBooking;
+
 	@Column(name = "about", nullable = false, columnDefinition = "TEXT")
 	private String about = "";
 

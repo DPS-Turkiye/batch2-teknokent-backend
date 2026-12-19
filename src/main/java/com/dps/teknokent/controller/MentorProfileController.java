@@ -15,22 +15,27 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dps.teknokent.dto.requests.CreateInstantBookingRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilityRuleRequest;
 import com.dps.teknokent.dto.requests.CreateMentorAvailabilitySlotRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorAvailabilitySettingsRequest;
+import com.dps.teknokent.dto.requests.UpdateMentorInstantBookingRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorMeetingCapRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorProfileRequest;
 import com.dps.teknokent.dto.requests.UpdateMentorRequestPauseRequest;
+import com.dps.teknokent.dto.responses.MeetingResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilityRuleResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySettingsResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilitySlotResponse;
 import com.dps.teknokent.dto.responses.MentorAvailabilityWeekResponse;
+import com.dps.teknokent.dto.responses.MentorInstantBookingResponse;
 import com.dps.teknokent.dto.responses.MentorMeetingCapResponse;
 import com.dps.teknokent.dto.responses.MentorProfileResponse;
 import com.dps.teknokent.dto.responses.MentorRatingResponse;
 import com.dps.teknokent.dto.responses.MentorRequestPauseResponse;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.security.CurrentActor;
+import com.dps.teknokent.service.InstantBookingService;
 import com.dps.teknokent.service.MentorAvailabilityWeekService;
 import com.dps.teknokent.service.MentorIntakeService;
 import com.dps.teknokent.service.MentorMeetingCapService;
@@ -52,6 +57,7 @@ public class MentorProfileController {
 	private final MentorAvailabilityWeekService mentorAvailabilityWeekService;
 	private final MentorIntakeService mentorIntakeService;
 	private final MentorMeetingCapService mentorMeetingCapService;
+	private final InstantBookingService instantBookingService;
 
 	/** A mentee in a program sees only that program's accepted mentors; everyone else sees them all. */
 	@GetMapping
@@ -126,6 +132,28 @@ public class MentorProfileController {
 			@Valid @RequestBody UpdateMentorMeetingCapRequest request) {
 		requireOwn(id, "You can only change your own request settings");
 		return mentorMeetingCapService.update(id, request);
+	}
+
+	/** Whether the signed-in mentor lets startups book their open times outright. */
+	@GetMapping("/{id}/instant-booking")
+	public MentorInstantBookingResponse findInstantBooking(@PathVariable UUID id) {
+		requireOwn(id, "You can only read your own request settings");
+		return instantBookingService.find(id);
+	}
+
+	@PutMapping("/{id}/instant-booking")
+	public MentorInstantBookingResponse updateInstantBooking(
+			@PathVariable UUID id,
+			@Valid @RequestBody UpdateMentorInstantBookingRequest request) {
+		requireOwn(id, "You can only change your own request settings");
+		return instantBookingService.update(id, request.enabled());
+	}
+
+	/** The signed-in startup member books one of the mentor's open times; the meeting is confirmed at once. */
+	@PostMapping("/{id}/instant-bookings")
+	@ResponseStatus(HttpStatus.CREATED)
+	public MeetingResponse book(@PathVariable UUID id, @Valid @RequestBody CreateInstantBookingRequest request) {
+		return instantBookingService.book(CurrentActor.resolve(null), id, request);
 	}
 
 	/** This week's "are your times still right?" check for the signed-in mentor. */

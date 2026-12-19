@@ -167,7 +167,7 @@ class MeetingControllerTest {
 				null,
 				null,
 				null,
-				null, null, null, null, null, false)));
+				null, null, null, null, null, false, false, null)));
 
 		mockMvc.perform(
 				get("/api/meetings").param("organizationId", organizationId.toString()).with(signedInAs(CALLER)))
@@ -201,7 +201,7 @@ class MeetingControllerTest {
 				null,
 				null,
 				null,
-				null, null, null, null, null, false)));
+				null, null, null, null, null, false, false, null)));
 
 		mockMvc.perform(get("/api/meetings")
 				.param("organizationId", organizationId.toString())
@@ -234,7 +234,7 @@ class MeetingControllerTest {
 				null,
 				null,
 				null,
-				null, null, null, null, null, false)));
+				null, null, null, null, null, false, false, null)));
 
 		mockMvc.perform(get("/api/meetings")
 				.param("mentorId", mentorId.toString())
@@ -268,7 +268,7 @@ class MeetingControllerTest {
 				null,
 				null,
 				null,
-				null, null, null, null, null, false));
+				null, null, null, null, null, false, false, null));
 
 		mockMvc.perform(post("/api/meetings")
 				.with(signedInAs(CALLER))

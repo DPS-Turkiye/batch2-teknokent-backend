@@ -21,6 +21,8 @@ public final class MeetingSlotTimes {
 	public static final ZoneId APP_ZONE = ZoneId.of("Europe/Istanbul");
 	/** A meeting can be booked or proposed no sooner than this, so nobody is handed one at short notice. */
 	public static final Duration MIN_BOOKING_LEAD = Duration.ofHours(4);
+	/** An open time a startup books outright, with no one approving it, is at least this far away. */
+	public static final Duration INSTANT_BOOKING_LEAD = Duration.ofHours(24);
 	private static final DateTimeFormatter MACHINE = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 	private static final DateTimeFormatter FOR_PEOPLE = DateTimeFormatter.ofPattern("d MMMM EEEE · HH:mm",
 			Locale.forLanguageTag("tr-TR"));

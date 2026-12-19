@@ -62,6 +62,10 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	boolean existsByIdAndOrganizationId(UUID id, UUID organizationId);
 
+	/** Whether the startup holds an instant booking with the mentor that has not started yet. */
+	boolean existsByMentorIdAndOrganizationIdAndInstantBookingTrueAndStatusAndScheduledAtAfter(UUID mentorId,
+			UUID organizationId, MeetingStatus status, Instant after);
+
 	List<Meeting> findByMeetLinkAndScheduledAt(String meetLink, Instant scheduledAt);
 
 	List<Meeting> findByMentorIdAndScheduledAt(UUID mentorId, Instant scheduledAt);
