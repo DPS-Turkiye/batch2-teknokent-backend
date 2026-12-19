@@ -44,6 +44,20 @@ class ProgramCoordinationTest {
 	}
 
 	@Test
+	void aProgramsApprovalsAndMentorPoolTabsHaveTheirOwnLinks() {
+		UUID programId = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+
+		assertThat(ProgramCoordination.approvalsHref(programId))
+				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/approvals");
+		assertThat(ProgramCoordination.mentorsHref(programId))
+				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/mentors");
+		assertThat(
+				ProgramCoordination.joinRequestHref(programId, UUID.fromString("00000000-0000-0000-0000-000000000006")))
+				.isEqualTo("/coordinator/programs/00000000-0000-0000-0000-0000000000aa/approvals"
+						+ "?mentor=00000000-0000-0000-0000-000000000006");
+	}
+
+	@Test
 	void theCreatorComesFirstAndIsNeverListedTwice() {
 		Program program = program("METU", ELIF, "2026-02-01T00:00:00Z");
 		when(coordinators.findByProgramIdOrderByCreatedAtAsc(program.getId()))
