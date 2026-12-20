@@ -3,8 +3,10 @@ package com.dps.teknokent.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,7 @@ import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
+import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorAvailabilitySlotRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
@@ -51,11 +54,13 @@ import com.dps.teknokent.util.Texts;
 public class InstantBookingService {
 
 	private static final String MENTOR_CALENDAR_HREF = "/mentor-dashboard/calendar";
+	private static final String MENTEE_MEETINGS_HREF = "/mentorships?tab=active";
 
 	private final MentorProfileRepository mentorProfileRepository;
 	private final MentorAvailabilitySlotRepository slotRepository;
 	private final MeetingRepository meetingRepository;
 	private final ProgramRepository programRepository;
+	private final AppUserRepository appUserRepository;
 	private final DomainLookupService domainLookupService;
 	private final MenteeProgramService menteeProgramService;
 	private final MentorIntakeService mentorIntakeService;
@@ -69,19 +74,21 @@ public class InstantBookingService {
 	@Autowired
 	public InstantBookingService(MentorProfileRepository mentorProfileRepository,
 			MentorAvailabilitySlotRepository slotRepository, MeetingRepository meetingRepository,
-			ProgramRepository programRepository, DomainLookupService domainLookupService,
+			ProgramRepository programRepository, AppUserRepository appUserRepository,
+			DomainLookupService domainLookupService,
 			MenteeProgramService menteeProgramService, MentorIntakeService mentorIntakeService,
 			MentorMeetingCapService mentorMeetingCapService, MentorCalendarGuard mentorCalendar,
 			NotificationService notificationService, MailService mailService,
 			NotificationPreferenceService notificationPreferenceService) {
-		this(mentorProfileRepository, slotRepository, meetingRepository, programRepository, domainLookupService,
-				menteeProgramService, mentorIntakeService, mentorMeetingCapService, mentorCalendar,
+		this(mentorProfileRepository, slotRepository, meetingRepository, programRepository, appUserRepository,
+				domainLookupService, menteeProgramService, mentorIntakeService, mentorMeetingCapService, mentorCalendar,
 				notificationService, mailService, notificationPreferenceService, Clock.systemUTC());
 	}
 
 	InstantBookingService(MentorProfileRepository mentorProfileRepository,
 			MentorAvailabilitySlotRepository slotRepository, MeetingRepository meetingRepository,
-			ProgramRepository programRepository, DomainLookupService domainLookupService,
+			ProgramRepository programRepository, AppUserRepository appUserRepository,
+			DomainLookupService domainLookupService,
 			MenteeProgramService menteeProgramService, MentorIntakeService mentorIntakeService,
 			MentorMeetingCapService mentorMeetingCapService, MentorCalendarGuard mentorCalendar,
 			NotificationService notificationService, MailService mailService,
@@ -90,6 +97,7 @@ public class InstantBookingService {
 		this.slotRepository = slotRepository;
 		this.meetingRepository = meetingRepository;
 		this.programRepository = programRepository;
+		this.appUserRepository = appUserRepository;
 		this.domainLookupService = domainLookupService;
 		this.menteeProgramService = menteeProgramService;
 		this.mentorIntakeService = mentorIntakeService;
@@ -115,8 +123,8 @@ public class InstantBookingService {
 	}
 
 	/**
-	 * Books one of the mentor's open times for the caller's startup and tells the mentor as a new request would. The
-	 * caller is a member of an approved startup that may ask this mentor.
+	 * Books one of the mentor's open times for the caller's startup, tells the mentor as a new request would and tells
+	 * the caller's teammates. The caller is a member of an approved startup that may ask this mentor.
 	 */
 	@Transactional
 	public MeetingResponse book(UUID actorId, UUID mentorId, CreateInstantBookingRequest request) {
@@ -169,6 +177,7 @@ public class InstantBookingService {
 		mentorMeetingCapService.requireRoom(mentorId, List.of(slot.getStartsAt()));
 		Meeting saved = meetingRepository.saveAndFlush(meeting);
 		tellMentor(mentor, booker, saved, programId);
+		tellTeammates(booker, mentor, saved);
 		return MeetingResponse.fromEntity(saved);
 	}
 
@@ -186,6 +195,26 @@ public class InstantBookingService {
 				null,
 				() -> notificationPreferenceService.allowsEmail(mentor.getId(), NotificationCategory.GENERAL),
 				NotificationMailer.NOTIFICATION_SETTINGS_PATH);
+	}
+
+	/**
+	 * The bell and the e-mail to the startup's other approved members, each once: a teammate booked this mentor, at
+	 * this time. The booker has the page's own confirmation, and a mentor who is also in the startup has the mentor's
+	 * notice.
+	 */
+	private void tellTeammates(AppUser booker, AppUser mentor, Meeting meeting) {
+		Set<UUID> told = new HashSet<>(Set.of(booker.getId(), mentor.getId()));
+		appUserRepository.findByOrganizationIdOrderByFullNameAsc(meeting.getOrganization().getId()).stream()
+				.filter(member -> member.getStatus() == UserAccountStatus.APPROVED && member.has(UserRole.MENTEE))
+				.filter(member -> told.add(member.getId()))
+				.forEach(member -> notificationService.createAndMail(member, NotificationCategory.MEETING_CHANGE,
+						Texts.get(member, "notification.instantBookingTeammate.title"),
+						Texts.get(member, "notification.instantBookingTeammate.body", booker.getFullName(),
+								mentor.getFullName(),
+								MeetingSlotTimes.formatForPeople(meeting.getScheduledAt(),
+										member.getPreferredLanguage()),
+								meeting.getAgenda()),
+						MENTEE_MEETINGS_HREF));
 	}
 
 	/** One line each for the team, the program, the time and the note, ending in a blank line. */

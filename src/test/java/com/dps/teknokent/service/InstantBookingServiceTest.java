@@ -10,7 +10,9 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -31,10 +33,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.PermissionSource;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -44,15 +49,19 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MentorAvailabilitySlot;
 import com.dps.teknokent.entity.MentorProfile;
+import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
+import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorAvailabilitySlotRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
+import com.dps.teknokent.repository.NotificationRepository;
 import com.dps.teknokent.repository.ProgramRepository;
+import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.Texts;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,6 +77,7 @@ class InstantBookingServiceTest {
 	private static final UUID MEETING_ID = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
 	/** Friday the 18th, 10:00 in Turkey: two days ahead. */
 	private static final Instant SLOT_START = Instant.parse("2026-12-18T07:00:00Z");
+	private static final String MENTEE_MEETINGS_HREF = "/mentorships?tab=active";
 
 	@Mock
 	private MentorProfileRepository mentorProfileRepository;
@@ -77,6 +87,8 @@ class InstantBookingServiceTest {
 	private MeetingRepository meetingRepository;
 	@Mock
 	private ProgramRepository programRepository;
+	@Mock
+	private AppUserRepository appUserRepository;
 	@Mock
 	private DomainLookupService domainLookupService;
 	@Mock
@@ -103,10 +115,7 @@ class InstantBookingServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new InstantBookingService(mentorProfileRepository, slotRepository, meetingRepository,
-				programRepository, domainLookupService, menteeProgramService, mentorIntakeService,
-				mentorMeetingCapService, mentorCalendar, notificationService, mailService,
-				notificationPreferenceService, Clock.fixed(NOW, ZoneOffset.UTC));
+		service = service(notificationService);
 
 		startup = new Organization();
 		startup.setId(STARTUP_ID);
@@ -140,6 +149,8 @@ class InstantBookingServiceTest {
 		lenient().when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
 		lenient().when(mailService.link("/mentor-dashboard/calendar"))
 				.thenReturn("https://menton.com.tr/mentor-dashboard/calendar");
+		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(STARTUP_ID))
+				.thenReturn(List.of(booker));
 	}
 
 	@Test
@@ -183,6 +194,101 @@ class InstantBookingServiceTest {
 				isNull(),
 				any(),
 				eq("/settings/notifications"));
+	}
+
+	@Test
+	void theStartupsOtherApprovedMembersHearThatATeammateBookedTheMentor() {
+		AppUser can = teammate("can@kuantum.com", "Can Demir");
+		AppUser deniz = teammate("deniz@kuantum.com", "Deniz Ak");
+		deniz.setPreferredLanguage(AppLanguage.EN);
+		AppUser pending = teammate("pending@kuantum.com", "Bekleyen Üye");
+		pending.setStatus(UserAccountStatus.PENDING);
+		AppUser rejected = teammate("rejected@kuantum.com", "Reddedilen Üye");
+		rejected.setStatus(UserAccountStatus.REJECTED);
+		AppUser deleted = teammate("deleted@kuantum.com", "Silinen Üye");
+		deleted.setStatus(UserAccountStatus.DELETED);
+		AppUser coordinator = user(UUID.randomUUID(), "koordinator@tekno.com", "Koordinatör", UserRole.COORDINATOR);
+		coordinator.setOrganization(startup);
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(STARTUP_ID))
+				.thenReturn(List.of(can, booker, pending, rejected, deleted, coordinator, deniz));
+
+		service.book(BOOKER_ID, MENTOR_ID, booking(SLOT_ID));
+
+		String canBody = Texts.get(can, "notification.instantBookingTeammate.body", "Ece Yılmaz", "Dr. Kemal Arslan",
+				MeetingSlotTimes.formatForPeople(SLOT_START, AppLanguage.TR), "Yatırım turu hazırlığı");
+		assertThat(canBody).startsWith("Takım arkadaşın Ece Yılmaz, mentor Dr. Kemal Arslan ile 18 Aralık")
+				.endsWith("Konu: Yatırım turu hazırlığı.");
+		verify(notificationService).createAndMail(can, NotificationCategory.MEETING_CHANGE,
+				"Takım arkadaşın bir görüşme ayırdı", canBody, MENTEE_MEETINGS_HREF);
+		verify(notificationService).createAndMail(deniz, NotificationCategory.MEETING_CHANGE,
+				"Your teammate booked a meeting",
+				Texts.get(deniz, "notification.instantBookingTeammate.body", "Ece Yılmaz", "Dr. Kemal Arslan",
+						MeetingSlotTimes.formatForPeople(SLOT_START, AppLanguage.EN), "Yatırım turu hazırlığı"),
+				MENTEE_MEETINGS_HREF);
+		verify(notificationService, times(2)).createAndMail(any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void eachTeammateIsToldOnceAndAMentorInTheSameStartupOnlyGetsTheMentorsNotice() {
+		AppUser can = teammate("can@kuantum.com", "Can Demir");
+		mentor.grant(UserRole.MENTEE, PermissionSource.REGISTRATION, NOW);
+		mentor.setOrganization(startup);
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(STARTUP_ID))
+				.thenReturn(List.of(can, mentor, booker, can));
+
+		service.book(BOOKER_ID, MENTOR_ID, booking(SLOT_ID));
+
+		verify(notificationService).createAndMail(eq(can), eq(NotificationCategory.MEETING_CHANGE), any(), any(),
+				eq(MENTEE_MEETINGS_HREF));
+		verify(notificationService, never()).createAndMail(eq(mentor), any(), any(), any(), any());
+		verify(notificationService, times(1)).createAndMail(any(), any(), any(), any(), any());
+		verify(notificationService).create(eq(mentor), any(), any(), eq("/mentor-dashboard/calendar"));
+	}
+
+	@Test
+	void aBookerWithoutTeammatesTellsOnlyTheMentor() {
+		MeetingResponse booked = service.book(BOOKER_ID, MENTOR_ID, booking(SLOT_ID));
+
+		assertThat(booked.id()).isEqualTo(MEETING_ID);
+		verify(appUserRepository).findByOrganizationIdOrderByFullNameAsc(STARTUP_ID);
+		verify(notificationService, never()).createAndMail(any(), any(), any(), any(), any());
+		verify(notificationService).create(eq(mentor), any(), any(), eq("/mentor-dashboard/calendar"));
+	}
+
+	@Test
+	void aBookingWithoutAStartupIsRefusedBeforeAnyoneIsTold() {
+		booker.setOrganization(null);
+
+		assertThatThrownBy(() -> service.book(BOOKER_ID, MENTOR_ID, booking(SLOT_ID)))
+				.isInstanceOf(ResponseStatusException.class);
+		verifyNoInteractions(appUserRepository);
+		verifyNothingBooked();
+	}
+
+	@Test
+	void aTeammatesMailThatFailsLeavesTheBookingAndTheOtherTeammatesNotices() {
+		NotificationRepository notificationRepository = mock(NotificationRepository.class);
+		NotificationService realNotifications = new NotificationService(notificationRepository,
+				mock(ApplicationEventPublisher.class),
+				new ActivityMailService(new NotificationMailer(mailService, notificationPreferenceService), true));
+		AppUser can = teammate("can@kuantum.com", "Can Demir");
+		AppUser deniz = teammate("deniz@kuantum.com", "Deniz Ak");
+		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(STARTUP_ID))
+				.thenReturn(List.of(booker, can, deniz));
+		// Lenient: the mentor's own mail passes through the same method with other arguments.
+		lenient().doThrow(new IllegalStateException("SES unavailable")).when(mailService)
+				.sendAfterCommit(eq("can@kuantum.com"), any(), any(), any(), any(), any());
+
+		MeetingResponse booked = service(realNotifications).book(BOOKER_ID, MENTOR_ID, booking(SLOT_ID));
+
+		assertThat(booked.id()).isEqualTo(MEETING_ID);
+		verify(meetingRepository).saveAndFlush(any(Meeting.class));
+		// The mentor's bell, then one for each teammate; the second teammate's mail still goes.
+		verify(notificationRepository, times(3)).save(any(Notification.class));
+		verify(mailService).sendAfterCommit(eq("deniz@kuantum.com"), eq("menton: Takım arkadaşın bir görüşme ayırdı"),
+				argThat((String mail) -> mail.contains("Takım arkadaşın Ece Yılmaz, mentor Dr. Kemal Arslan ile")),
+				any(), any(), eq("/settings/notifications"));
+		verify(mailService).sendAfterCommit(eq("mentor@tekno.com"), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -351,6 +457,19 @@ class InstantBookingServiceTest {
 		assertThat(service.update(MENTOR_ID, true).enabled()).isTrue();
 		assertThat(profile.isInstantBooking()).isTrue();
 		assertThat(service.update(MENTOR_ID, false).enabled()).isFalse();
+	}
+
+	private InstantBookingService service(NotificationService notifications) {
+		return new InstantBookingService(mentorProfileRepository, slotRepository, meetingRepository,
+				programRepository, appUserRepository, domainLookupService, menteeProgramService, mentorIntakeService,
+				mentorMeetingCapService, mentorCalendar, notifications, mailService, notificationPreferenceService,
+				Clock.fixed(NOW, ZoneOffset.UTC));
+	}
+
+	private AppUser teammate(String email, String fullName) {
+		AppUser member = user(UUID.randomUUID(), email, fullName, UserRole.MENTEE);
+		member.setOrganization(startup);
+		return member;
 	}
 
 	private void verifyNothingBooked() {
