@@ -56,9 +56,9 @@ public class CoordinatorMeetingController {
 			@RequestParam(required = false) @Nullable UUID programId,
 			@RequestParam(required = false) @Nullable UUID mentorId,
 			@RequestParam(required = false) @Nullable MeetingListStatus status) {
-		CoordinatorMeetingListResponse list = coordinatorMeetingService.listAll(CurrentActor.requireSignedIn(), from,
-				to, programId, mentorId, status);
-		return Downloads.attachment(MeetingsExport.write(list), MeetingsExport.filename(list),
+		MeetingsExport.Content content = coordinatorMeetingService.export(CurrentActor.requireSignedIn(), from, to,
+				programId, mentorId, status);
+		return Downloads.attachment(MeetingsExport.write(content), MeetingsExport.filename(content),
 				SessionsExport.contentType(SessionsExport.Format.XLSX));
 	}
 

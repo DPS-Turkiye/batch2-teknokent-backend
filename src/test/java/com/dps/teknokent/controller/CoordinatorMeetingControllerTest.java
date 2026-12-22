@@ -35,6 +35,7 @@ import com.dps.teknokent.dto.responses.CoordinatorMeetingListResponse;
 import com.dps.teknokent.dto.responses.PageResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.CoordinatorMeetingService;
+import com.dps.teknokent.util.MeetingsExport;
 
 @WebMvcTest(CoordinatorMeetingController.class)
 @Import(SecurityConfig.class)
@@ -98,8 +99,9 @@ class CoordinatorMeetingControllerTest {
 	void theExcelIsTheSignedInCallersWithTheSameFiltersAndIsNeverCached() throws Exception {
 		LocalDate from = LocalDate.of(2026, 9, 1);
 		LocalDate to = LocalDate.of(2026, 9, 30);
-		when(coordinatorMeetingService.listAll(SIGNED_IN_ID, from, to, PROGRAM_ID, MENTOR_ID,
-				MeetingListStatus.NO_SHOW)).thenReturn(list(from, to));
+		when(coordinatorMeetingService.export(SIGNED_IN_ID, from, to, PROGRAM_ID, MENTOR_ID,
+				MeetingListStatus.NO_SHOW)).thenReturn(new MeetingsExport.Content(from, to,
+						List.of(new MeetingsExport.Line(row(), List.of("Finansman"), false))));
 
 		mockMvc.perform(get("/api/coordinator/meetings/export")
 				.param("from", "2026-09-01")
