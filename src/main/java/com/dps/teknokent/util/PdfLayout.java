@@ -406,7 +406,7 @@ public final class PdfLayout {
 		return total;
 	}
 
-	/** Tabs and other blanks become spaces, and a character missing from the font becomes {@code ?}. */
+	/** Tabs and other blanks become spaces. A letter missing from the font becomes {@code ?}; an emoji is left out. */
 	private String clean(String text) {
 		StringBuilder out = new StringBuilder(text.length());
 		text.codePoints().forEach(codePoint -> {
@@ -414,8 +414,10 @@ public final class PdfLayout {
 				out.append('\n');
 			} else if (Character.isWhitespace(codePoint) || Character.isISOControl(codePoint)) {
 				out.append(' ');
-			} else {
-				out.append(printable.computeIfAbsent(codePoint, this::inFont) ? Character.toString(codePoint) : "?");
+			} else if (printable.computeIfAbsent(codePoint, this::inFont)) {
+				out.appendCodePoint(codePoint);
+			} else if (Character.isLetterOrDigit(codePoint)) {
+				out.append('?');
 			}
 		});
 		return out.toString();

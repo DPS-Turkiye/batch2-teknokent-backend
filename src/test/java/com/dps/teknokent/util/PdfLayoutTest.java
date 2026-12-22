@@ -31,12 +31,12 @@ class PdfLayoutTest {
 	}
 
 	@Test
-	void printsAQuestionMarkForACharacterTheFontLacksAndKeepsBoldMarksInAValueHarmless() throws IOException {
+	void leavesOutAnEmojiMarksALetterTheFontLacksAndKeepsBoldMarksInAValueHarmless() throws IOException {
 		PdfLayout pdf = new PdfLayout("Deneme");
-		pdf.paragraph("**" + PdfLayout.literal("Ad **gizli**") + "**: şğıİ 🚀\tson");
+		pdf.paragraph("**" + PdfLayout.literal("Ad **gizli**") + "**: şğıİ 語 🚀👍🏽❤️\tson");
 
 		try (PDDocument document = Loader.loadPDF(pdf.toBytes())) {
-			assertThat(text(document, 1)).contains("Ad *gizli*: şğıİ ? son");
+			assertThat(text(document, 1)).contains("Ad *gizli*: şğıİ ? son").doesNotContain("??");
 		}
 		assertThat(PdfLayout.literal(null)).isEmpty();
 	}
