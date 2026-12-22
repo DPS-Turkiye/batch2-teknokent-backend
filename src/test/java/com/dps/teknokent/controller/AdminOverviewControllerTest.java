@@ -60,7 +60,7 @@ class AdminOverviewControllerTest {
 						ProgramType.STARTUP_MENTORING, AT, null, null, List.of(), 0, 0, 1, List.of(),
 						List.of(new AdminOverviewResponse.MentorMembershipRow(MENTOR_ID, "Kemal Arslan",
 								"kemal@mentor.test", ProgramMentorStatus.PENDING)),
-						INSTITUTION_ID)),
+						INSTITUTION_ID, LocalDate.parse("2026-09-01"))),
 				List.of(),
 				List.of(new AdminOverviewResponse.MentorshipRow(UUID.randomUUID(), MENTOR_ID, "Kemal Arslan", ORG_ID,
 						"Vega", MentorshipStatus.ACTIVE, LocalDate.parse("2026-09-01"), null, 40, 3L, 1, 2,
@@ -81,6 +81,7 @@ class AdminOverviewControllerTest {
 				.andExpect(jsonPath("$.programs[0].status").value("ACTIVE"))
 				.andExpect(jsonPath("$.programs[0].type").value("STARTUP_MENTORING"))
 				.andExpect(jsonPath("$.programs[0].institutionId").value(INSTITUTION_ID.toString()))
+				.andExpect(jsonPath("$.programs[0].startDate").value("2026-09-01"))
 				.andExpect(jsonPath("$.programs[0].mentors[0].status").value("PENDING"))
 				.andExpect(jsonPath("$.mentorships[0].status").value("ACTIVE"))
 				.andExpect(jsonPath("$.requests[0].status").value("MORE_INFO_REQUESTED"))

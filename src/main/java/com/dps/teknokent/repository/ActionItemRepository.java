@@ -1,5 +1,6 @@
 package com.dps.teknokent.repository;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +32,9 @@ public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 
 	List<ActionItem> findByOrganizationIdAndOwnerIdAndStatusIn(
 			UUID organizationId, UUID ownerId, Collection<ActionItemStatus> statuses);
+
+	List<ActionItem> findByOrganizationIdInAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+			Collection<UUID> organizationIds, Instant from, Instant until);
 
 	List<ActionItem> findByOrganizationIdAndStatusIn(UUID organizationId, Collection<ActionItemStatus> statuses);
 

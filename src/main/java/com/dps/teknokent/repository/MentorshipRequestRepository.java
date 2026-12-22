@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -22,6 +23,11 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	List<MentorshipRequest> findByStatusInOrderByCreatedAtDesc(Collection<MentorshipRequestStatus> statuses);
 
 	List<MentorshipRequest> findByRequesterIdOrderByCreatedAtDesc(UUID requesterId);
+
+	/** The requests made in these programs between two moments, with the team and mentor a report names. */
+	@EntityGraph(attributePaths = { "organization", "mentor", "program" })
+	List<MentorshipRequest> findByProgramIdInAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
+			Collection<UUID> programIds, Instant from, Instant until);
 
 	List<MentorshipRequest> findByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
 

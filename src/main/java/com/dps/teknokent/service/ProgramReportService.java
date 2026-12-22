@@ -139,6 +139,20 @@ public class ProgramReportService {
 	}
 
 	/**
+	 * Every meeting held in the program, whatever its status: its teams' meetings, and those of teams that left, that
+	 * {@link ProgramActivity} places in this program.
+	 */
+	List<Meeting> meetingsIn(Program program) {
+		Set<UUID> teams = teamsOf(program);
+		Set<UUID> everTeams = withFormerTeams(program, teams);
+		if (everTeams.isEmpty()) {
+			return List.of();
+		}
+		return heldHere(program, teams, everTeams,
+				meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(everTeams));
+	}
+
+	/**
 	 * The program's teams plus the ones that made a mentorship in it and have since left: an admin moved them to
 	 * another program, or a coordinator removed them. Their meetings from this program still count here.
 	 */

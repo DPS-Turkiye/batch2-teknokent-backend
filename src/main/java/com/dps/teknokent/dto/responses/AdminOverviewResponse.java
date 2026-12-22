@@ -51,7 +51,9 @@ public record AdminOverviewResponse(
 			List<StartupRow> startups,
 			List<MentorMembershipRow> mentors,
 			/* The institution the program runs for; the admin's institution filters read it. */
-			UUID institutionId) {
+			UUID institutionId,
+			/* The official report starts from it by default; null when the program has none. */
+			@Nullable LocalDate startDate) {
 	}
 
 	public record StartupRow(
