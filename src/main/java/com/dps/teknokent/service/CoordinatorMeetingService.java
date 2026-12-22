@@ -81,6 +81,30 @@ public class CoordinatorMeetingService {
 		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
 			throw new InvalidRequestException("A page is a number from 0, with 1 to " + MAX_PAGE_SIZE + " rows.");
 		}
+		return find(actorId, from, to, programId, mentorId, status, page, size);
+	}
+
+	/** Every meeting {@link #list} would page through for the same filters, on one page: the rows of the Excel. */
+	@Transactional(readOnly = true)
+	public CoordinatorMeetingListResponse listAll(
+			UUID actorId,
+			@Nullable LocalDate from,
+			@Nullable LocalDate to,
+			@Nullable UUID programId,
+			@Nullable UUID mentorId,
+			@Nullable MeetingListStatus status) {
+		return find(actorId, from, to, programId, mentorId, status, 0, Integer.MAX_VALUE);
+	}
+
+	private CoordinatorMeetingListResponse find(
+			UUID actorId,
+			@Nullable LocalDate from,
+			@Nullable LocalDate to,
+			@Nullable UUID programId,
+			@Nullable UUID mentorId,
+			@Nullable MeetingListStatus status,
+			int page,
+			int size) {
 		List<Program> managed = programService.managedPrograms(programService.requireCoordinatorOrAdmin(actorId));
 		List<Program> scope = programId != null
 				? List.of(programService.requireManagedProgram(actorId, programId))

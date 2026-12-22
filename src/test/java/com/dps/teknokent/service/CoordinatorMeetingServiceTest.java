@@ -153,6 +153,38 @@ class CoordinatorMeetingServiceTest {
 	}
 
 	@Test
+	void theExcelHasEveryRowThePagesHaveForTheSameFilters() {
+		Meeting[] meetings = new Meeting[CoordinatorMeetingService.MAX_PAGE_SIZE + 5];
+		for (int i = 0; i < meetings.length; i++) {
+			meetings[i] = meeting(i % 2 == 0 ? ahmet : ayse, nova, at(TODAY.plusDays(i % 28 + 1), 10, 0));
+		}
+		stubScope(List.of(stars), Map.of(), meetings);
+
+		var all = service.listAll(COORDINATOR_ID, null, null, null, null, null);
+		var firstPage = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 100);
+		var secondPage = service.list(COORDINATOR_ID, null, null, null, null, null, 1, 100);
+		var ofAhmet = service.listAll(COORDINATOR_ID, null, null, null, ahmet.getId(), MeetingListStatus.PLANNED);
+
+		assertThat(all.meetings().content()).hasSize(meetings.length)
+				.startsWith(firstPage.meetings().content().toArray(CoordinatorMeetingListResponse.Row[]::new))
+				.endsWith(secondPage.meetings().content().toArray(CoordinatorMeetingListResponse.Row[]::new));
+		assertThat(ofAhmet.meetings().content()).hasSize(53)
+				.allSatisfy(row -> assertThat(row.mentorName()).isEqualTo("Ahmet Can"));
+	}
+
+	@Test
+	void theExcelOfAnotherCoordinatorsProgramIsRefused() {
+		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
+		when(programService.managedPrograms(coordinator)).thenReturn(List.of(stars));
+		when(programService.requireManagedProgram(COORDINATOR_ID, build.getId()))
+				.thenThrow(new InvalidRequestException("Only the program coordinator can change this program."));
+
+		assertThatThrownBy(() -> service.listAll(COORDINATOR_ID, null, null, build.getId(), null, null))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(programService, never()).snapshot(any());
+	}
+
+	@Test
 	void aProgramFilterGoesThroughTheManagedProgramCheck() {
 		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
 		when(programService.managedPrograms(coordinator)).thenReturn(List.of(stars));
