@@ -42,6 +42,16 @@ class PdfLayoutTest {
 	}
 
 	@Test
+	void keepsAMarkForASymbolTheFontLacksAndAnEmojiBetweenAsterisksDoesNotTurnBoldOn() throws IOException {
+		PdfLayout pdf = new PdfLayout("Deneme");
+		pdf.paragraph("**Yorum:** " + PdfLayout.literal("≥ 5 görüşme, A→B, *🚀* sonrası"));
+
+		try (PDDocument document = Loader.loadPDF(pdf.toBytes())) {
+			assertThat(text(document, 1)).contains("Yorum: ? 5 görüşme, A?B, ** sonrası");
+		}
+	}
+
+	@Test
 	void cutsAWordWiderThanItsColumnInsteadOfRunningOver() throws IOException {
 		String word = "x".repeat(300);
 		PdfLayout pdf = new PdfLayout("Deneme");
