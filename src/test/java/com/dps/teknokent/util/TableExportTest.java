@@ -20,7 +20,8 @@ class TableExportTest {
 	void writesASheetEachWithNumbersAsNumbersAndTextAsText() throws IOException {
 		Map<String, String> parts = unzip(TableExport.xlsx(List.of(
 				new TableExport.Sheet("Bir", List.of("Ad", "Sayı"),
-						List.of(List.of("=1+1\uFFFE\uFFFF\u0001 <b>", 3), List.of("Ekip", new BigDecimal("0.75")))),
+						List.of(List.of("=1+1" + (char) 0xFFFE + (char) 0xFFFF + (char) 1 + " <b>", 3),
+								List.of("Ekip", new BigDecimal("0.75")))),
 				new TableExport.Sheet("İki: çok/uzun [bir] sayfa adı, otuz bir harften", List.of("Not"), List.of()))));
 
 		assertThat(parts.get("xl/workbook.xml")).contains("name=\"Bir\"", "name=\"İki  çok uzun  bir  sayfa adı, \"");

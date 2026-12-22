@@ -169,7 +169,7 @@ public final class TableExport {
 			case '"' -> out.append("&quot;");
 			default -> {
 				// XML 1.0 has no place for these, and one makes the whole file unreadable.
-				if ((c >= 0x20 && c != '\uFFFE' && c != '\uFFFF') || c == '\t' || c == '\n' || c == '\r') {
+				if ((c >= 0x20 && c < 0xFFFE) || c == '\t' || c == '\n' || c == '\r') {
 					out.append(c);
 				}
 			}
