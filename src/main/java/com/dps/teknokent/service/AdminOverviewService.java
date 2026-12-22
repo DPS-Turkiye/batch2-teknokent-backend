@@ -340,7 +340,8 @@ public class AdminOverviewService {
 				pending,
 				startups,
 				mentors,
-				program.getInstitutionId());
+				program.getInstitutionId(),
+				program.getStartDate());
 	}
 
 	private static MentorshipRow toMentorship(

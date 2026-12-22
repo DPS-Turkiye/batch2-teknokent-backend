@@ -1,6 +1,7 @@
 package com.dps.teknokent.entity;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
@@ -36,6 +37,9 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 public class MentorshipRequest {
+
+	/** The mentor message of a request that a meeting planned on the calendar made or accepted. */
+	public static final String FROM_CALENDAR = "Takvimden oluşturuldu";
 
 	public static MentorshipRequest fromRequest(
 			CreateMentorshipRequestSubmission request,
@@ -75,8 +79,17 @@ public class MentorshipRequest {
 		mentorshipRequest.mentorshipFormat = MentorshipRequestFormat.SINGLE_MEETING;
 		mentorshipRequest.meetingMode = MeetingMode.ONLINE;
 		mentorshipRequest.status = MentorshipRequestStatus.ACCEPTED;
-		mentorshipRequest.mentorMessage = "Takvimden oluşturuldu";
+		mentorshipRequest.mentorMessage = FROM_CALENDAR;
 		return mentorshipRequest;
+	}
+
+	/**
+	 * Whether {@link #forCalendarMeeting} made this, so its support area is the meeting's agenda. A startup's own
+	 * waiting
+	 * request that a calendar meeting accepted has the same message, but a summary of its own.
+	 */
+	public boolean isMadeForCalendarMeeting() {
+		return FROM_CALENDAR.equals(mentorMessage) && Objects.equals(summary, supportArea);
 	}
 
 	public void recordDecision(MentorshipRequestStatus decision, String message) {

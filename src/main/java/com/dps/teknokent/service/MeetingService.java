@@ -351,7 +351,7 @@ public class MeetingService {
 			if (openRequest.isPresent()
 					&& meetingRepository.findLiveByMentorshipRequestId(openRequest.get().getId()).isEmpty()) {
 				MentorshipRequest request = openRequest.get();
-				request.recordDecision(MentorshipRequestStatus.ACCEPTED, "Takvimden oluşturuldu");
+				request.recordDecision(MentorshipRequestStatus.ACCEPTED, MentorshipRequest.FROM_CALENDAR);
 				return mentorshipRequestRepository.saveAndFlush(request);
 			}
 		}
