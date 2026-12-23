@@ -17,6 +17,11 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 
+import com.dps.teknokent.domain.MeetingCancelCategory;
+import com.dps.teknokent.domain.MeetingFeedbackSide;
+import com.dps.teknokent.domain.MeetingListStatus;
+import com.dps.teknokent.domain.MeetingMode;
+import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.util.PdfBytes;
 
 class AdminReportDocumentsTest {
@@ -152,6 +157,20 @@ class AdminReportDocumentsTest {
 		assertThat(off.get("xl/worksheets/sheet6.xml")).doesNotContain("Ortalama puan");
 		assertThat(on.get("xl/worksheets/sheet5.xml")).contains("<t>Onaylanmadı</t>", "<t>13.10.2026 10:00</t>",
 				"<t>Hakan Toprak</t></is></c><c t=\"inlineStr\"><is><t>İş Geliştirme, Satış</t>");
+	}
+
+	@Test
+	void everyStatusModeAndReasonHasItsText() {
+		Map<String, Enum<?>[]> values = Map.of(
+				"meetingMode", MeetingMode.values(),
+				"meetingStatus", MeetingListStatus.values(),
+				"cancelReason", MeetingCancelCategory.values(),
+				"requestStatus", MentorshipRequestStatus.values(),
+				"side", MeetingFeedbackSide.values());
+
+		// A missing key throws, which would refuse the whole report; TextsTest checks that English has the same keys.
+		values.forEach((group, all) -> assertThat(all).as(group)
+				.allSatisfy(value -> assertThat(AdminReportPdf.t("adminReport." + group + "." + value)).isNotBlank()));
 	}
 
 	@Test

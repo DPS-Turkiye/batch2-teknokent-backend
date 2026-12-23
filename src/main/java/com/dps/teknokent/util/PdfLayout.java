@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +26,8 @@ import org.jspecify.annotations.Nullable;
  * {@code fonts/}) because the standard PDF fonts have no Turkish letters.
  *
  * <p>Paragraphs and bullets may bold a stretch between {@code **} marks; {@link #literal} keeps a value from
- * outside (a name, a note) from opening one. A character the font lacks prints as {@code ?}.
+ * outside (a name, a note) from opening one. A character the font lacks prints as {@code ?}, but an emoji is
+ * left out.
  */
 public final class PdfLayout {
 
@@ -324,7 +326,9 @@ public final class PdfLayout {
 	/** The words of a text that bolds between {@code **} marks. The font has no newline, so one reads as a space. */
 	private List<Word> words(String text, boolean allBold) {
 		List<Word> words = new ArrayList<>();
-		String[] parts = clean(text).replace('\n', ' ').split("\\*\\*", -1);
+		// Cleaned after the split: "*🚀*" loses its emoji, and must not become a bold mark then.
+		String[] parts = Arrays.stream(text.split("\\*\\*", -1)).map(part -> clean(part).replace('\n', ' '))
+				.toArray(String[]::new);
 		for (int i = 0; i < parts.length; i++) {
 			int first = words.size();
 			addWords(words, parts[i], allBold || i % 2 == 1);
@@ -406,7 +410,9 @@ public final class PdfLayout {
 		return total;
 	}
 
-	/** Tabs and other blanks become spaces, and a character missing from the font becomes {@code ?}. */
+	/**
+	 * Tabs and other blanks become spaces. A character missing from the font becomes {@code ?}; an emoji is left out.
+	 */
 	private String clean(String text) {
 		StringBuilder out = new StringBuilder(text.length());
 		text.codePoints().forEach(codePoint -> {
@@ -414,8 +420,10 @@ public final class PdfLayout {
 				out.append('\n');
 			} else if (Character.isWhitespace(codePoint) || Character.isISOControl(codePoint)) {
 				out.append(' ');
-			} else {
-				out.append(printable.computeIfAbsent(codePoint, this::inFont) ? Character.toString(codePoint) : "?");
+			} else if (printable.computeIfAbsent(codePoint, this::inFont)) {
+				out.appendCodePoint(codePoint);
+			} else if (!Character.isEmoji(codePoint) && !Character.isEmojiComponent(codePoint)) {
+				out.append('?');
 			}
 		});
 		return out.toString();
