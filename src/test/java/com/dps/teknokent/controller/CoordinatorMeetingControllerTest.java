@@ -1,9 +1,12 @@
 package com.dps.teknokent.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,6 +35,7 @@ import com.dps.teknokent.dto.responses.CoordinatorMeetingListResponse;
 import com.dps.teknokent.dto.responses.PageResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.CoordinatorMeetingService;
+import com.dps.teknokent.util.MeetingsExport;
 
 @WebMvcTest(CoordinatorMeetingController.class)
 @Import(SecurityConfig.class)
@@ -52,6 +56,7 @@ class CoordinatorMeetingControllerTest {
 	@Test
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/api/coordinator/meetings")).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/coordinator/meetings/export")).andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/api/coordinator/meetings/{id}", MEETING_ID)).andExpect(status().isUnauthorized());
 		verifyNoInteractions(coordinatorMeetingService);
 	}
@@ -88,6 +93,29 @@ class CoordinatorMeetingControllerTest {
 		mockMvc.perform(get("/api/coordinator/meetings").with(authentication(signedIn())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.from").value("2026-08-17"));
+	}
+
+	@Test
+	void theExcelIsTheSignedInCallersWithTheSameFiltersAndIsNeverCached() throws Exception {
+		LocalDate from = LocalDate.of(2026, 9, 1);
+		LocalDate to = LocalDate.of(2026, 9, 30);
+		when(coordinatorMeetingService.export(SIGNED_IN_ID, from, to, PROGRAM_ID, MENTOR_ID,
+				MeetingListStatus.NO_SHOW)).thenReturn(new MeetingsExport.Content(from, to,
+						List.of(new MeetingsExport.Line(row(), List.of("Finansman"), false))));
+
+		mockMvc.perform(get("/api/coordinator/meetings/export")
+				.param("from", "2026-09-01")
+				.param("to", "2026-09-30")
+				.param("programId", PROGRAM_ID.toString())
+				.param("mentorId", MENTOR_ID.toString())
+				.param("status", "NO_SHOW")
+				.param("actorId", OTHER_ID.toString())
+				.with(authentication(signedIn())))
+				.andExpect(status().isOk())
+				.andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+				.andExpect(header().string("Content-Disposition",
+						containsString("gorusme-listesi-2026-09-01-2026-09-30.xlsx")))
+				.andExpect(header().string("Cache-Control", containsString("no-store")));
 	}
 
 	@Test

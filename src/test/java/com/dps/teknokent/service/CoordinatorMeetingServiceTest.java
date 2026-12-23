@@ -48,6 +48,7 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingFeedbackRepository;
 import com.dps.teknokent.service.CoordinatorProgramService.Snapshot;
 import com.dps.teknokent.util.MeetingSlotTimes;
+import com.dps.teknokent.util.MeetingsExport;
 
 @ExtendWith(MockitoExtension.class)
 class CoordinatorMeetingServiceTest {
@@ -150,6 +151,57 @@ class CoordinatorMeetingServiceTest {
 				.containsExactly(third.getId());
 		assertThat(page.meetings().totalElements()).isEqualTo(3);
 		assertThat(page.meetings().totalPages()).isEqualTo(2);
+	}
+
+	@Test
+	void theExcelHasEveryRowThePagesHaveForTheSameFilters() {
+		Meeting[] meetings = new Meeting[CoordinatorMeetingService.MAX_PAGE_SIZE + 5];
+		for (int i = 0; i < meetings.length; i++) {
+			meetings[i] = meeting(i % 2 == 0 ? ahmet : ayse, nova, at(TODAY.plusDays(i % 28 + 1), 10, 0));
+		}
+		stubScope(List.of(stars), Map.of(), meetings);
+
+		var all = service.export(COORDINATOR_ID, null, null, null, null, null);
+		var firstPage = service.list(COORDINATOR_ID, null, null, null, null, null, 0, 100);
+		var secondPage = service.list(COORDINATOR_ID, null, null, null, null, null, 1, 100);
+		var ofAhmet = service.export(COORDINATOR_ID, null, null, null, ahmet.getId(), MeetingListStatus.PLANNED);
+
+		assertThat(all.lines()).extracting(MeetingsExport.Line::meeting).hasSize(meetings.length)
+				.startsWith(firstPage.meetings().content().toArray(CoordinatorMeetingListResponse.Row[]::new))
+				.endsWith(secondPage.meetings().content().toArray(CoordinatorMeetingListResponse.Row[]::new));
+		assertThat(ofAhmet.lines()).hasSize(53)
+				.allSatisfy(line -> assertThat(line.meeting().mentorName()).isEqualTo("Ahmet Can"));
+	}
+
+	@Test
+	void theExcelHasTheMentorsExpertiseAndMarksATopicThatIsATypedAgenda() {
+		ahmet.setExpertise(List.of("Finansman", "Satış"));
+		MentorshipRequest agenda = MentorshipRequest.forCalendarMeeting(ahmet, nova, ahmet, "Ortak meselesi");
+		agenda.setProgram(stars);
+		Meeting planned = meeting(ahmet, nova, at(TODAY.plusDays(3), 10, 0));
+		planned.setMentorshipRequest(agenda);
+		Meeting requested = meeting(ahmet, vega, at(TODAY.plusDays(2), 10, 0));
+		requested.setMentorshipRequest(request(ahmet, vega, stars, MentorshipRequestFormat.SINGLE_MEETING));
+		Meeting withoutMentor = meeting(null, nova, at(TODAY.plusDays(1), 10, 0));
+		stubScope(List.of(stars), Map.of(), planned, requested, withoutMentor);
+
+		var lines = service.export(COORDINATOR_ID, null, null, null, null, null).lines();
+
+		assertThat(lines).extracting(MeetingsExport.Line::typedAgenda).containsExactly(true, false, false);
+		assertThat(lines).extracting(MeetingsExport.Line::mentorExpertise)
+				.containsExactly(List.of("Finansman", "Satış"), List.of("Finansman", "Satış"), List.of());
+	}
+
+	@Test
+	void theExcelOfAnotherCoordinatorsProgramIsRefused() {
+		when(programService.requireCoordinatorOrAdmin(COORDINATOR_ID)).thenReturn(coordinator);
+		when(programService.managedPrograms(coordinator)).thenReturn(List.of(stars));
+		when(programService.requireManagedProgram(COORDINATOR_ID, build.getId()))
+				.thenThrow(new InvalidRequestException("Only the program coordinator can change this program."));
+
+		assertThatThrownBy(() -> service.export(COORDINATOR_ID, null, null, build.getId(), null, null))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(programService, never()).snapshot(any());
 	}
 
 	@Test

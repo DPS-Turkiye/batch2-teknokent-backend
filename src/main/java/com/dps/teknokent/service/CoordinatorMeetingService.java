@@ -34,6 +34,7 @@ import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingFeedbackRepository;
 import com.dps.teknokent.service.CoordinatorProgramService.Snapshot;
 import com.dps.teknokent.util.MeetingSlotTimes;
+import com.dps.teknokent.util.MeetingsExport;
 import com.dps.teknokent.util.TextUtils;
 
 import lombok.RequiredArgsConstructor;
@@ -81,6 +82,65 @@ public class CoordinatorMeetingService {
 		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
 			throw new InvalidRequestException("A page is a number from 0, with 1 to " + MAX_PAGE_SIZE + " rows.");
 		}
+		Found found = find(actorId, from, to, programId, mentorId, status);
+		List<Placed> pageRows = found.matching().stream().skip((long) page * size).limit(size).toList();
+		Map<String, MentorshipRequest> pairRequests = latestAcceptedRequests(pageRows, found.snapshot());
+		List<CoordinatorMeetingListResponse.Row> rows = pageRows.stream()
+				.map(placed -> row(placed, found.snapshot(), pairRequests))
+				.toList();
+		return new CoordinatorMeetingListResponse(
+				found.from(),
+				found.to(),
+				PageResponse.of(rows, page, size, found.matching().size()),
+				found.programs(),
+				found.mentors(),
+				found.statusCounts());
+	}
+
+	/**
+	 * Every meeting {@link #list} would page through for the same filters. A topic that is an agenda somebody typed
+	 * for a calendar meeting is left out, since a file travels further than the screen.
+	 */
+	@Transactional(readOnly = true)
+	public MeetingsExport.Content export(
+			UUID actorId,
+			@Nullable LocalDate from,
+			@Nullable LocalDate to,
+			@Nullable UUID programId,
+			@Nullable UUID mentorId,
+			@Nullable MeetingListStatus status) {
+		Found found = find(actorId, from, to, programId, mentorId, status);
+		Map<String, MentorshipRequest> pairRequests = latestAcceptedRequests(found.matching(), found.snapshot());
+		return new MeetingsExport.Content(found.from(), found.to(), found.matching().stream()
+				.map(placed -> {
+					AppUser mentor = placed.meeting().getMentor();
+					MentorshipRequest topicSource = topicSource(placed.meeting(), pairRequests);
+					return new MeetingsExport.Line(
+							row(placed, found.snapshot(), pairRequests),
+							mentor == null ? List.of() : List.copyOf(mentor.getExpertise()),
+							topicSource != null && topicSource.isMadeForCalendarMeeting());
+				})
+				.toList());
+	}
+
+	/** The meetings the filters match, newest first, and what the filters can offer. */
+	private record Found(
+			Snapshot snapshot,
+			LocalDate from,
+			LocalDate to,
+			List<Placed> matching,
+			List<CoordinatorMeetingListResponse.Option> programs,
+			List<CoordinatorMeetingListResponse.Option> mentors,
+			List<CoordinatorMeetingListResponse.StatusCount> statusCounts) {
+	}
+
+	private Found find(
+			UUID actorId,
+			@Nullable LocalDate from,
+			@Nullable LocalDate to,
+			@Nullable UUID programId,
+			@Nullable UUID mentorId,
+			@Nullable MeetingListStatus status) {
 		List<Program> managed = programService.managedPrograms(programService.requireCoordinatorOrAdmin(actorId));
 		List<Program> scope = programId != null
 				? List.of(programService.requireManagedProgram(actorId, programId))
@@ -125,16 +185,11 @@ public class CoordinatorMeetingService {
 				? ofMentor
 				: ofMentor.stream().filter(placed -> statusOf(placed.meeting(), snapshot.now()) == status).toList();
 
-		List<Placed> pageRows = matching.stream().skip((long) page * size).limit(size).toList();
-		Map<String, MentorshipRequest> pairRequests = latestAcceptedRequests(pageRows, snapshot);
-		List<CoordinatorMeetingListResponse.Row> rows = pageRows.stream()
-				.map(placed -> row(placed, snapshot, pairRequests))
-				.toList();
-
-		return new CoordinatorMeetingListResponse(
+		return new Found(
+				snapshot,
 				start,
 				end,
-				PageResponse.of(rows, page, size, matching.size()),
+				matching,
 				managed.stream()
 						.map(program -> new CoordinatorMeetingListResponse.Option(program.getId(), program.getName()))
 						.toList(),
@@ -242,10 +297,7 @@ public class CoordinatorMeetingService {
 		AppUser mentor = meeting.getMentor();
 		AppUser cancelledBy = meeting.getCancelledBy();
 		MentorshipRequest own = meeting.getMentorshipRequest();
-		MentorshipRequest topicSource = own != null || mentor == null
-				? own
-				: pairRequests.get(CoordinatorProgramService.pairKey(mentor.getId(),
-						meeting.getOrganization().getId()));
+		MentorshipRequest topicSource = topicSource(meeting, pairRequests);
 		return new CoordinatorMeetingListResponse.Row(
 				meeting.getId(),
 				meeting.getScheduledAt(),
@@ -263,6 +315,17 @@ public class CoordinatorMeetingService {
 				meeting.getCancelCategory(),
 				cancelledBy == null ? null : cancelledBy.getFullName(),
 				meeting.isCancelledLate());
+	}
+
+	private static @Nullable MentorshipRequest topicSource(
+			Meeting meeting,
+			Map<String, MentorshipRequest> pairRequests) {
+		MentorshipRequest own = meeting.getMentorshipRequest();
+		AppUser mentor = meeting.getMentor();
+		return own != null || mentor == null
+				? own
+				: pairRequests.get(CoordinatorProgramService.pairKey(mentor.getId(),
+						meeting.getOrganization().getId()));
 	}
 
 	/**
