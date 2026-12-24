@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -120,14 +121,7 @@ class MentorshipRequestClosureFlowTest {
 			membership.setOrganizationId(organization.getId());
 			entityManager.persist(membership);
 		}
-		ProgramMentor membership = new ProgramMentor();
-		membership.setId(UUID.randomUUID());
-		membership.setCreatedAt(Instant.now());
-		membership.setProgramId(program.getId());
-		membership.setMentorId(mentor.getId());
-		membership.setStatus(ProgramMentorStatus.ACCEPTED);
-		membership.setInvitedBy(ProgramMentorInvitedBy.COORDINATOR);
-		entityManager.persist(membership);
+		joinProgram(mentor);
 		entityManager.flush();
 	}
 
@@ -327,16 +321,61 @@ class MentorshipRequestClosureFlowTest {
 				contains("takvimden açılan mentorluk talebi"));
 	}
 
+	@Test
+	void anotherMentorsRequestStaysOpenWhenTheirCopyGoesWithTheSession() {
+		AppUser second = persistUser("second-mentor", UserRole.MENTOR, null);
+		joinProgram(second);
+		MentorshipRequest kept = persistRequest(MentorshipRequestStatus.ACCEPTED, null);
+		kept.setMentor(second);
+		kept.setMentorMessage(MentorshipRequest.FROM_CALENDAR);
+		kept.setSummary(kept.getSupportArea());
+		entityManager.flush();
+		Meeting own = meetingOf(planBatch(Set.of(second.getId())), team);
+
+		cancel(own.getId(), mentor);
+
+		assertThat(reloaded(own.getMentorshipRequest().getId()).getStatus())
+				.isEqualTo(MentorshipRequestStatus.DECLINED);
+		assertThat(reloaded(kept.getId()).getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		assertThat(noticesOf(second)).extracting(Notification::getTitle).contains("Görüşme iptal edildi");
+		assertThat(closingNoticesOf(second)).isEmpty();
+	}
+
+	@Test
+	void aLongCancelNoteDoesNotPushTheClosedRequestOutOfTheNotice() {
+		List<MeetingResponse> batch = planBatch();
+
+		meetings.cancel(batch.getFirst().id(), mentor.getId(),
+				new CancelMeetingRequest(MeetingCancelCategory.OTHER, "a".repeat(500)));
+
+		assertThat(closingNoticesOf(member)).hasSize(1);
+	}
+
+	@Test
+	void theMentorReadsTheNameOfAMenteeOnTheirOwnNotOfTheirHiddenTeam() {
+		team.setPersonal(true);
+		MentorshipRequest request = persistRequest(MentorshipRequestStatus.PENDING, program);
+
+		closure.closeByStaff(request.getId(), admin.getId(), REASON);
+
+		assertThat(noticesOf(mentor)).singleElement().satisfies(notice -> assertThat(notice.getBody())
+				.contains(founder.getFullName()).doesNotContain(team.getName()));
+	}
+
 	enum Use {
 		MESSAGE, TASK, TASK_OF_THE_MEETING, FILE_OF_THE_MEETING, PLANNED_SESSIONS, ANOTHER_MEETING, HELD_MEETING
 	}
 
 	private List<MeetingResponse> planBatch() {
+		return planBatch(Set.of());
+	}
+
+	private List<MeetingResponse> planBatch(Set<UUID> copyTo) {
 		List<MeetingResponse> batch = meetings.createBatch(mentor.getId(), new CreateMeetingBatchRequest(nextWeek, 45,
 				"Yatırım sunumu", null, false, List.of(), Stream.of(team, secondTeam)
 						.map(organization -> new MeetingRecipient(null, program.getId(), organization.getId()))
 						.toList(),
-				null));
+				copyTo));
 		entityManager.flush();
 		entityManager.clear();
 		return batch;
@@ -442,6 +481,17 @@ class MentorshipRequestClosureFlowTest {
 		file.setS3Key("closure-test/" + UUID.randomUUID());
 		file.setMeetingId(meeting.getId());
 		entityManager.persist(file);
+	}
+
+	private void joinProgram(AppUser joining) {
+		ProgramMentor membership = new ProgramMentor();
+		membership.setId(UUID.randomUUID());
+		membership.setCreatedAt(Instant.now());
+		membership.setProgramId(program.getId());
+		membership.setMentorId(joining.getId());
+		membership.setStatus(ProgramMentorStatus.ACCEPTED);
+		membership.setInvitedBy(ProgramMentorInvitedBy.COORDINATOR);
+		entityManager.persist(membership);
 	}
 
 	private Program persistProgram(String name, AppUser creator) {

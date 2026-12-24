@@ -23,6 +23,7 @@ import com.dps.teknokent.dto.responses.ProgramTeamDetailResponse.ClosableRequest
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MentorshipRequest;
+import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingRepository;
@@ -123,23 +124,18 @@ public class MentorshipRequestClosureService {
 	 * Closes the requests the calendar made for these meetings, which are cancelled or about to be deleted. One that
 	 * people have used since (a message, a task, a file, planned sessions or another meeting) stays open.
 	 *
-	 * @return the teams whose request was closed, for the notice about the meeting
+	 * @return the requests that were closed, for the notice about the meeting
 	 */
 	@Transactional
-	public Set<UUID> closeUnusedCalendarRequests(Collection<UUID> meetingIds) {
+	public List<MentorshipRequest> closeUnusedCalendarRequests(Collection<UUID> meetingIds) {
 		if (meetingIds.isEmpty()) {
-			return Set.of();
+			return List.of();
 		}
-		Set<UUID> teams = new HashSet<>();
-		for (MentorshipRequest request : mentorshipRequestRepository.findUnusedAcceptedByMeetings(meetingIds)) {
-			if (request.isMadeForCalendarMeeting()) {
-				request.recordDecision(MentorshipRequestStatus.DECLINED,
-						Texts.get(request.getRequester(), "text.calendarMeetingCancelled.requestClosed"));
-				mentorshipRequestRepository.save(request);
-				teams.add(request.getOrganization().getId());
-			}
-		}
-		return teams;
+		List<MentorshipRequest> closing = mentorshipRequestRepository.findUnusedAcceptedByMeetings(meetingIds)
+				.stream().filter(MentorshipRequest::isMadeForCalendarMeeting).toList();
+		closing.forEach(request -> request.recordDecision(MentorshipRequestStatus.DECLINED,
+				Texts.get(request.getRequester(), "text.calendarMeetingCancelled.requestClosed")));
+		return mentorshipRequestRepository.saveAll(closing);
 	}
 
 	private void cancelMeeting(UUID meetingId, AppUser actor, String reason) {
@@ -175,13 +171,16 @@ public class MentorshipRequestClosureService {
 	private void tellClosed(MentorshipRequest request, AppUser actor, @Nullable Instant meetingAt, String reason) {
 		AppUser requester = request.getRequester();
 		AppUser mentor = request.getMentor();
+		String topic = TextUtils.oneLine(request.getSupportArea());
+		// A mentee on their own has a team only behind the scenes, so the mentor reads their name.
+		String team = Organization.visibleName(request.getOrganization());
 		tell(requester, actor, Texts.get(requester, "notification.requestClosedByStaff.title"),
 				Texts.get(requester, "notification.requestClosedByStaff.body", actor.getFullName(),
-						mentor.getFullName(), request.getSupportArea()),
+						mentor.getFullName(), topic),
 				meetingAt, reason, "/mentor-request/status?request=" + request.getId());
 		tell(mentor, actor, Texts.get(mentor, "notification.requestClosedByStaff.mentorTitle"),
 				Texts.get(mentor, "notification.requestClosedByStaff.mentorBody", actor.getFullName(),
-						request.getOrganization().getName(), request.getSupportArea()),
+						team == null ? requester.getFullName() : TextUtils.oneLine(team), topic),
 				meetingAt, reason, "/mentorships");
 	}
 

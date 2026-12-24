@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -1911,6 +1912,28 @@ class MentorshipRequestServiceTest {
 		order.verify(mentorshipRequestRepository).lockById(REQUEST_ID);
 		order.verify(mentorshipRequestRepository).findById(REQUEST_ID);
 		order.verify(meetingRepository).existsByMentorshipRequestIdAndStatusNot(REQUEST_ID, MeetingStatus.CANCELLED);
+	}
+
+	@Test
+	void everythingThatSavesARequestLocksItBeforeReadingIt() {
+		UUID stranger = UUID.randomUUID();
+		List<Runnable> writes = List.of(
+				() -> mentorshipRequestService.reply(REQUEST_ID, new ReplyToMentorshipRequest(stranger, "Merhaba")),
+				() -> mentorshipRequestService.postMentorMessage(REQUEST_ID,
+						new PostMentorMessageRequest(stranger, "Merhaba")),
+				() -> mentorshipRequestService.updatePlannedSessions(REQUEST_ID,
+						new UpdatePlannedSessionsRequest(stranger, 4)),
+				() -> mentorshipRequestService.markRead(REQUEST_ID, stranger),
+				() -> mentorshipRequestService.withdraw(REQUEST_ID, new WithdrawMentorshipRequest(stranger)));
+		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.empty());
+
+		for (Runnable write : writes) {
+			clearInvocations(mentorshipRequestRepository);
+			assertThatThrownBy(write::run).isInstanceOf(ResourceNotFoundException.class);
+			var order = inOrder(mentorshipRequestRepository);
+			order.verify(mentorshipRequestRepository).lockById(REQUEST_ID);
+			order.verify(mentorshipRequestRepository).findById(REQUEST_ID);
+		}
 	}
 
 	@Test
