@@ -1291,6 +1291,7 @@ class MeetingServiceTest {
 		Meeting meeting = new Meeting();
 		meeting.setId(meetingId);
 		meeting.setMentor(author);
+		meeting.setScheduledAt(Instant.now().minus(1, ChronoUnit.HOURS));
 
 		when(domainLookupService.requireMeeting(meetingId)).thenReturn(meeting);
 		when(domainLookupService.requireUser(mentorId)).thenReturn(author);
@@ -1318,6 +1319,7 @@ class MeetingServiceTest {
 		Meeting meeting = new Meeting();
 		meeting.setId(meetingId);
 		meeting.setMentor(author);
+		meeting.setScheduledAt(Instant.now().minus(1, ChronoUnit.HOURS));
 
 		MeetingFeedback existing = new MeetingFeedback();
 		existing.setId(UUID.randomUUID());
@@ -1780,6 +1782,8 @@ class MeetingServiceTest {
 		meeting.setId(UUID.randomUUID());
 		meeting.setMentor(meetingMentor);
 		meeting.setOrganization(organization());
+		meeting.setStatus(MeetingStatus.SCHEDULED);
+		meeting.setScheduledAt(Instant.now().minus(1, ChronoUnit.MINUTES));
 		return meeting;
 	}
 
@@ -1839,6 +1843,38 @@ class MeetingServiceTest {
 				new SubmitMeetingFeedbackRequest(List.of(5, 5, 5), List.of())))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("participant");
+		verify(meetingFeedbackRepository, never()).saveAndFlush(any(MeetingFeedback.class));
+		verifyNoInteractions(eventPublisher);
+	}
+
+	@Test
+	void nobodyCanRateAMeetingThatHasNotStarted() {
+		Meeting meeting = feedbackMeeting(mentor(mentorId));
+		meeting.setScheduledAt(Instant.now().plus(10, ChronoUnit.MINUTES));
+
+		assertNeitherSideCanRate(meeting, "Görüşme ancak başlama saatinden sonra değerlendirilebilir.");
+	}
+
+	@Test
+	void nobodyCanRateACancelledMeetingEvenAfterItsTime() {
+		Meeting meeting = feedbackMeeting(mentor(mentorId));
+		meeting.setStatus(MeetingStatus.CANCELLED);
+
+		assertNeitherSideCanRate(meeting, "İptal edilen bir görüşme değerlendirilemez.");
+	}
+
+	private void assertNeitherSideCanRate(Meeting meeting, String message) {
+		AppUser mentee = menteeOf(organization());
+		AppUser itsMentor = meeting.getMentor();
+		when(domainLookupService.requireMeeting(meeting.getId())).thenReturn(meeting);
+		for (AppUser author : List.of(itsMentor, mentee)) {
+			when(domainLookupService.requireUser(author.getId())).thenReturn(author);
+
+			assertThatThrownBy(() -> meetingService.submitFeedback(meeting.getId(), author.getId(),
+					new SubmitMeetingFeedbackRequest(List.of(5, 5, 5), List.of())))
+					.isInstanceOf(InvalidRequestException.class)
+					.hasMessage(message);
+		}
 		verify(meetingFeedbackRepository, never()).saveAndFlush(any(MeetingFeedback.class));
 		verifyNoInteractions(eventPublisher);
 	}
