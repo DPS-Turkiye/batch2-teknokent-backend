@@ -93,15 +93,6 @@ public class MeetingRecordingFinisher {
 		});
 	}
 
-	/** The bot's leaving closes every meeting in the room; one that only borrowed the room gets no notes. */
-	private List<UUID> withoutMeetingsInAnotherTeamsRoom(List<UUID> meetingIds) {
-		Set<UUID> borrowing = meetingRepository.findAllById(meetingIds).stream()
-				.filter(meeting -> MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
-				.map(Meeting::getId)
-				.collect(Collectors.toSet());
-		return meetingIds.stream().filter(id -> !borrowing.contains(id)).toList();
-	}
-
 	void finish(List<UUID> meetingIds, String platform, String nativeMeetingId, Duration flushWait) {
 		List<TranscriptSegmentResponse> raw = flushWait.isZero() || flushWait.isNegative()
 				? readTranscript(platform, nativeMeetingId)
@@ -142,6 +133,15 @@ public class MeetingRecordingFinisher {
 		if (stored) {
 			notifyNotesReady(meetingIds);
 		}
+	}
+
+	/** The bot's leaving closes every meeting in the room; one that only borrowed the room gets no notes. */
+	private List<UUID> withoutMeetingsInAnotherTeamsRoom(List<UUID> meetingIds) {
+		Set<UUID> borrowing = meetingRepository.findAllById(meetingIds).stream()
+				.filter(meeting -> MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
+				.map(Meeting::getId)
+				.collect(Collectors.toSet());
+		return meetingIds.stream().filter(id -> !borrowing.contains(id)).toList();
 	}
 
 	/** The provider's segments, or null when it could not be read. */
