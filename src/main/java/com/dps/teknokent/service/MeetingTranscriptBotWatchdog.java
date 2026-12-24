@@ -38,7 +38,7 @@ public class MeetingTranscriptBotWatchdog {
 	 * The provider stamps a bot a moment before the send returns and the meeting is marked, so this much earlier
 	 * counts.
 	 */
-	static final Duration SEND_CLOCK_SKEW = Duration.ofMinutes(2);
+	private static final Duration SEND_CLOCK_SKEW = Duration.ofMinutes(2);
 	/**
 	 * How a bot leaves a room nobody has spoken in yet: alone too long, nobody came, or it never got in. Being
 	 * removed or refused by someone in the call is left alone, so the bot does not knock again.

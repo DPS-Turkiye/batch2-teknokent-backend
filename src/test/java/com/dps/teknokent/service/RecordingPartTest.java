@@ -1,0 +1,97 @@
+package com.dps.teknokent.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.entity.Meeting;
+import com.dps.teknokent.repository.MeetingRepository;
+
+class RecordingPartTest {
+
+	private static final String ROOM = "aaa-bbbb-ccc";
+	private static final Instant START = Instant.parse("2026-12-09T07:00:00Z");
+	private static final Instant NOW = START.plus(Duration.ofHours(3));
+
+	private final MeetingRepository meetingRepository = mock(MeetingRepository.class);
+
+	@Test
+	void aMeetingAloneInItsRoomKeepsEverythingEvenWhatWasSaidEarlyOrHasNoTime() {
+		RecordingPart part = part(meeting(START), meeting(START.plus(Duration.ofDays(7))));
+
+		assertThat(part.covers(at(Duration.ofMinutes(-10)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(100)))).isTrue();
+		assertThat(part.covers(12.5)).isTrue();
+		assertThat(part.covers(null)).isTrue();
+	}
+
+	@Test
+	void theNextMeetingsStartEndsThePart() {
+		RecordingPart part = part(meeting(START), meeting(START.plus(Duration.ofHours(1))),
+				meeting(START.plus(Duration.ofHours(2))));
+
+		assertThat(part.covers(at(Duration.ofMinutes(59)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(60)))).isFalse();
+	}
+
+	@Test
+	void afterAnotherMeetingThePartBeginsAtItsOwnStart() {
+		RecordingPart part = part(meeting(START.minus(Duration.ofHours(1))), meeting(START));
+
+		assertThat(part.covers(at(Duration.ofSeconds(-1)))).isFalse();
+		assertThat(part.covers(at(Duration.ZERO))).isTrue();
+	}
+
+	@Test
+	void wordsWithoutAUsableTimeAreLeftOutOfASharedRecording() {
+		RecordingPart part = part(meeting(START), meeting(START.plus(Duration.ofHours(1))));
+
+		assertThat(part.covers(12.5)).isFalse();
+		assertThat(part.covers(null)).isFalse();
+	}
+
+	@Test
+	void lastWeeksRecordingInTheRoomIsNeverPartOfThisMeeting() {
+		RecordingPart part = part(meeting(START.minus(Duration.ofDays(7))), meeting(START));
+
+		assertThat(part.covers(at(Duration.ofDays(-7)))).isFalse();
+		assertThat(part.covers(at(Duration.ofMinutes(-10)))).isTrue();
+	}
+
+	@Test
+	void aCancelledMeetingCopiesOfTheSessionAndOtherRoomsCutNothing() {
+		Meeting cancelled = meeting(START.plus(Duration.ofMinutes(30)));
+		cancelled.setStatus(MeetingStatus.CANCELLED);
+		Meeting otherRoom = meeting(START.plus(Duration.ofMinutes(30)));
+		otherRoom.setMeetLink("https://meet.google.com/ddd-eeee-fff");
+
+		RecordingPart part = part(meeting(START), meeting(START), cancelled, otherRoom);
+
+		assertThat(part.shared()).isFalse();
+		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
+	}
+
+	private RecordingPart part(Meeting... inTheRoom) {
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase(ROOM)).thenReturn(List.of(inTheRoom));
+		return RecordingPart.of(START, ROOM, meetingRepository, NOW);
+	}
+
+	private static Meeting meeting(Instant start) {
+		Meeting meeting = new Meeting();
+		meeting.setMeetLink("https://meet.google.com/" + ROOM);
+		meeting.setStatus(MeetingStatus.COMPLETED);
+		meeting.setScheduledAt(start);
+		return meeting;
+	}
+
+	private static double at(Duration afterStart) {
+		return START.plus(afterStart).getEpochSecond();
+	}
+}

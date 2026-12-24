@@ -70,7 +70,8 @@ class MeetingRecordingFinisherTest {
 	@BeforeEach
 	void setUp() {
 		when(transcriptCleanupService.clean(any())).thenAnswer(call -> call.getArgument(0));
-		when(assistantService.getTranscript("google_meet", ROOM)).thenReturn(new TranscriptResponse(heard));
+		when(assistantService.getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class)))
+				.thenReturn(new TranscriptResponse(heard));
 		when(assistantService.generateMeetingReport(heard)).thenReturn(report());
 		when(shareService.storeGeneratedTranscript(any(), any())).thenReturn(true);
 		when(shareService.storeGeneratedReport(any(), any())).thenReturn(true);
@@ -95,7 +96,8 @@ class MeetingRecordingFinisherTest {
 
 	@Test
 	void tellsNobodyWhenTheBotHeardNothing() {
-		when(assistantService.getTranscript("google_meet", ROOM)).thenReturn(new TranscriptResponse(List.of()));
+		when(assistantService.getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class)))
+				.thenReturn(new TranscriptResponse(List.of()));
 
 		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
 				Duration.ZERO);
@@ -169,19 +171,20 @@ class MeetingRecordingFinisherTest {
 	void readsAJustStoppedBotsTranscriptUntilItStopsGrowing() {
 		List<TranscriptSegmentResponse> more = List.of(heard.get(0),
 				new TranscriptSegmentResponse("s2", "Nihan", "Görüşürüz", "00:40"));
-		when(assistantService.getTranscript("google_meet", ROOM)).thenReturn(new TranscriptResponse(heard),
+		when(assistantService.getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class))).thenReturn(
+				new TranscriptResponse(heard),
 				new TranscriptResponse(more), new TranscriptResponse(more));
 
 		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(List.of(meeting.getId()), "google_meet", ROOM,
 				Duration.ofMillis(2));
 
-		verify(assistantService, times(3)).getTranscript("google_meet", ROOM);
+		verify(assistantService, times(3)).getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class));
 		verify(shareService).storeGeneratedTranscript(meeting.getId(), more);
 	}
 
 	@Test
 	void readsAgainWhenAJustStoppedBotsFirstReadIsEmptyOrFails() {
-		when(assistantService.getTranscript("google_meet", ROOM))
+		when(assistantService.getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class)))
 				.thenThrow(new IllegalStateException("provider busy"))
 				.thenReturn(new TranscriptResponse(List.of()), new TranscriptResponse(heard));
 
@@ -193,7 +196,8 @@ class MeetingRecordingFinisherTest {
 
 	@Test
 	void storesNothingWhenTheTranscriptCannotBeRead() {
-		when(assistantService.getTranscript("google_meet", ROOM)).thenThrow(new IllegalStateException("down"));
+		when(assistantService.getTranscript(eq("google_meet"), eq(ROOM), any(RecordingPart.class)))
+				.thenThrow(new IllegalStateException("down"));
 
 		finisher(TestAiFeatures.allOn(), Runnable::run).finish(List.of(meeting.getId()), "google_meet", ROOM,
 				Duration.ZERO);
@@ -245,7 +249,7 @@ class MeetingRecordingFinisherTest {
 	void doesNothingWhenNoMeetingWasClosed() {
 		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(List.of(), "google_meet", ROOM, Duration.ZERO);
 
-		verify(assistantService, never()).getTranscript(any(), any());
+		verify(assistantService, never()).getTranscript(any(), any(), any(RecordingPart.class));
 	}
 
 	private MeetingRecordingFinisher finisher(AiFeatures aiFeatures, Executor executor) {
