@@ -2,6 +2,8 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -92,6 +94,10 @@ class SharedRoomRecordingTest {
 
 		assertThat(transcriptOf(first)).contains("Birinci takımın sırrı").doesNotContain("İkinci");
 		assertThat(transcriptOf(second)).contains("İkinci takımın sırrı").doesNotContain("Birinci");
+		verify(reports).generate(argThat(lines -> lines.size() == 1 && "Birinci takımın sırrı".equals(lines.getFirst()
+				.text())));
+		verify(reports).generate(argThat(lines -> lines.size() == 1 && "İkinci takımın sırrı".equals(lines.getFirst()
+				.text())));
 	}
 
 	@Test
@@ -99,6 +105,14 @@ class SharedRoomRecordingTest {
 		assertThat(assistantService.getTranscript(secondMember.getId(), "google_meet", ROOM).segments())
 				.singleElement()
 				.satisfies(line -> assertThat(line.text()).isEqualTo("İkinci takımın sırrı"));
+	}
+
+	@Test
+	void theSecondTeamReadsNothingOfTheFirstWhileItWaitsForItsStart() {
+		second.setScheduledAt(Instant.now().plus(3, ChronoUnit.MINUTES));
+		meetingRepository.save(second);
+
+		assertThat(assistantService.getTranscript(secondMember.getId(), "google_meet", ROOM).segments()).isEmpty();
 	}
 
 	private String transcriptOf(Meeting meeting) {

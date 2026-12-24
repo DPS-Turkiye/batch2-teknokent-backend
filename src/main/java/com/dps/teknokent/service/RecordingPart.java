@@ -6,7 +6,6 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
-import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
@@ -19,8 +18,10 @@ import com.dps.teknokent.repository.MeetingRepository;
 record RecordingPart(@Nullable Instant from, @Nullable Instant until, boolean shared) {
 
 	static final RecordingPart WHOLE = new RecordingPart(null, null, false);
-	/** No bot stays longer: what was said earlier than this before a session is another recording. */
+	/** No bot stays longer, so a session further back cannot be in the same recording. */
 	private static final Duration ONE_BOT_AT_MOST = Duration.ofHours(12);
+	/** Bots come minutes before the start; anything said earlier than this is an older recording in the room. */
+	private static final Duration EARLIEST_BOT = Duration.ofHours(1);
 	/** Vexa 0.12 sends each start as Unix seconds; older versions sent seconds since the meeting began. */
 	static final double EPOCH_SECONDS_FLOOR = 1_000_000_000d;
 
@@ -29,14 +30,15 @@ record RecordingPart(@Nullable Instant from, @Nullable Instant until, boolean sh
 			Instant now) {
 		List<Instant> begun = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
 				.filter(meeting -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
-				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
+				.filter(meeting -> !meeting.didNotTakePlace())
 				.map(Meeting::getScheduledAt)
 				.filter(start -> !start.isAfter(now))
 				.toList();
-		Instant earliest = startsAt.minus(ONE_BOT_AT_MOST);
-		boolean afterAnother = begun.stream().anyMatch(start -> start.isBefore(startsAt) && start.isAfter(earliest));
+		boolean afterAnother = begun.stream().anyMatch(start -> start.isBefore(startsAt)
+				&& start.isAfter(startsAt.minus(ONE_BOT_AT_MOST)));
 		Instant next = begun.stream().filter(start -> start.isAfter(startsAt)).min(Instant::compareTo).orElse(null);
-		return new RecordingPart(afterAnother ? startsAt : earliest, next, afterAnother || next != null);
+		return new RecordingPart(afterAnother ? startsAt : startsAt.minus(EARLIEST_BOT), next,
+				afterAnother || next != null);
 	}
 
 	/** Words without a usable time cannot be told apart, so a shared recording leaves them out. */

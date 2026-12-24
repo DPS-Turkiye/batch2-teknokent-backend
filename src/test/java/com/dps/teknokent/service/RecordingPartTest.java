@@ -58,21 +58,24 @@ class RecordingPartTest {
 	}
 
 	@Test
-	void lastWeeksRecordingInTheRoomIsNeverPartOfThisMeeting() {
+	void anOlderRecordingInTheRoomIsNeverPartOfThisMeeting() {
 		RecordingPart part = part(meeting(START.minus(Duration.ofDays(7))), meeting(START));
 
 		assertThat(part.covers(at(Duration.ofDays(-7)))).isFalse();
+		assertThat(part.covers(at(Duration.ofHours(-4)))).isFalse();
 		assertThat(part.covers(at(Duration.ofMinutes(-10)))).isTrue();
 	}
 
 	@Test
-	void aCancelledMeetingCopiesOfTheSessionAndOtherRoomsCutNothing() {
+	void aMeetingThatDidNotTakePlaceCopiesOfTheSessionAndOtherRoomsCutNothing() {
 		Meeting cancelled = meeting(START.plus(Duration.ofMinutes(30)));
 		cancelled.setStatus(MeetingStatus.CANCELLED);
+		Meeting noShow = meeting(START.plus(Duration.ofMinutes(30)));
+		noShow.markNoShow(NOW, null);
 		Meeting otherRoom = meeting(START.plus(Duration.ofMinutes(30)));
 		otherRoom.setMeetLink("https://meet.google.com/ddd-eeee-fff");
 
-		RecordingPart part = part(meeting(START), meeting(START), cancelled, otherRoom);
+		RecordingPart part = part(meeting(START), meeting(START), cancelled, noShow, otherRoom);
 
 		assertThat(part.shared()).isFalse();
 		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
