@@ -15,6 +15,7 @@ public class MeetingTranscriptBotScheduler {
 
 	private final MeetingTranscriptBotDispatcher dispatcher;
 	private final MeetingTranscriptBotWatchdog watchdog;
+	private final MeetingRecordingService recordingService;
 
 	@Scheduled(fixedDelayString = "${meeting.transcript-bot.interval-ms:30000}")
 	public void dispatchDueTranscriptBots() {
@@ -22,5 +23,6 @@ public class MeetingTranscriptBotScheduler {
 		dispatcher.dispatchDueMeetings(now);
 		watchdog.closeFinishedMeetings(now);
 		watchdog.recallCancelledBots(now);
+		recordingService.collectWaiting();
 	}
 }
