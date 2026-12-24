@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -84,7 +85,21 @@ public class MeetingRecordingFinisher {
 		if (meetingIds.isEmpty()) {
 			return;
 		}
-		reportExecutor.execute(() -> finish(meetingIds, platform, nativeMeetingId, flushWait));
+		reportExecutor.execute(() -> {
+			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds);
+			if (!entitled.isEmpty()) {
+				finish(entitled, platform, nativeMeetingId, flushWait);
+			}
+		});
+	}
+
+	/** The bot's leaving closes every meeting in the room; one that only borrowed the room gets no notes. */
+	private List<UUID> withoutMeetingsInAnotherTeamsRoom(List<UUID> meetingIds) {
+		Set<UUID> borrowing = meetingRepository.findAllById(meetingIds).stream()
+				.filter(meeting -> MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
+				.map(Meeting::getId)
+				.collect(Collectors.toSet());
+		return meetingIds.stream().filter(id -> !borrowing.contains(id)).toList();
 	}
 
 	void finish(List<UUID> meetingIds, String platform, String nativeMeetingId, Duration flushWait) {

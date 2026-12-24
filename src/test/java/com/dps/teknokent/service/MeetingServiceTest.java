@@ -1997,9 +1997,12 @@ class MeetingServiceTest {
 	void aTeamsOwnMeetingLosesItsLinkWhenAnotherTeamsMeetingUsesTheRoom() {
 		inTheRoomOfAnImport(namedOrganization(UUID.randomUUID(), "Başka"), MeetingStatus.SCHEDULED);
 
-		meetingService.create(mentorId, plannedBy(null, null, null));
+		meetingService.create(mentorId, new CreateMeetingRequest(null, null, Instant.parse("2099-09-15T16:00:00Z"), 45,
+				"Gündem", null, null, "https://meet.google.com/abc-defg-hij", MeetingStatus.SCHEDULED, true, null));
 
-		assertThat(savedMeetings(1).getFirst().getMeetLink()).isNull();
+		Meeting saved = savedMeetings(1).getFirst();
+		assertThat(saved.getMeetLink()).isNull();
+		assertThat(saved.isTranscribeRequested()).as("holds no bot it can never be sent").isFalse();
 	}
 
 	@Test

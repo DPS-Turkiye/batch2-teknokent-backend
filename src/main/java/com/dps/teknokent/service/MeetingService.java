@@ -299,6 +299,7 @@ public class MeetingService {
 		}
 		if (mentor == null && anotherTeamUsesItsRoom(meeting)) {
 			meeting.setMeetLink(null);
+			meeting.setTranscribeRequested(false);
 		}
 		copyBotDispatchIfSameLink(meeting);
 		mentorCalendar.requireFree(meeting);

@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
@@ -56,6 +57,9 @@ final class MeetingRooms {
 				}
 			}
 		}
+		// A team can start its own meeting in any room at any time, which makes it no copy of another team's.
+		room.values().removeIf(mate -> !mate.getId().equals(meeting.getId()) && !sameTeam(meeting, mate)
+				&& (meeting.getMentor() == null || mate.getMentor() == null));
 		return List.copyOf(room.values());
 	}
 
@@ -71,6 +75,23 @@ final class MeetingRooms {
 	static boolean sameTeam(Meeting one, Meeting other) {
 		return one.getOrganization() != null && other.getOrganization() != null
 				&& one.getOrganization().getId().equals(other.getOrganization().getId());
+	}
+
+	/** A team's own meeting, without a mentor, in a room where a mentor meets another team: it gets nothing of it. */
+	static boolean isInAnotherTeamsRoom(Meeting meeting, List<Meeting> room) {
+		return meeting.getMentor() == null && room.stream()
+				.anyMatch(other -> other.getMentor() != null && !sameTeam(meeting, other));
+	}
+
+	static boolean isInAnotherTeamsRoom(Meeting meeting, MeetingRepository meetingRepository) {
+		String nativeId = nativeMeetingId(meeting);
+		if (meeting.getMentor() != null || nativeId == null) {
+			return false;
+		}
+		return isInAnotherTeamsRoom(meeting, meetingRepository.findByMeetLinkContainingIgnoreCase(nativeId).stream()
+				.filter(other -> other.getStatus() != MeetingStatus.CANCELLED)
+				.filter(other -> nativeId.equalsIgnoreCase(nativeMeetingId(other)))
+				.toList());
 	}
 
 	/** From when its bot may be sent until its slot, with the grace, is over. */
