@@ -297,6 +297,9 @@ public class MeetingService {
 					? resolveAcceptedMentorship(organization, mentor, request.agenda())
 					: unusedAcceptedRequest(organization, mentor).orElse(null));
 		}
+		if (mentor == null && anotherTeamUsesItsRoom(meeting)) {
+			meeting.setMeetLink(null);
+		}
 		copyBotDispatchIfSameLink(meeting);
 		mentorCalendar.requireFree(meeting);
 		transcriptBotCapacity.requireSlot(meeting);
@@ -308,6 +311,18 @@ public class MeetingService {
 			documentRequestService.saveTitlesOnMeeting(saved, mentor, request.requestedDocuments());
 		}
 		return saved;
+	}
+
+	/**
+	 * A meeting's link opens its room's transcript, report and bot, and no mentor vouches for a team's own meeting. The
+	 * meeting is kept without the link rather than refused: the calendar import brings in events in a mentor's room.
+	 */
+	private boolean anotherTeamUsesItsRoom(Meeting meeting) {
+		String room = MeetingRooms.nativeMeetingId(meeting);
+		return room != null && meetingRepository.findByMeetLinkContainingIgnoreCase(room).stream()
+				.filter(other -> other.getStatus() != MeetingStatus.CANCELLED)
+				.filter(other -> room.equalsIgnoreCase(MeetingRooms.nativeMeetingId(other)))
+				.anyMatch(other -> !MeetingRooms.sameTeam(meeting, other));
 	}
 
 	private void notifyOrgMentees(Meeting meeting) {

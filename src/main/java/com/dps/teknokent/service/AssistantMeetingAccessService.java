@@ -102,10 +102,17 @@ public class AssistantMeetingAccessService {
 	}
 
 	private List<Meeting> meetingsOn(String code) {
-		return meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
+		List<Meeting> meetings = meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.filter(meeting -> code.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.toList();
+		return meetings.stream().filter(meeting -> !isInAnotherTeamsRoom(meeting, meetings)).toList();
+	}
+
+	/** A team's own meeting, without a mentor, in a room where a mentor meets another team: it opens nothing there. */
+	private static boolean isInAnotherTeamsRoom(Meeting meeting, List<Meeting> room) {
+		return meeting.getMentor() == null && room.stream()
+				.anyMatch(other -> other.getMentor() != null && !MeetingRooms.sameTeam(meeting, other));
 	}
 
 	private List<Meeting> currentSession(List<Meeting> meetings) {

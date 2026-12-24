@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -1989,6 +1990,45 @@ class MeetingServiceTest {
 
 		verify(meetingRepository, never()).save(any(Meeting.class));
 		verifyNoInteractions(mentorMeetingTargets);
+	}
+
+	// A link opens its room's live transcript and report, and the calendar import saves whatever link an event has.
+	@Test
+	void aTeamsOwnMeetingLosesItsLinkWhenAnotherTeamsMeetingUsesTheRoom() {
+		inTheRoomOfAnImport(namedOrganization(UUID.randomUUID(), "Başka"), MeetingStatus.SCHEDULED);
+
+		meetingService.create(mentorId, plannedBy(null, null, null));
+
+		assertThat(savedMeetings(1).getFirst().getMeetLink()).isNull();
+	}
+
+	@Test
+	void aTeamsOwnMeetingKeepsItsLinkInItsOwnRoomOrAfterACancelledMeeting() {
+		Organization own = inTheRoomOfAnImport(null, MeetingStatus.SCHEDULED);
+		meetingService.create(mentorId, plannedBy(null, null, null));
+
+		inTheRoomOfAnImport(namedOrganization(UUID.randomUUID(), "Başka"), MeetingStatus.CANCELLED);
+		meetingService.create(mentorId, plannedBy(null, own.getId(), null));
+
+		assertThat(savedMeetings(2)).extracting(Meeting::getMeetLink)
+				.containsOnly("https://meet.google.com/abc-defg-hij");
+	}
+
+	/** The caller's team, with one meeting already in the room: another team's, or their own when none is given. */
+	private Organization inTheRoomOfAnImport(@Nullable Organization otherTeam, MeetingStatus status) {
+		Organization own = namedOrganization(organizationId, "Kendi");
+		AppUser member = namedUser(mentorId, "Ayşe", UserRole.MENTEE);
+		member.setOrganization(own);
+		when(domainLookupService.requireUser(mentorId)).thenReturn(member);
+		when(domainLookupService.requireOrganization(organizationId)).thenReturn(own);
+		lenient().when(meetingRepository.save(any(Meeting.class))).thenAnswer(call -> call.getArgument(0));
+		Meeting there = new Meeting();
+		there.setId(UUID.randomUUID());
+		there.setOrganization(otherTeam == null ? own : otherTeam);
+		there.setStatus(status);
+		there.setMeetLink("https://meet.google.com/ABC-defg-hij?authuser=1");
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase("abc-defg-hij")).thenReturn(List.of(there));
+		return own;
 	}
 
 	@Test

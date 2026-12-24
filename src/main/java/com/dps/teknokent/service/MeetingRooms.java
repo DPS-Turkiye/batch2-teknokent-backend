@@ -68,6 +68,11 @@ final class MeetingRooms {
 				.orElse(null);
 	}
 
+	static boolean sameTeam(Meeting one, Meeting other) {
+		return one.getOrganization() != null && other.getOrganization() != null
+				&& one.getOrganization().getId().equals(other.getOrganization().getId());
+	}
+
 	/** From when its bot may be sent until its slot, with the grace, is over. */
 	static boolean withinBotWindow(Meeting meeting, Instant now) {
 		Instant start = meeting.getScheduledAt();
