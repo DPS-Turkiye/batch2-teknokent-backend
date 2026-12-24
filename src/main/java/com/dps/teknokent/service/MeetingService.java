@@ -668,6 +668,7 @@ public class MeetingService {
 		Meeting meeting = meetingRepository.findLiveByMentorshipRequestId(request.getId()).orElse(null);
 		BotSlot before = meeting == null ? null : BotSlot.of(meeting);
 		CalendarSlot calendarBefore = meeting == null ? null : CalendarSlot.of(meeting);
+		LiveRecording recording = meeting == null ? null : liveRecording(meeting, logRequest.status());
 		if (meeting == null) {
 			meeting = Meeting.forLoggedEntry(
 					request,
@@ -723,6 +724,7 @@ public class MeetingService {
 		}
 		Meeting saved = meetingRepository.saveAndFlush(meeting);
 		documentRequestService.copyFromRequestToMeeting(request, saved);
+		endWithItsMeetings(recording);
 		return MeetingResponse.fromEntity(saved);
 	}
 
@@ -762,6 +764,7 @@ public class MeetingService {
 		if (request.status() != null && meeting.getStatus() == MeetingStatus.CANCELLED) {
 			throw new ConflictException(Texts.forRequest("error.meetingCancelled"));
 		}
+		LiveRecording recording = liveRecording(meeting, request.status());
 		if (request.notes() != null) {
 			meeting.setNotes(request.notes());
 		}
@@ -802,7 +805,51 @@ public class MeetingService {
 			}
 			meetingRepository.saveAll(room);
 		}
+		endWithItsMeetings(recording);
 		return MeetingResponse.fromEntity(meetingRepository.saveAndFlush(meeting));
+	}
+
+	/** The room a bot is recording and the open copies of the session in it. */
+	private record LiveRecording(MeetingUrlParser.Parsed room, Instant startsAt, Instant botSentAt,
+			List<Meeting> meetings) {
+	}
+
+	/**
+	 * What completing this meeting ends, or null when no bot records it. Read before the save changes anything: the
+	 * bot sits in the room of the old link, and {@link #update} marks every completed meeting as sent a bot.
+	 */
+	private @Nullable LiveRecording liveRecording(Meeting meeting, @Nullable MeetingStatus newStatus) {
+		MeetingUrlParser.Parsed room = MeetingUrlParser.tryParse(meeting.getMeetLink()).orElse(null);
+		if (newStatus != MeetingStatus.COMPLETED || room == null) {
+			return null;
+		}
+		Instant now = clock.instant();
+		List<Meeting> open = roommates(meeting).stream()
+				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED && !mate.getScheduledAt().isAfter(now))
+				.filter(mate -> room.nativeMeetingId().equalsIgnoreCase(MeetingRooms.nativeMeetingId(mate)))
+				.toList();
+		return open.stream()
+				.filter(Meeting::isTranscribeRequested)
+				.map(Meeting::getBotDispatchedAt)
+				.filter(Objects::nonNull)
+				.min(Comparator.naturalOrder())
+				.map(sentAt -> new LiveRecording(room, meeting.getScheduledAt(), sentAt, open))
+				.orElse(null);
+	}
+
+	/**
+	 * One bot records the whole session, so its other copies end with it, as when the mentor ends the recording. The
+	 * bot itself is stopped after the commit ({@link MeetingRecordingService#onCompleted}).
+	 */
+	private void endWithItsMeetings(@Nullable LiveRecording recording) {
+		if (recording == null) {
+			return;
+		}
+		recording.meetings().forEach(mate -> mate.setStatus(MeetingStatus.COMPLETED));
+		meetingRepository.saveAll(recording.meetings());
+		eventPublisher.publishEvent(new RecordingCompletedEvent(recording.room().platform(),
+				recording.room().nativeMeetingId(), recording.startsAt(), recording.botSentAt(),
+				recording.meetings().stream().map(Meeting::getId).toList()));
 	}
 
 	@Transactional

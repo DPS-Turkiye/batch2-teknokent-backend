@@ -449,6 +449,78 @@ class MeetingServiceTest {
 				any());
 	}
 
+	private Meeting recordedNow(MentorshipRequest request, Instant at) {
+		Meeting meeting = Meeting.forLoggedEntry(request, at, 45, null, null, null, MeetingStatus.SCHEDULED,
+				"https://meet.google.com/abc-defg-hij", true);
+		meeting.setId(UUID.randomUUID());
+		meeting.setBotDispatchedAt(at.minus(2, ChronoUnit.MINUTES));
+		return meeting;
+	}
+
+	private void saving(Meeting meeting) {
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
+	}
+
+	private static UpdateMeetingRequest completedWithLink(String meetLink) {
+		return new UpdateMeetingRequest(null, null, MeetingStatus.COMPLETED, null, meetLink, null);
+	}
+
+	@Test
+	void loggingARecordedGroupSessionAsCompletedEndsEveryOpenCopyWithTheirOneBot() {
+		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
+		MentorshipRequest request = acceptedRequest();
+		Meeting meeting = recordedNow(request, at);
+		Meeting otherTeam = recordedNow(request, at);
+		Meeting cancelledSeat = recordedNow(request, at);
+		cancelledSeat.setStatus(MeetingStatus.CANCELLED);
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(meeting));
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase("abc-defg-hij"))
+				.thenReturn(List.of(meeting, otherTeam, cancelledSeat));
+		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
+
+		meetingService.logMeeting(requestId, new LogMeetingRequest(mentorId, at, 45, null, null, null,
+				MeetingStatus.COMPLETED, null, null));
+
+		assertThat(otherTeam.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+		assertThat(cancelledSeat.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
+		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
+				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId(), otherTeam.getId())));
+	}
+
+	@Test
+	void completingAMeetingAndChangingItsLinkEndsTheRecordingInTheRoomItWasIn() {
+		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
+		Meeting meeting = recordedNow(acceptedRequest(), at);
+
+		saving(meeting);
+
+		meetingService.update(meeting.getId(), admin(), completedWithLink("https://meet.google.com/zzz-zzzz-zzz"));
+
+		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
+				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId())));
+	}
+
+	@Test
+	void completingAMeetingWithNothingBeingRecordedAsksNoBotToLeave() {
+		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
+		Meeting botNeverSent = recordedNow(acceptedRequest(), at);
+		botNeverSent.setBotDispatchedAt(null);
+		Meeting notRecorded = recordedNow(acceptedRequest(), at);
+		notRecorded.setTranscribeRequested(false);
+		Meeting alreadyFinished = recordedNow(acceptedRequest(), at);
+		alreadyFinished.setStatus(MeetingStatus.COMPLETED);
+
+		for (Meeting meeting : List.of(botNeverSent, notRecorded, alreadyFinished)) {
+			saving(meeting);
+			meetingService.update(meeting.getId(), admin(), completedWithLink(null));
+			assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
+		}
+
+		verifyNoInteractions(eventPublisher);
+	}
+
 	private LogMeetingRequest logRequest(UUID callerMentorId) {
 		return new LogMeetingRequest(
 				callerMentorId, Instant.now().minus(1, ChronoUnit.DAYS), 45, "Gündem", "Notlar", "Sonuçlar",
