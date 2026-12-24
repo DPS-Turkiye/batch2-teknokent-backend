@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.Edition;
+import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
 import com.dps.teknokent.domain.StartupSector;
@@ -45,6 +46,7 @@ import com.dps.teknokent.dto.requests.NewCoordinatorInput;
 import com.dps.teknokent.dto.requests.ReplaceProgramPhasesRequest;
 import com.dps.teknokent.dto.requests.TeamInviteInput;
 import com.dps.teknokent.dto.responses.CoordinatorMentorshipResponse;
+import com.dps.teknokent.dto.responses.ProgramTeamDetailResponse.ClosableRequest;
 import com.dps.teknokent.dto.responses.ProgramTeamResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Institution;
@@ -94,6 +96,8 @@ class ProgramLaunchServiceTest {
 	private AdminCoordinatorService adminCoordinatorService;
 	@Mock
 	private InstitutionService institutionService;
+	@Mock
+	private MentorshipRequestClosureService requestClosureService;
 	@Spy
 	private EditionService editionService = new EditionService("TEKNOKENT");
 
@@ -411,6 +415,9 @@ class ProgramLaunchServiceTest {
 		when(ours.organizationId()).thenReturn(atlas.getId());
 		when(theirs.organizationId()).thenReturn(UUID.randomUUID());
 		when(mentorshipService.list(ELIF, programId)).thenReturn(List.of(ours, theirs));
+		ClosableRequest closable = new ClosableRequest(UUID.randomUUID(), "Mert Aydın", "Satış",
+				MentorshipRequestStatus.PENDING, Instant.now(), null);
+		when(requestClosureService.closableRequests(programId, atlas.getId())).thenReturn(List.of(closable));
 
 		var detail = service.teamDetail(ELIF, programId, atlas.getId());
 
@@ -418,6 +425,7 @@ class ProgramLaunchServiceTest {
 		assertThat(detail.code()).isEqualTo("METUSTARS-A82K");
 		assertThat(detail.members()).hasSize(1);
 		assertThat(detail.mentorships()).containsExactly(ours);
+		assertThat(detail.closableRequests()).containsExactly(closable);
 		assertThatThrownBy(() -> service.teamDetail(ELIF, programId, UUID.randomUUID()))
 				.isInstanceOf(com.dps.teknokent.exception.ResourceNotFoundException.class);
 	}

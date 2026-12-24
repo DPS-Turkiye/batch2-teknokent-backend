@@ -76,6 +76,7 @@ public class ProgramLaunchService {
 	private final AdminCoordinatorService adminCoordinatorService;
 	private final EditionService editionService;
 	private final InstitutionService institutionService;
+	private final MentorshipRequestClosureService requestClosureService;
 
 	/** An admin creates every program as a draft (Taslak) with its coordinators; launching is a separate step. */
 	@Transactional
@@ -291,7 +292,8 @@ public class ProgramLaunchService {
 				members,
 				mentorshipService.list(actorId, programId).stream()
 						.filter(row -> organizationId.equals(row.organizationId()))
-						.toList());
+						.toList(),
+				requestClosureService.closableRequests(programId, organizationId));
 	}
 
 	private static ProgramTeamDetailResponse.Person person(AppUser user) {

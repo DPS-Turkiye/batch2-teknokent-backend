@@ -38,6 +38,7 @@ import com.dps.teknokent.dto.requests.UpdatePlannedSessionsRequest;
 import com.dps.teknokent.dto.requests.WithdrawMentorshipRequest;
 import com.dps.teknokent.dto.responses.MentorshipRequestResponse;
 import com.dps.teknokent.service.MeetingService;
+import com.dps.teknokent.service.MentorshipRequestClosureService;
 import com.dps.teknokent.service.MentorshipRequestService;
 
 @WebMvcTest(MentorshipRequestController.class)
@@ -52,6 +53,9 @@ class MentorshipRequestControllerTest {
 
 	@MockitoBean
 	private MeetingService meetingService;
+
+	@MockitoBean
+	private MentorshipRequestClosureService requestClosureService;
 
 	@Test
 	void requiresAuthenticationForList() throws Exception {
@@ -416,5 +420,24 @@ class MentorshipRequestControllerTest {
 					.andExpect(status().isUnauthorized());
 		}
 		verifyNoInteractions(mentorshipRequestService, meetingService);
+	}
+
+	@Test
+	void closesARequestAsTheSignedInCoordinatorOnlyWithAReason() throws Exception {
+		UUID signedIn = UUID.randomUUID();
+		UUID requestId = UUID.randomUUID();
+		String path = "/api/mentorship-requests/" + requestId + "/close";
+
+		mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"Yanlış\"}"))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post(path).with(signedInAs(signedIn, UserRole.COORDINATOR))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"  \"}"))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(requestClosureService);
+
+		mockMvc.perform(post(path).with(signedInAs(signedIn, UserRole.COORDINATOR))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reason\": \"Yanlış\"}"))
+				.andExpect(status().isNoContent());
+		verify(requestClosureService).closeByStaff(requestId, signedIn, "Yanlış");
 	}
 }

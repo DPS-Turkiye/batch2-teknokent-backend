@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.dps.teknokent.domain.MentorshipWorkspaceTab;
 import com.dps.teknokent.dto.requests.AcceptProposedSlotRequest;
 import com.dps.teknokent.dto.requests.ActorRequest;
+import com.dps.teknokent.dto.requests.CloseMentorshipRequest;
 import com.dps.teknokent.dto.requests.CreateMentorshipRequestSubmission;
 import com.dps.teknokent.dto.requests.DecideMentorshipRequest;
 import com.dps.teknokent.dto.requests.LogMeetingRequest;
@@ -35,6 +36,7 @@ import com.dps.teknokent.dto.responses.MentorshipRequestResponse;
 import com.dps.teknokent.dto.responses.PageResponse;
 import com.dps.teknokent.security.CurrentActor;
 import com.dps.teknokent.service.MeetingService;
+import com.dps.teknokent.service.MentorshipRequestClosureService;
 import com.dps.teknokent.service.MentorshipRequestService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -54,6 +56,7 @@ public class MentorshipRequestController {
 
 	private final MentorshipRequestService mentorshipRequestService;
 	private final MeetingService meetingService;
+	private final MentorshipRequestClosureService requestClosureService;
 
 	@GetMapping
 	public List<MentorshipRequestResponse> findAll(
@@ -146,6 +149,13 @@ public class MentorshipRequestController {
 			@RequestBody(required = false) @Nullable WithdrawMentorshipRequest withdrawal) {
 		return mentorshipRequestService.withdraw(id, new WithdrawMentorshipRequest(
 				CurrentActor.resolve(withdrawal == null ? null : withdrawal.requesterId())));
+	}
+
+	/** A coordinator of the request's program or an admin closes a request made by mistake. */
+	@PostMapping("/{id}/close")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void close(@PathVariable UUID id, @Valid @RequestBody CloseMentorshipRequest request) {
+		requestClosureService.closeByStaff(id, CurrentActor.resolve(null), request.reason());
 	}
 
 	@GetMapping("/{id}/availability")

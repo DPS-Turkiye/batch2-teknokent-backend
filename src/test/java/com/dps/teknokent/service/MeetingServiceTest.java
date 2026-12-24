@@ -91,6 +91,8 @@ class MeetingServiceTest {
 	private MentorMeetingTargets mentorMeetingTargets;
 	@Mock
 	private StartupAccessService startupAccessService;
+	@Mock
+	private MentorshipRequestClosureService requestClosureService;
 
 	private MeetingService meetingService;
 
@@ -113,7 +115,8 @@ class MeetingServiceTest {
 				new MentorCalendarGuard(meetingRepository, appUserRepository),
 				eventPublisher,
 				mentorMeetingTargets,
-				startupAccessService);
+				startupAccessService,
+				requestClosureService);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -2582,7 +2585,7 @@ class MeetingServiceTest {
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
 				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
 				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
-				startupAccessService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				startupAccessService, requestClosureService, Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));
