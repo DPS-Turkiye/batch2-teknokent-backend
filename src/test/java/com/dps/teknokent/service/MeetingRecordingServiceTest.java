@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,8 @@ import com.dps.teknokent.repository.MeetingRepository;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class MeetingRecordingServiceTest {
+
+	private static final String ROOM = "aaa-bbbb-ccc";
 
 	@Mock
 	private DomainLookupService domainLookupService;
@@ -147,39 +150,61 @@ class MeetingRecordingServiceTest {
 	}
 
 	private RecordingCompletedEvent completed() {
-		return new RecordingCompletedEvent("google_meet", "aaa-bbbb-ccc", List.of(meeting.getId()));
+		return new RecordingCompletedEvent("google_meet", ROOM, meeting.getScheduledAt(),
+				Objects.requireNonNull(meeting.getBotDispatchedAt()), List.of(meeting.getId()));
 	}
 
-	private void nextSessionInTheRoom(Instant start, Instant botSentAt) {
-		Meeting next = new Meeting();
-		next.setId(UUID.randomUUID());
-		next.setMeetLink("https://meet.google.com/aaa-bbbb-ccc");
-		next.setStatus(MeetingStatus.SCHEDULED);
-		next.setScheduledAt(start);
-		next.setDurationMinutes(60);
-		next.setBotDispatchedAt(botSentAt);
-		when(meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, "aaa-bbbb-ccc"))
-				.thenReturn(List.of(next));
+	/** The provider's newest bot in the room, as {@link AssistantService#hadBotSince} would answer about it. */
+	private void latestBotSentAt(Instant sentAt) {
+		when(assistantService.hadBotSince(eq("google_meet"), eq(ROOM), any()))
+				.thenAnswer(call -> !sentAt.isBefore(call.getArgument(2)));
+	}
+
+	private Meeting alsoInTheRoom(Instant start, Instant botSentAt) {
+		Meeting other = new Meeting();
+		other.setId(UUID.randomUUID());
+		other.setMeetLink("https://meet.google.com/" + ROOM);
+		other.setStatus(MeetingStatus.SCHEDULED);
+		other.setScheduledAt(start);
+		other.setDurationMinutes(60);
+		other.setBotDispatchedAt(botSentAt);
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase(ROOM)).thenReturn(List.of(meeting, other));
+		return other;
+	}
+
+	private static Instant minutesFromNow(int minutes) {
+		return Instant.now().plus(minutes, ChronoUnit.MINUTES);
+	}
+
+	private void verifyBotStoppedOnce() {
+		verify(assistantService, times(1)).stopBot("google_meet", ROOM);
+	}
+
+	private void verifyBotLeftInTheRoom() {
+		verify(assistantService, never()).stopBot(anyString(), anyString());
 	}
 
 	private void verifyNotesFollowOnce() {
-		verify(finisher, times(1)).finishLater(List.of(meeting.getId()), "google_meet", "aaa-bbbb-ccc",
+		verify(finisher, times(1)).finishLater(List.of(meeting.getId()), "google_meet", ROOM,
 				TranscriptBotConstants.FLUSH_WAIT);
 	}
 
 	@Test
 	void aCompletedMeetingsBotIsStoppedAndItsNotesFollowOnlyOnce() {
+		latestBotSentAt(minutesFromNow(-32));
+
 		service.onCompleted(completed());
 		service.collectWaiting();
 
-		verify(assistantService, times(1)).stopBot("google_meet", "aaa-bbbb-ccc");
+		verifyBotStoppedOnce();
 		verifyNotesFollowOnce();
 	}
 
 	@Test
 	void aBotThatCannotBeStoppedIsTriedAgainAndTheNotesFollowThen() {
+		latestBotSentAt(minutesFromNow(-32));
 		doThrow(new IllegalStateException("provider down")).doNothing().when(assistantService).stopBot("google_meet",
-				"aaa-bbbb-ccc");
+				ROOM);
 
 		service.onCompleted(completed());
 		verifyNoInteractions(finisher);
@@ -189,44 +214,85 @@ class MeetingRecordingServiceTest {
 	}
 
 	@Test
-	void completingAnEarlierMeetingLeavesTheSharedBotToTheMeetingThatIsOnNow() {
-		nextSessionInTheRoom(Instant.now().minus(5, ChronoUnit.MINUTES), Instant.now().minus(7, ChronoUnit.MINUTES));
-		when(assistantService.hadBotSince(eq("google_meet"), eq("aaa-bbbb-ccc"), any())).thenReturn(false);
+	void aProviderThatStillFailsADayLaterIsNoLongerAsked() {
+		meeting.setScheduledAt(minutesFromNow(-25 * 60));
+		latestBotSentAt(minutesFromNow(-32));
+		doThrow(new IllegalStateException("provider down")).when(assistantService).stopBot("google_meet", ROOM);
 
 		service.onCompleted(completed());
+		service.collectWaiting();
 
-		verify(assistantService, never()).stopBot(anyString(), anyString());
-		verifyNotesFollowOnce();
-	}
-
-	@Test
-	void anEarlierMeetingNeverGetsTheTranscriptOfTheNextMeetingsOwnBot() {
-		nextSessionInTheRoom(Instant.now().minus(5, ChronoUnit.MINUTES), Instant.now().minus(7, ChronoUnit.MINUTES));
-		when(assistantService.hadBotSince(eq("google_meet"), eq("aaa-bbbb-ccc"), any())).thenReturn(true);
-
-		service.onCompleted(completed());
-
-		verify(assistantService, never()).stopBot(anyString(), anyString());
+		verifyBotStoppedOnce();
 		verifyNoInteractions(finisher);
 	}
 
 	@Test
-	void aLaterMeetingInTheRoomWithNoBotOfItsOwnDoesNotKeepTheBotThere() {
-		nextSessionInTheRoom(Instant.now().plus(3, ChronoUnit.MINUTES), null);
+	void theBotStaysForTheNextMeetingWhileTheNotesOfThisOneFollow() {
+		alsoInTheRoom(minutesFromNow(2), minutesFromNow(0));
+		latestBotSentAt(minutesFromNow(-32));
 
 		service.onCompleted(completed());
 
-		verify(assistantService).stopBot("google_meet", "aaa-bbbb-ccc");
+		verifyBotLeftInTheRoom();
 		verifyNotesFollowOnce();
 	}
 
 	@Test
-	void nextWeeksMeetingInTheRoomDoesNotKeepTheBotThere() {
-		nextSessionInTheRoom(Instant.now().plus(7, ChronoUnit.DAYS), Instant.now());
+	void aBotThatAlsoHeardTheNextMeetingStaysThereAndItsWordsReachNobodyElse() {
+		alsoInTheRoom(minutesFromNow(-5), minutesFromNow(-7));
+		latestBotSentAt(minutesFromNow(-32));
 
 		service.onCompleted(completed());
 
-		verify(assistantService).stopBot("google_meet", "aaa-bbbb-ccc");
+		verifyBotLeftInTheRoom();
+		verifyNoInteractions(finisher);
+	}
+
+	@Test
+	void theNextMeetingsOwnBotIsNeitherStoppedNorRead() {
+		alsoInTheRoom(minutesFromNow(-5), null);
+		latestBotSentAt(minutesFromNow(-4));
+
+		service.onCompleted(completed());
+
+		verifyBotLeftInTheRoom();
+		verifyNoInteractions(finisher);
+	}
+
+	@Test
+	void theBotLeavesWhenTheNextMeetingInTheRoomIsNotRecorded() {
+		alsoInTheRoom(minutesFromNow(-1), null);
+		latestBotSentAt(minutesFromNow(-32));
+
+		service.onCompleted(completed());
+
+		verifyBotStoppedOnce();
+		verifyNoInteractions(finisher);
+	}
+
+	@Test
+	void aMeetingThatTookOverAnEarlierMeetingsBotDoesNotGetThatMeetingsWords() {
+		alsoInTheRoom(minutesFromNow(-90), minutesFromNow(-92)).setStatus(MeetingStatus.COMPLETED);
+		latestBotSentAt(minutesFromNow(-92));
+
+		service.onCompleted(completed());
+
+		verifyBotStoppedOnce();
+		verifyNoInteractions(finisher);
+	}
+
+	@Test
+	void nextWeeksMeetingAndACancelledOneDoNotCountAsOthersInTheRoom() {
+		Meeting nextWeek = alsoInTheRoom(minutesFromNow(7 * 24 * 60), minutesFromNow(0));
+		Meeting cancelled = alsoInTheRoom(minutesFromNow(-5), minutesFromNow(-7));
+		cancelled.setStatus(MeetingStatus.CANCELLED);
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase(ROOM))
+				.thenReturn(List.of(meeting, nextWeek, cancelled));
+		latestBotSentAt(minutesFromNow(-32));
+
+		service.onCompleted(completed());
+
+		verifyBotStoppedOnce();
 		verifyNotesFollowOnce();
 	}
 }

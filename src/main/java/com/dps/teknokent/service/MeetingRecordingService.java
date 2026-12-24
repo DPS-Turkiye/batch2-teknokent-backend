@@ -1,9 +1,9 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +30,10 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class MeetingRecordingService {
+
+	private static final Duration JOIN_LEAD = Duration.ofMinutes(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES);
+	/** After this long since the start the bot has left on its own, so a provider that still fails is let be. */
+	private static final Duration RETRY_WINDOW = Duration.ofDays(1);
 
 	private final DomainLookupService domainLookupService;
 	private final AssistantService assistantService;
@@ -107,41 +111,59 @@ public class MeetingRecordingService {
 		if (!waiting.remove(completed)) {
 			return;
 		}
-		String platform = completed.platform();
-		String nativeMeetingId = completed.nativeMeetingId();
+		Instant now = Instant.now();
+		boolean heardAlone;
 		try {
-			Optional<Instant> nextSent = otherSessionsBotSentAt(nativeMeetingId);
-			if (nextSent.isEmpty()) {
-				assistantService.stopBot(platform, nativeMeetingId);
-			} else if (assistantService.hadBotSince(platform, nativeMeetingId,
-					nextSent.get().minus(MeetingTranscriptBotWatchdog.SEND_CLOCK_SKEW))) {
-				// The provider reads a room's latest bot only, and that one never heard the completed meeting.
-				log.warn("Room {} already has the next meeting's bot; no transcript for {}", nativeMeetingId,
+			List<Meeting> others = otherMeetingsInTheRoom(completed);
+			Optional<Instant> next = others.stream()
+					.map(Meeting::getScheduledAt)
+					.filter(start -> start.isAfter(completed.startsAt()) && !start.isAfter(now.plus(JOIN_LEAD)))
+					.min(Comparator.naturalOrder());
+			if (next.isPresent() && botSentSince(completed, next.get().minus(JOIN_LEAD))) {
+				log.warn("Room {} already has a later meeting's bot; no notes for {}", completed.nativeMeetingId(),
 						completed.meetingIds());
 				return;
 			}
+			// One bot can hear two sessions back to back, and one team's words must not reach the other's notebook.
+			heardAlone = next.filter(start -> !start.isAfter(now)).isEmpty()
+					&& botSentSince(completed,
+							completed.botSentAt().minus(MeetingTranscriptBotWatchdog.SEND_CLOCK_SKEW));
+			if (others.stream().noneMatch(other -> isBeingRecorded(other, now))) {
+				assistantService.stopBot(completed.platform(), completed.nativeMeetingId());
+			}
 		} catch (RuntimeException error) {
-			waiting.add(completed);
-			log.warn("Could not stop the bot of completed meetings {}; trying again next tick: {}",
-					completed.meetingIds(), error.getMessage());
+			boolean tryAgain = now.isBefore(completed.startsAt().plus(RETRY_WINDOW));
+			if (tryAgain) {
+				waiting.add(completed);
+			}
+			log.warn("Could not stop the bot of completed meetings {}; {}: {}", completed.meetingIds(),
+					tryAgain ? "trying again next tick" : "giving up", error.getMessage());
 			return;
 		}
-		finish(completed.meetingIds(), platform, nativeMeetingId);
+		if (heardAlone) {
+			finish(completed.meetingIds(), completed.platform(), completed.nativeMeetingId());
+		} else {
+			log.warn("The bot in {} also heard another meeting, or never came; no notes for {}",
+					completed.nativeMeetingId(), completed.meetingIds());
+		}
 	}
 
-	/**
-	 * When the bot was sent for another session that is on in this room now. Mentors reuse one room, so completing an
-	 * earlier meeting must not cut the recording of the one after it. The completed session's own copies are closed.
-	 */
-	private Optional<Instant> otherSessionsBotSentAt(String nativeMeetingId) {
-		Instant now = Instant.now();
-		return meetingRepository.findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus.SCHEDULED, nativeMeetingId)
-				.stream()
-				.filter(meeting -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
-				.filter(meeting -> MeetingRooms.withinBotWindow(meeting, now))
-				.map(Meeting::getBotDispatchedAt)
-				.filter(Objects::nonNull)
-				.min(Comparator.naturalOrder());
+	private boolean botSentSince(RecordingCompletedEvent completed, Instant since) {
+		return assistantService.hadBotSince(completed.platform(), completed.nativeMeetingId(), since);
+	}
+
+	/** Mentors reuse one room, so an earlier or a later session may be in it too. */
+	private List<Meeting> otherMeetingsInTheRoom(RecordingCompletedEvent completed) {
+		return meetingRepository.findByMeetLinkContainingIgnoreCase(completed.nativeMeetingId()).stream()
+				.filter(meeting -> completed.nativeMeetingId().equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
+				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
+				.filter(meeting -> !completed.meetingIds().contains(meeting.getId()))
+				.toList();
+	}
+
+	private static boolean isBeingRecorded(Meeting meeting, Instant now) {
+		return meeting.getStatus() == MeetingStatus.SCHEDULED && meeting.getBotDispatchedAt() != null
+				&& MeetingRooms.withinBotWindow(meeting, now);
 	}
 
 	private void finish(List<UUID> stopped, String platform, String nativeMeetingId) {

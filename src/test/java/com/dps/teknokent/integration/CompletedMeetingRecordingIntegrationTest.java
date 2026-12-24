@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -32,6 +33,7 @@ import org.springframework.web.client.ResourceAccessException;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.TranscriptBotConstants;
 import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.dto.provider.ProviderBotSummary;
 import com.dps.teknokent.dto.requests.LogMeetingRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.entity.AppUser;
@@ -89,6 +91,7 @@ class CompletedMeetingRecordingIntegrationTest {
 		mentor = user(UserRole.MENTOR, null);
 		member = user(UserRole.MENTEE, team);
 		meeting = recorded(Instant.now().minus(30, ChronoUnit.MINUTES));
+		when(provider.findLatestBot("google_meet", ROOM)).thenReturn(botSentAt(meeting.getBotDispatchedAt()));
 	}
 
 	@AfterEach
@@ -157,7 +160,7 @@ class CompletedMeetingRecordingIntegrationTest {
 
 	@Test
 	void theBotStaysForTheNextMeetingInTheSameRoom() {
-		recorded(Instant.now().minus(2, ChronoUnit.MINUTES));
+		recorded(Instant.now().plus(1, ChronoUnit.MINUTES));
 
 		meetingService.update(meeting.getId(), member.getId(), completed());
 
@@ -168,6 +171,10 @@ class CompletedMeetingRecordingIntegrationTest {
 	private void verifyNotesFollow(UUID... meetingIds) {
 		verify(finisher, timeout(SOON)).finishLater(List.of(meetingIds), "google_meet", ROOM,
 				TranscriptBotConstants.FLUSH_WAIT);
+	}
+
+	private static ProviderBotSummary botSentAt(Instant at) {
+		return new ProviderBotSummary(1L, "google_meet", ROOM, "active", null, at);
 	}
 
 	private static UpdateMeetingRequest completed() {

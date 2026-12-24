@@ -485,20 +485,21 @@ class MeetingServiceTest {
 
 		assertThat(otherTeam.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
 		assertThat(cancelledSeat.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
-		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij",
-				List.of(meeting.getId(), otherTeam.getId())));
+		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
+				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId(), otherTeam.getId())));
 	}
 
 	@Test
 	void completingAMeetingAndChangingItsLinkEndsTheRecordingInTheRoomItWasIn() {
-		Meeting meeting = recordedNow(acceptedRequest(), Instant.now().minus(30, ChronoUnit.MINUTES));
+		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
+		Meeting meeting = recordedNow(acceptedRequest(), at);
 
 		saving(meeting);
 
 		meetingService.update(meeting.getId(), admin(), completedWithLink("https://meet.google.com/zzz-zzzz-zzz"));
 
-		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij",
-				List.of(meeting.getId())));
+		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
+				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId())));
 	}
 
 	@Test
