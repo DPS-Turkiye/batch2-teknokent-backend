@@ -871,6 +871,13 @@ public class MeetingService {
 		Meeting meeting = domainLookupService.requireMeeting(meetingId);
 		AppUser author = domainLookupService.requireUser(authorId);
 		requireMeetingParticipant(meeting, author);
+		if (meeting.getStatus() == MeetingStatus.CANCELLED) {
+			throw new InvalidRequestException(Texts.forRequest("error.feedbackCancelled"));
+		}
+		// The start, not the end: the mentor evaluates as soon as the meeting is over, which may be early.
+		if (meeting.getScheduledAt().isAfter(clock.instant())) {
+			throw new InvalidRequestException(Texts.forRequest("error.feedbackTooEarly"));
+		}
 
 		if (meetingFeedbackRepository.findByMeetingIdAndAuthorId(meetingId, authorId).isPresent()) {
 			throw new ConflictException("Feedback already submitted for this meeting.");
