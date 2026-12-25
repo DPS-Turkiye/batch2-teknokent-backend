@@ -13,7 +13,10 @@ and the frontend offers the manual path instead.
 | Syllabus and weekly-program reading | `AI_SYLLABUS_ENABLED` | Weeks and phases typed in |
 | Mentor matching (embeddings) | `AI_MATCHING_ENABLED` | Deterministic keyword and evidence ranking |
 | Meeting report and transcript cleanup | `AI_MEETING_REPORT_ENABLED` | Raw transcript only |
-| Task handover when someone leaves a team | `AI_TASK_HANDOVER_ENABLED` | Tasks go to the team lead |
+
+Task handover when someone leaves a team no longer uses the AI: each open task goes to the member with the fewest open
+tasks, and the team lead wins a tie. `AI_TASK_HANDOVER_ENABLED` is still read for the `/api/ai-features` answer but
+changes nothing.
 
 ## Profile parsing
 
