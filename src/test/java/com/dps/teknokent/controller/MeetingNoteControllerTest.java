@@ -150,7 +150,7 @@ class MeetingNoteControllerTest {
 	void returnsAPublishedTranscriptAsJson() throws Exception {
 		when(meetingAssistantShareService.find(MEETING_ID, ORGANIZATION_ID, CALLER)).thenReturn(
 				new MeetingAssistantShareResponse(MEETING_ID, transcript(), null, Instant.parse("2026-09-15T17:00:00Z"),
-						null, null, null));
+						null, null, null, false));
 
 		mockMvc.perform(get("/api/meetings/{meetingId}/assistant-share", MEETING_ID)
 				.param("organizationId", ORGANIZATION_ID.toString())

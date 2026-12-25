@@ -104,6 +104,8 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	List<Meeting> findByTranscribeRequestedTrueAndBotDispatchedAtIsNotNullAndStatus(MeetingStatus status);
 
+	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtAfter(MeetingStatus status, Instant after);
+
 	/** Cancelled meetings whose bot had already been sent, cancelled since {@code since}: the bots to call back. */
 	List<Meeting> findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(MeetingStatus status, Instant since);
 
@@ -240,4 +242,12 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
 	@Query("select distinct m.mentor.id from Meeting m where m.heldConfirmedAt is not null and m.mentor is not null")
 	List<UUID> findMentorIdsWithHeldMeetings();
+
+	/** For good: a second withdrawal keeps the first moment. */
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Meeting m set m.recordingWithdrawnAt = :at
+			where m.id in :ids and m.recordingWithdrawnAt is null""")
+	int markRecordingWithdrawn(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
 }

@@ -31,6 +31,7 @@ public class MeetingTranscriptBotDispatcher {
 
 	private final MeetingRepository meetingRepository;
 	private final AssistantService assistantService;
+	private final RecordingConsentService consentService;
 	/** Rooms already logged as waiting for the busy bot account, so a wait is logged once, not every tick. */
 	private final Set<String> waitingRooms = ConcurrentHashMap.newKeySet();
 
@@ -53,7 +54,8 @@ public class MeetingTranscriptBotDispatcher {
 					? TranscriptBotConstants.DEFAULT_DURATION_MINUTES
 					: durationMinutes;
 			Instant endsAt = meeting.getScheduledAt().plus(duration, ChronoUnit.MINUTES);
-			if (now.isAfter(endsAt) || MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository)) {
+			if (now.isAfter(endsAt) || MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository)
+					|| consentService.mayNotRecord(meeting.getId()) || isRoomBlocked(link, now)) {
 				continue;
 			}
 			byLink.computeIfAbsent(link.trim(), ignored -> new ArrayList<>()).add(meeting);
@@ -88,6 +90,13 @@ public class MeetingTranscriptBotDispatcher {
 			sent++;
 		}
 		return sent;
+	}
+
+	/** An earlier meeting still on in the same room, whose people did not agree, keeps this one's bot out. */
+	private boolean isRoomBlocked(String link, Instant now) {
+		return MeetingUrlParser.tryParse(link)
+				.filter(room -> !consentService.blockedMeetings(room.nativeMeetingId(), now).isEmpty())
+				.isPresent();
 	}
 
 	/**

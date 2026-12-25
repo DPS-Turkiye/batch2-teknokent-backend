@@ -58,6 +58,8 @@ class MeetingRecordingFinisherTest {
 	@Mock
 	private NotificationService notificationService;
 	@Mock
+	private RecordingConsentService consentService;
+	@Mock
 	private PlatformTransactionManager transactionManager;
 
 	private final List<TranscriptSegmentResponse> heard = List
@@ -271,7 +273,8 @@ class MeetingRecordingFinisherTest {
 
 	private MeetingRecordingFinisher finisher(AiFeatures aiFeatures, Executor executor) {
 		return new MeetingRecordingFinisher(assistantService, shareService, transcriptCleanupService, aiFeatures,
-				meetingRepository, appUserRepository, notificationService, executor, transactionManager);
+				meetingRepository, appUserRepository, notificationService, consentService, executor,
+				transactionManager);
 	}
 
 	private void knows(AppUser... users) {

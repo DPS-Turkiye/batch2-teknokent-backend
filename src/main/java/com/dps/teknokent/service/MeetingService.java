@@ -85,6 +85,7 @@ public class MeetingService {
 	private final MentorMeetingTargets mentorMeetingTargets;
 	private final StartupAccessService startupAccessService;
 	private final MentorshipRequestClosureService requestClosureService;
+	private final RecordingConsentService consentService;
 	private final Clock clock;
 
 	@Autowired
@@ -101,10 +102,12 @@ public class MeetingService {
 			ApplicationEventPublisher eventPublisher,
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
-			MentorshipRequestClosureService requestClosureService) {
+			MentorshipRequestClosureService requestClosureService,
+			RecordingConsentService consentService) {
 		this(meetingRepository, mentorshipRequestRepository, domainLookupService, meetingFeedbackRepository,
 				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, mentorCalendar,
-				eventPublisher, mentorMeetingTargets, startupAccessService, requestClosureService, Clock.systemUTC());
+				eventPublisher, mentorMeetingTargets, startupAccessService, requestClosureService, consentService,
+				Clock.systemUTC());
 	}
 
 	MeetingService(
@@ -121,6 +124,7 @@ public class MeetingService {
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
 			MentorshipRequestClosureService requestClosureService,
+			RecordingConsentService consentService,
 			Clock clock) {
 		this.meetingRepository = meetingRepository;
 		this.mentorshipRequestRepository = mentorshipRequestRepository;
@@ -135,6 +139,7 @@ public class MeetingService {
 		this.mentorMeetingTargets = mentorMeetingTargets;
 		this.startupAccessService = startupAccessService;
 		this.requestClosureService = requestClosureService;
+		this.consentService = consentService;
 		this.clock = clock;
 	}
 
@@ -930,6 +935,9 @@ public class MeetingService {
 						|| (meeting.getBotDispatchedAt() != null && hasEnded(meeting, now)))
 				// A bot that leaves in the minutes before the start does not mean the meeting was held.
 				.filter(meeting -> !meeting.getScheduledAt().isAfter(now))
+				// Its bot was kept out or sent away for lack of consent, so another meeting's bot leaving says
+				// nothing about it.
+				.filter(meeting -> !consentService.lacksConsent(meeting))
 				.toList();
 		for (Meeting meeting : stopped) {
 			meeting.setStatus(MeetingStatus.COMPLETED);

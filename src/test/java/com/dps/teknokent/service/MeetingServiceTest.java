@@ -102,6 +102,9 @@ class MeetingServiceTest {
 	private final UUID organizationId = UUID.randomUUID();
 	private final UUID requestId = UUID.randomUUID();
 
+	@Mock
+	private RecordingConsentService consentService;
+
 	@BeforeEach
 	void setUp() {
 		meetingService = new MeetingService(
@@ -117,7 +120,8 @@ class MeetingServiceTest {
 				eventPublisher,
 				mentorMeetingTargets,
 				startupAccessService,
-				requestClosureService);
+				requestClosureService,
+				consentService);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -2628,7 +2632,7 @@ class MeetingServiceTest {
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
 				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
 				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
-				startupAccessService, requestClosureService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				startupAccessService, requestClosureService, consentService, Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));

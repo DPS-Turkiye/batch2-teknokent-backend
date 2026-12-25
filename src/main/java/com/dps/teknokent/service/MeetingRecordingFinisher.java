@@ -56,6 +56,7 @@ public class MeetingRecordingFinisher {
 	private final MeetingRepository meetingRepository;
 	private final AppUserRepository appUserRepository;
 	private final NotificationService notificationService;
+	private final RecordingConsentService consentService;
 	private final Executor reportExecutor;
 	private final TransactionTemplate reading;
 	private final TransactionTemplate writing;
@@ -63,7 +64,8 @@ public class MeetingRecordingFinisher {
 	public MeetingRecordingFinisher(AssistantService assistantService, MeetingAssistantShareService shareService,
 			TranscriptCleanupService transcriptCleanupService, AiFeatures aiFeatures,
 			MeetingRepository meetingRepository, AppUserRepository appUserRepository,
-			NotificationService notificationService, @Qualifier("aiTaskExecutor") Executor reportExecutor,
+			NotificationService notificationService, RecordingConsentService consentService,
+			@Qualifier("aiTaskExecutor") Executor reportExecutor,
 			PlatformTransactionManager transactionManager) {
 		this.assistantService = assistantService;
 		this.shareService = shareService;
@@ -72,6 +74,7 @@ public class MeetingRecordingFinisher {
 		this.meetingRepository = meetingRepository;
 		this.appUserRepository = appUserRepository;
 		this.notificationService = notificationService;
+		this.consentService = consentService;
 		this.reportExecutor = reportExecutor;
 		this.reading = new TransactionTemplate(transactionManager);
 		this.reading.setReadOnly(true);
@@ -88,7 +91,9 @@ public class MeetingRecordingFinisher {
 			return;
 		}
 		reportExecutor.execute(() -> {
-			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds);
+			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds).stream()
+					.filter(id -> !consentService.mayNotRecord(id))
+					.toList();
 			if (!entitled.isEmpty()) {
 				finish(entitled, platform, nativeMeetingId, flushWait);
 			}

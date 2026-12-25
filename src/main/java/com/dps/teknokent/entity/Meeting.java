@@ -22,6 +22,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -196,6 +197,14 @@ public class Meeting {
 
 	@Column(name = "bot_dispatched_at")
 	private Instant botDispatchedAt;
+
+	/**
+	 * Someone withdrew their consent once the meeting had begun: nothing recorded of it is shown or stored. Written
+	 * only by {@code MeetingRepository.markRecordingWithdrawn}, so saving a meeting read earlier cannot undo it.
+	 */
+	@Column(name = "recording_withdrawn_at", updatable = false)
+	@Setter(AccessLevel.NONE)
+	private Instant recordingWithdrawnAt;
 
 	@Column(name = "reminder_sent_at")
 	private Instant reminderSentAt;

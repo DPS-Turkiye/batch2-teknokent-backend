@@ -25,6 +25,7 @@ import com.dps.teknokent.dto.responses.TranscriptUploadUrlResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MeetingAssistantShare;
+import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingAssistantShareRepository;
@@ -51,6 +52,7 @@ public class MeetingAssistantShareService {
 	private final JsonUtils jsonUtils;
 	private final ObjectStorage objectStorage;
 	private final MeetingNoteService meetingNoteService;
+	private final RecordingConsentService consentService;
 	private final PlatformTransactionManager transactionManager;
 
 	/**
@@ -62,6 +64,9 @@ public class MeetingAssistantShareService {
 	@Transactional(readOnly = true)
 	public MeetingAssistantShareResponse find(UUID meetingId, @Nullable UUID organizationId, UUID viewerId) {
 		Meeting meeting = requireVisibleMeeting(meetingId, organizationId, viewerId);
+		if (consentService.isWithdrawn(meeting)) {
+			return MeetingAssistantShareResponse.withdrawn(meeting.getId());
+		}
 		boolean mentorViewer = isMeetingMentor(meeting, viewerId);
 		MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId()).orElse(null);
 		if (!hasReadableShare(share, mentorViewer)) {
@@ -169,7 +174,7 @@ public class MeetingAssistantShareService {
 			Meeting meeting = domainLookupService.requireMeeting(meetingId);
 			MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId())
 					.orElseGet(() -> MeetingAssistantShare.emptyFor(meeting));
-			if (hasStoredTranscript(share)) {
+			if (hasStoredTranscript(share) || consentService.isWithdrawn(meeting)) {
 				return false;
 			}
 			applyTranscript(share, stored);
@@ -192,7 +197,7 @@ public class MeetingAssistantShareService {
 			Meeting meeting = domainLookupService.requireMeeting(meetingId);
 			MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId())
 					.orElseGet(() -> MeetingAssistantShare.emptyFor(meeting));
-			if (hasStoredReport(share)) {
+			if (hasStoredReport(share) || consentService.isWithdrawn(meeting)) {
 				return false;
 			}
 			applyReport(share, stored);
@@ -335,7 +340,8 @@ public class MeetingAssistantShareService {
 				share.getTranscriptPublishedAt(),
 				report.body(),
 				report.url(),
-				share.getReportPublishedAt());
+				share.getReportPublishedAt(),
+				false);
 	}
 
 	private boolean hasReadableShare(@Nullable MeetingAssistantShare share, boolean mentorViewer) {
@@ -455,6 +461,9 @@ public class MeetingAssistantShareService {
 		Meeting meeting = domainLookupService.requireMeeting(meetingId);
 		if (meeting.getMentor() == null || !meeting.getMentor().getId().equals(actor.getId())) {
 			throw new InvalidRequestException("Only the meeting's mentor can publish to this notebook.");
+		}
+		if (consentService.isWithdrawn(meeting)) {
+			throw new ConflictException(Texts.forRequest("error.recordingWithdrawn"));
 		}
 		return new MentorMeeting(actor, meeting);
 	}

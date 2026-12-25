@@ -115,7 +115,8 @@ public class AssistantMeetingAccessService {
 		return clock.instant().plus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
 	}
 
-	private List<Meeting> meetingsOn(String code) {
+	/** The meetings of a room that are not cancelled, without those that only borrowed another team's link. */
+	List<Meeting> meetingsOn(String code) {
 		List<Meeting> meetings = meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.filter(meeting -> code.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
@@ -123,7 +124,7 @@ public class AssistantMeetingAccessService {
 		return meetings.stream().filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetings)).toList();
 	}
 
-	private List<Meeting> currentSession(List<Meeting> meetings) {
+	List<Meeting> currentSession(List<Meeting> meetings) {
 		Instant joinHorizon = joinHorizon();
 		List<Instant> starts = meetings.stream().map(Meeting::getScheduledAt).filter(Objects::nonNull).toList();
 		Instant session = starts.stream()
