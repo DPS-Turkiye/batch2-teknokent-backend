@@ -55,7 +55,7 @@ public class MeetingTranscriptBotDispatcher {
 					: durationMinutes;
 			Instant endsAt = meeting.getScheduledAt().plus(duration, ChronoUnit.MINUTES);
 			if (now.isAfter(endsAt) || MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository)
-					|| consentService.mayNotRecord(meeting.getId()) || isRoomBlocked(link, now)) {
+					|| consentService.lacksConsent(meeting.getId()) || isRoomBlocked(link, now)) {
 				continue;
 			}
 			byLink.computeIfAbsent(link.trim(), ignored -> new ArrayList<>()).add(meeting);

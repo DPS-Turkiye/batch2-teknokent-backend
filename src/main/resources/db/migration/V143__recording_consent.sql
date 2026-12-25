@@ -19,5 +19,8 @@ CREATE TABLE recording_consent (
 CREATE INDEX idx_recording_consent_meeting ON recording_consent (meeting_id);
 CREATE INDEX idx_recording_consent_user ON recording_consent (user_id);
 
--- Set when someone withdraws once the meeting has begun: its transcript and report are hidden, not deleted.
-ALTER TABLE meeting ADD COLUMN recording_withdrawn_at TIMESTAMPTZ;
+-- Both hide what the assistant wrote, and delete nothing. Withdrawn is for good: someone took their yes back once the
+-- meeting had begun. Blocked lasts until everyone agrees: the bot was, or could have been, there without that.
+ALTER TABLE meeting
+    ADD COLUMN recording_withdrawn_at TIMESTAMPTZ,
+    ADD COLUMN recording_blocked_at   TIMESTAMPTZ;

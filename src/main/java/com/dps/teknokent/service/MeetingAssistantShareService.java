@@ -64,8 +64,8 @@ public class MeetingAssistantShareService {
 	@Transactional(readOnly = true)
 	public MeetingAssistantShareResponse find(UUID meetingId, @Nullable UUID organizationId, UUID viewerId) {
 		Meeting meeting = requireVisibleMeeting(meetingId, organizationId, viewerId);
-		if (consentService.isWithdrawn(meeting)) {
-			return MeetingAssistantShareResponse.withdrawn(meeting.getId());
+		if (consentService.isHidden(meeting)) {
+			return MeetingAssistantShareResponse.withoutConsent(meeting.getId());
 		}
 		boolean mentorViewer = isMeetingMentor(meeting, viewerId);
 		MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId()).orElse(null);
@@ -166,7 +166,7 @@ public class MeetingAssistantShareService {
 	}
 
 	public boolean storeGeneratedTranscript(UUID meetingId, List<TranscriptSegmentResponse> segments) {
-		if (segments == null || segments.isEmpty() || alreadyStored(meetingId, this::hasStoredTranscript)) {
+		if (segments == null || segments.isEmpty() || storedOrHidden(meetingId, this::hasStoredTranscript)) {
 			return false;
 		}
 		Stored stored = storeJson(transcriptObjectKey(meetingId), jsonUtils.writeValue(segments));
@@ -174,7 +174,7 @@ public class MeetingAssistantShareService {
 			Meeting meeting = domainLookupService.requireMeeting(meetingId);
 			MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId())
 					.orElseGet(() -> MeetingAssistantShare.emptyFor(meeting));
-			if (hasStoredTranscript(share) || consentService.isWithdrawn(meeting)) {
+			if (hasStoredTranscript(share) || consentService.isHidden(meeting)) {
 				return false;
 			}
 			applyTranscript(share, stored);
@@ -189,7 +189,7 @@ public class MeetingAssistantShareService {
 	}
 
 	public boolean storeGeneratedReport(UUID meetingId, MeetingReportResponse report) {
-		if (report == null || alreadyStored(meetingId, this::hasStoredReport)) {
+		if (report == null || storedOrHidden(meetingId, this::hasStoredReport)) {
 			return false;
 		}
 		Stored stored = storeJson(reportObjectKey(meetingId), jsonUtils.writeValue(report));
@@ -197,7 +197,7 @@ public class MeetingAssistantShareService {
 			Meeting meeting = domainLookupService.requireMeeting(meetingId);
 			MeetingAssistantShare share = shareRepository.findByMeetingId(meeting.getId())
 					.orElseGet(() -> MeetingAssistantShare.emptyFor(meeting));
-			if (hasStoredReport(share) || consentService.isWithdrawn(meeting)) {
+			if (hasStoredReport(share) || consentService.isHidden(meeting)) {
 				return false;
 			}
 			applyReport(share, stored);
@@ -209,10 +209,11 @@ public class MeetingAssistantShareService {
 		});
 	}
 
-	private boolean alreadyStored(UUID meetingId, Predicate<MeetingAssistantShare> stored) {
+	private boolean storedOrHidden(UUID meetingId, Predicate<MeetingAssistantShare> stored) {
 		return Boolean.TRUE.equals(readOnly().execute(status -> {
 			Meeting meeting = domainLookupService.requireMeeting(meetingId);
-			return shareRepository.findByMeetingId(meeting.getId()).filter(stored).isPresent();
+			return consentService.isHidden(meeting)
+					|| shareRepository.findByMeetingId(meeting.getId()).filter(stored).isPresent();
 		}));
 	}
 
@@ -462,8 +463,8 @@ public class MeetingAssistantShareService {
 		if (meeting.getMentor() == null || !meeting.getMentor().getId().equals(actor.getId())) {
 			throw new InvalidRequestException("Only the meeting's mentor can publish to this notebook.");
 		}
-		if (consentService.isWithdrawn(meeting)) {
-			throw new ConflictException(Texts.forRequest("error.recordingWithdrawn"));
+		if (consentService.isHidden(meeting)) {
+			throw new ConflictException(Texts.forRequest("error.recordingHidden"));
 		}
 		return new MentorMeeting(actor, meeting);
 	}

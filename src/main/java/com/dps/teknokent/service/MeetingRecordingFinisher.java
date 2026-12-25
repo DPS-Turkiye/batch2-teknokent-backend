@@ -92,7 +92,7 @@ public class MeetingRecordingFinisher {
 		}
 		reportExecutor.execute(() -> {
 			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds).stream()
-					.filter(id -> !consentService.mayNotRecord(id))
+					.filter(id -> !consentService.isHidden(id))
 					.toList();
 			if (!entitled.isEmpty()) {
 				finish(entitled, platform, nativeMeetingId, flushWait);
@@ -117,12 +117,17 @@ public class MeetingRecordingFinisher {
 		});
 	}
 
-	private void finishSession(List<UUID> meetingIds, String nativeMeetingId, Duration flushWait,
+	private void finishSession(List<UUID> sessionIds, String nativeMeetingId, Duration flushWait,
 			Supplier<TranscriptResponse> recording) {
 		List<TranscriptSegmentResponse> raw = flushWait.isZero() || flushWait.isNegative()
 				? readTranscript(recording, nativeMeetingId)
 				: settledTranscript(recording, nativeMeetingId, flushWait);
 		if (raw == null || raw.isEmpty()) {
+			return;
+		}
+		// Someone may have withdrawn while the transcript was settling; then the AI does not get it either.
+		List<UUID> meetingIds = sessionIds.stream().filter(id -> !consentService.isHidden(id)).toList();
+		if (meetingIds.isEmpty()) {
 			return;
 		}
 		List<TranscriptSegmentResponse> segments = transcriptCleanupService.clean(raw);

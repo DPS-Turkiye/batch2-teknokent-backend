@@ -19,10 +19,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.NotificationCategory;
@@ -63,8 +61,10 @@ public class RecordingConsentService {
 	private static final String MENTEE_HREF = "/mentorships?tab=active";
 	/** Longer than any slot, so a meeting that is on now is still found by its start. */
 	private static final int LONGEST_SLOT_HOURS = 24;
+	/** Not earlier, so a weekly series does not ask about every one of its meetings at once. */
+	private static final int ASK_DAYS_AHEAD = 7;
 	private static final Set<RecordingConsentKind> YES_OR_TAKEN_BACK = Set.of(RecordingConsentKind.ACCEPTED,
-			RecordingConsentKind.WITHDRAWN);
+			RecordingConsentKind.WITHDRAWN, RecordingConsentKind.DECLINED);
 
 	private final RecordingConsentRepository consentRepository;
 	private final MeetingRepository meetingRepository;
@@ -102,52 +102,80 @@ public class RecordingConsentService {
 		return !textVersion.isEmpty();
 	}
 
-	/** Refuses a bot for a room where not everyone agreed. Every send passes here, whoever asks for it. */
-	@Transactional(readOnly = true)
-	public void requireConsent(MeetingUrlParser.Parsed room) {
-		if (!blockedMeetings(room.nativeMeetingId(), clock.instant()).isEmpty()) {
-			throw new ConflictException(Texts.forRequest("error.recordingConsentMissing"), CONSENT_MISSING);
-		}
+	/** Whether a bot may have to be taken out of a room; with the step off only for a withdrawal that still holds. */
+	public boolean isWatching(Instant now) {
+		return isOn() || meetingRepository.existsByRecordingWithdrawnAtAfter(
+				now.minus(LONGEST_SLOT_HOURS, ChronoUnit.HOURS));
 	}
 
 	/**
-	 * The meetings that keep a bot out of the room now. A bot hears whoever is in the room, so every meeting whose slot
-	 * is on counts; between slots it is the session the assistant would show.
+	 * Refuses a bot for a room where not everyone agreed. Every send passes here, whoever asks for it. People agree to
+	 * one meeting, so their yes lets no bot into the room at another time.
 	 */
 	@Transactional(readOnly = true)
+	public void requireConsent(MeetingUrlParser.Parsed room) {
+		Instant now = clock.instant();
+		List<Meeting> deciding = decidingMeetings(room.nativeMeetingId(), now);
+		if (deciding.stream().anyMatch(this::lacksConsent)) {
+			throw new ConflictException(Texts.forRequest("error.recordingConsentMissing"), CONSENT_MISSING);
+		}
+		if (isOn() && deciding.stream().noneMatch(meeting -> MeetingRooms.withinBotWindow(meeting, now))) {
+			throw new ConflictException(Texts.forRequest("error.recordingOutsideMeeting"));
+		}
+	}
+
+	/** The meetings that keep a bot out of the room now. */
+	@Transactional(readOnly = true)
 	public List<UUID> blockedMeetings(String nativeMeetingId, Instant now) {
+		return decidingMeetings(nativeMeetingId, now).stream()
+				.filter(this::lacksConsent)
+				.map(Meeting::getId)
+				.toList();
+	}
+
+	/**
+	 * A bot hears whoever is in the room, so every meeting whose slot is on counts; between slots it is the session the
+	 * assistant would show.
+	 */
+	private List<Meeting> decidingMeetings(String nativeMeetingId, Instant now) {
 		List<Meeting> room = accessService.meetingsOn(nativeMeetingId);
 		List<Meeting> running = room.stream()
 				.filter(meeting -> meeting.getStatus() == MeetingStatus.SCHEDULED)
 				.filter(meeting -> !meeting.getScheduledAt().isAfter(now) && !MeetingRooms.slotOver(meeting, now))
 				.toList();
-		return (running.isEmpty() ? accessService.currentSession(room) : running).stream()
-				.filter(this::lacksConsent)
-				.map(Meeting::getId)
-				.toList();
+		return running.isEmpty() ? accessService.currentSession(room) : running;
 	}
 
 	/** What a bot heard in the room's current session stays unread while someone in it does not agree. */
 	@Transactional(readOnly = true)
 	public boolean hidesCurrentSession(MeetingUrlParser.Parsed room) {
 		return accessService.currentSession(accessService.meetingsOn(room.nativeMeetingId())).stream()
-				.anyMatch(meeting -> isWithdrawn(meeting)
+				.anyMatch(meeting -> isHidden(meeting)
 						|| (meeting.getStatus() == MeetingStatus.SCHEDULED && lacksConsent(meeting)));
 	}
 
+	/** Whether the meeting's bot has to wait; for what a bot already heard, ask {@link #isHidden(UUID)}. */
 	@Transactional(readOnly = true)
-	public boolean mayNotRecord(UUID meetingId) {
+	public boolean lacksConsent(UUID meetingId) {
 		return meetingRepository.findById(meetingId).map(this::lacksConsent).orElse(true);
 	}
 
 	boolean lacksConsent(Meeting meeting) {
-		return isOn() ? stateOf(session(meeting)) != RecordingConsentState.AGREED : isWithdrawn(meeting);
+		return isHidden(meeting) || (isOn() && stateOf(session(meeting)) != RecordingConsentState.AGREED);
 	}
 
-	/** Someone withdrew after the meeting began: its transcript and report are not shown to anyone. */
-	boolean isWithdrawn(Meeting meeting) {
+	@Transactional(readOnly = true)
+	public boolean isHidden(UUID meetingId) {
+		return meetingRepository.findById(meetingId).map(this::isHidden).orElse(true);
+	}
+
+	/**
+	 * What the assistant wrote about the meeting is neither shown nor stored. Read from the marks left at the time, so
+	 * a new team member or a corrected start does not cost a meeting the notes everyone had agreed to.
+	 */
+	boolean isHidden(Meeting meeting) {
 		return MeetingRooms.of(meeting, meetingRepository).stream()
-				.anyMatch(mate -> mate.getRecordingWithdrawnAt() != null);
+				.anyMatch(mate -> mate.getRecordingWithdrawnAt() != null || mate.getRecordingBlockedAt() != null);
 	}
 
 	/** The upcoming or running meetings with the assistant on, where someone may still have to be asked. */
@@ -156,8 +184,8 @@ public class RecordingConsentService {
 		if (!isOn()) {
 			return List.of();
 		}
-		return meetingRepository.findByTranscribeRequestedTrueAndStatusAndScheduledAtAfter(MeetingStatus.SCHEDULED,
-				now.minus(LONGEST_SLOT_HOURS, ChronoUnit.HOURS)).stream()
+		return meetingRepository.findByTranscribeRequestedTrueAndStatusAndScheduledAtBetween(MeetingStatus.SCHEDULED,
+				now.minus(LONGEST_SLOT_HOURS, ChronoUnit.HOURS), now.plus(ASK_DAYS_AHEAD, ChronoUnit.DAYS)).stream()
 				.filter(meeting -> !MeetingRooms.slotOver(meeting, now))
 				.filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
 				.map(Meeting::getId)
@@ -168,14 +196,14 @@ public class RecordingConsentService {
 	@Transactional
 	public void askWhoWasNotAsked(UUID meetingId) {
 		Meeting meeting = meetingRepository.findById(meetingId).orElse(null);
-		if (meeting == null || isWithdrawn(meeting)) {
+		if (meeting == null) {
 			return;
 		}
 		Session session = session(meeting);
-		for (Seat seat : session.seats().values()) {
-			if (session.latest(seat.user().getId()).isPresent()) {
-				continue;
-			}
+		if (session.isWithdrawn() || session.notAsked().isEmpty()) {
+			return;
+		}
+		for (Seat seat : lockedSession(meeting).notAsked()) {
 			save(seat.meeting(), seat.user().getId(), RecordingConsentKind.PENDING, false);
 			notificationService.createAndMail(seat.user(), NotificationCategory.MEETING_CHANGE,
 					Texts.get(seat.user(), "notification.recordingConsentAsked.title"),
@@ -188,7 +216,7 @@ public class RecordingConsentService {
 	public RecordingConsentResponse find(UUID meetingId, UUID callerId) {
 		Meeting meeting = requireMeeting(meetingId);
 		Session session = session(meeting);
-		requireTakesPart(session, callerId);
+		requireTakesPart(meetingId, session, callerId);
 		return response(meeting, session, callerId);
 	}
 
@@ -241,11 +269,15 @@ public class RecordingConsentService {
 	@Transactional
 	public RecordingConsentResponse answer(UUID meetingId, UUID callerId, AnswerRecordingConsentRequest request) {
 		Meeting meeting = requireMeeting(meetingId);
-		Session session = session(meeting);
-		requireTakesPart(session, callerId);
+		Session session = lockedSession(meeting);
+		requireTakesPart(meetingId, session, callerId);
 		Instant now = clock.instant();
+		RecordingConsent before = session.latest(callerId).orElse(null);
+		boolean mayAnswer = mayAnswer(meeting, session, callerId, now);
+		// A no takes back the yes to this same question; to a new text or a new start it is an answer of its own.
 		boolean takesYesBack = request.answer() == RecordingConsentKind.WITHDRAWN
-				|| request.answer() == RecordingConsentKind.DECLINED;
+				|| (request.answer() == RecordingConsentKind.DECLINED
+						&& (!mayAnswer || (before != null && before.getKind() == RecordingConsentKind.ACCEPTED)));
 		if (takesYesBack && session.mayWithdraw(callerId)) {
 			withdraw(meeting, session, callerId, now);
 			Meeting after = requireMeeting(meetingId);
@@ -254,13 +286,12 @@ public class RecordingConsentService {
 		if (request.answer() == RecordingConsentKind.WITHDRAWN) {
 			throw new InvalidRequestException(Texts.forRequest("error.recordingConsentNothingToWithdraw"));
 		}
-		if (!mayAnswer(meeting, session, callerId, now)) {
+		if (!mayAnswer) {
 			throw new ConflictException(Texts.forRequest("error.recordingConsentClosed"));
 		}
 		if (!textVersion.equals(request.textVersion())) {
 			throw new ConflictException(Texts.forRequest("error.recordingConsentTextChanged"));
 		}
-		RecordingConsent before = session.latest(callerId).orElse(null);
 		// "Coming after all" only means something to someone who said they were not.
 		boolean pointless = request.answer() == RecordingConsentKind.PENDING
 				&& (before == null || before.getKind() != RecordingConsentKind.NOT_ATTENDING);
@@ -273,15 +304,18 @@ public class RecordingConsentService {
 				request.guestsExpected());
 		Session after = session(meeting);
 		RecordingConsentState state = stateOf(after);
-		if (state != RecordingConsentState.AGREED) {
-			askBotToLeave(meeting);
-		}
 		if (request.answer() == RecordingConsentKind.DECLINED) {
 			tellMentors(after, callerId, "notification.recordingConsentDeclined");
 		} else if (request.guestsExpected()) {
 			tellMentors(after, callerId, "notification.recordingConsentGuest");
 		} else if (state == RecordingConsentState.AGREED) {
 			tellMentors(after, callerId, "notification.recordingConsentAgreed");
+		}
+		if (state == RecordingConsentState.AGREED) {
+			meetingRepository.clearRecordingBlocked(after.meetingIds());
+		} else {
+			askBotToLeave(meeting);
+			meetingRepository.markRecordingBlocked(after.meetingIds(), now);
 		}
 		return response(meeting, after, callerId);
 	}
@@ -297,7 +331,7 @@ public class RecordingConsentService {
 		boolean begun = !now.isBefore(meeting.getScheduledAt()
 				.minus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES));
 		if (begun || session.meetings().stream().anyMatch(mate -> mate.getBotDispatchedAt() != null)) {
-			meetingRepository.markRecordingWithdrawn(session.meetings().stream().map(Meeting::getId).toList(), now);
+			meetingRepository.markRecordingWithdrawn(session.meetingIds(), now);
 		}
 	}
 
@@ -390,9 +424,10 @@ public class RecordingConsentService {
 				: RecordingConsentState.AGREED;
 	}
 
-	private static void requireTakesPart(Session session, UUID callerId) {
+	private static void requireTakesPart(UUID meetingId, Session session, UUID callerId) {
 		if (!session.seats().containsKey(callerId) && !session.mayWithdraw(callerId)) {
-			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingNotParticipant"));
+			// As for a meeting that does not exist, so an id tells an outsider nothing.
+			throw new ResourceNotFoundException("Meeting not found: " + meetingId);
 		}
 	}
 
@@ -412,6 +447,12 @@ public class RecordingConsentService {
 
 	private static boolean isMentorOf(Meeting meeting, UUID userId) {
 		return meeting.getMentor() != null && meeting.getMentor().getId().equals(userId);
+	}
+
+	/** Answers to one session wait for each other, so the last one sees all the others. */
+	private Session lockedSession(Meeting meeting) {
+		meetingRepository.lockByIds(MeetingRooms.of(meeting, meetingRepository).stream().map(Meeting::getId).toList());
+		return session(meeting);
 	}
 
 	private Session session(Meeting meeting) {
@@ -439,6 +480,14 @@ public class RecordingConsentService {
 	/** The copies of one session, who sits in them, and every consent step taken for them, oldest first. */
 	private record Session(List<Meeting> meetings, Map<UUID, Seat> seats, List<RecordingConsent> steps,
 			Instant startsAt, String textVersion) {
+
+		List<UUID> meetingIds() {
+			return meetings.stream().map(Meeting::getId).toList();
+		}
+
+		List<Seat> notAsked() {
+			return seats.values().stream().filter(seat -> latest(seat.user().getId()).isEmpty()).toList();
+		}
 
 		Stream<RecordingConsent> of(UUID person) {
 			return steps.stream().filter(step -> step.getUserId().equals(person));

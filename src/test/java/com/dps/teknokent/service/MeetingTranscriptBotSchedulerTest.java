@@ -27,12 +27,12 @@ class MeetingTranscriptBotSchedulerTest {
 		ArgumentCaptor<Instant> dispatchedAt = ArgumentCaptor.forClass(Instant.class);
 		ArgumentCaptor<Instant> closedAt = ArgumentCaptor.forClass(Instant.class);
 		InOrder order = inOrder(consentEnforcer, dispatcher, watchdog, recordingService);
-		order.verify(consentEnforcer).askParticipants(any());
 		order.verify(dispatcher).dispatchDueMeetings(dispatchedAt.capture());
 		order.verify(consentEnforcer).recallBotsWithoutConsent(any());
 		order.verify(watchdog).closeFinishedMeetings(closedAt.capture());
 		order.verify(watchdog).recallCancelledBots(closedAt.getValue());
 		order.verify(recordingService).collectWaiting();
+		order.verify(consentEnforcer).askParticipants(any());
 		assertThat(dispatchedAt.getValue()).isEqualTo(closedAt.getValue()).isBetween(before, Instant.now());
 	}
 }

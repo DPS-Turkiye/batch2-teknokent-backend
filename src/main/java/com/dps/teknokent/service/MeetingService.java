@@ -937,7 +937,8 @@ public class MeetingService {
 				.filter(meeting -> !meeting.getScheduledAt().isAfter(now))
 				// Its bot was kept out or sent away for lack of consent, so another meeting's bot leaving says
 				// nothing about it.
-				.filter(meeting -> !consentService.lacksConsent(meeting))
+				.filter(meeting -> !consentService.isHidden(meeting)
+						&& (meeting.getBotDispatchedAt() != null || !consentService.lacksConsent(meeting)))
 				.toList();
 		for (Meeting meeting : stopped) {
 			meeting.setStatus(MeetingStatus.COMPLETED);

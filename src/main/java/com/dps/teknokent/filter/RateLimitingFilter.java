@@ -44,6 +44,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	private static final UrlPathHelper URL_PATH_HELPER = new UrlPathHelper();
 	private static final Pattern WEEKLY_PROGRAM_READ_PATH = Pattern
 			.compile("/api/coordinator/programs/[^/]+/weekly-program/read");
+	private static final Pattern RECORDING_CONSENT_PATH = Pattern.compile("/api/meetings/[^/]+/recording-consent");
 	private static final String LTI_LOGIN_PATH = "/api/lti/login";
 	private static final Pattern INSTITUTION_LOGIN_START_PATH = Pattern
 			.compile("/api/auth/institution/[^/]+/start");
@@ -69,6 +70,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	 * signing up behind one office or campus address.
 	 */
 	private static final long CV_PREVIEW_PER_ADDRESS_CAPACITY = 30;
+
+	/** Every answer is kept and may write to the mentor, so going back and forth is limited per account. */
+	private static final long RECORDING_CONSENT_CAPACITY = 30;
+	private static final long RECORDING_CONSENT_WINDOW_MS = 10 * 60_000;
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -111,6 +116,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		if (post && isCvParse(path)) {
 			return List.of(rateLimitingConfig.resolveBucket(
 					"cv_parse:" + getCallerIdentifier(request), CV_PARSE_CAPACITY, CV_PARSE_WINDOW_MS));
+		}
+		if (post && RECORDING_CONSENT_PATH.matcher(path).matches()) {
+			return List.of(rateLimitingConfig.resolveBucket("recording_consent:" + getCallerIdentifier(request),
+					RECORDING_CONSENT_CAPACITY, RECORDING_CONSENT_WINDOW_MS));
 		}
 		if (isSignInStart(path)) {
 			return List.of(rateLimitingConfig.resolveBucket(

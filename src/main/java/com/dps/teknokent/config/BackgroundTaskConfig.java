@@ -19,4 +19,10 @@ public class BackgroundTaskConfig {
 	ExecutorService aiTaskExecutor() {
 		return Executors.newFixedThreadPool(2, Thread.ofVirtual().name("ai-task-", 0).factory());
 	}
+
+	/** Its own, so taking a bot out of a meeting someone no longer agrees to never waits behind a report. */
+	@Bean(destroyMethod = "close")
+	ExecutorService recordingRecallExecutor() {
+		return Executors.newFixedThreadPool(2, Thread.ofVirtual().name("recording-recall-", 0).factory());
+	}
 }

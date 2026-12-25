@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.MeetingTodoSource;
 import com.dps.teknokent.dto.requests.CreateMeetingTodoRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingNoteRequest;
 import com.dps.teknokent.dto.requests.UpdateMeetingTodoRequest;
@@ -42,6 +43,7 @@ public class MeetingNoteService {
 	private final MeetingNoteRepository meetingNoteRepository;
 	private final MeetingTodoRepository meetingTodoRepository;
 	private final MeetingRealtimePublisher realtimePublisher;
+	private final RecordingConsentService consentService;
 
 	/** The note's last saved snapshot. */
 	@Transactional(readOnly = true)
@@ -176,8 +178,11 @@ public class MeetingNoteService {
 		return todos;
 	}
 
+	/** The tasks taken from a report that is hidden for lack of consent are hidden with it. */
 	private List<MeetingTodoResponse> todoResponses(UUID meetingId) {
+		boolean withoutReport = consentService.isHidden(meetingId);
 		return meetingTodoRepository.findByMeetingIdOrderByDisplayOrderAsc(meetingId).stream()
+				.filter(todo -> !withoutReport || todo.getSource() != MeetingTodoSource.AI)
 				.map(MeetingTodoResponse::fromEntity)
 				.toList();
 	}

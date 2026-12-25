@@ -21,11 +21,11 @@ public class MeetingTranscriptBotScheduler {
 	@Scheduled(fixedDelayString = "${meeting.transcript-bot.interval-ms:30000}")
 	public void dispatchDueTranscriptBots() {
 		Instant now = Instant.now();
-		consentEnforcer.askParticipants(now);
 		dispatcher.dispatchDueMeetings(now);
 		consentEnforcer.recallBotsWithoutConsent(now);
 		watchdog.closeFinishedMeetings(now);
 		watchdog.recallCancelledBots(now);
 		recordingService.collectWaiting();
+		consentEnforcer.askParticipants(now);
 	}
 }

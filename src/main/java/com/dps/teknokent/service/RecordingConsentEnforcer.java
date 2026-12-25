@@ -26,7 +26,7 @@ public class RecordingConsentEnforcer {
 	private final Executor background;
 
 	public RecordingConsentEnforcer(RecordingConsentService consentService, AssistantService assistantService,
-			MeetingRepository meetingRepository, @Qualifier("aiTaskExecutor") Executor background) {
+			MeetingRepository meetingRepository, @Qualifier("recordingRecallExecutor") Executor background) {
 		this.consentService = consentService;
 		this.assistantService = assistantService;
 		this.meetingRepository = meetingRepository;
@@ -53,7 +53,7 @@ public class RecordingConsentEnforcer {
 
 	/** Every running bot, however it got in: a later meeting in its room may be one whose people did not agree. */
 	public void recallBotsWithoutConsent(Instant now) {
-		if (!consentService.isOn()) {
+		if (!consentService.isWatching(now)) {
 			return;
 		}
 		Set<String> running;
@@ -83,6 +83,8 @@ public class RecordingConsentEnforcer {
 			if (blocked.isEmpty()) {
 				return;
 			}
+			// First, so a provider that fails to stop the bot does not leave what it hears readable.
+			meetingRepository.markRecordingBlocked(blocked, now);
 			assistantService.stopBot(platform, nativeMeetingId);
 			// No longer sent, so nobody takes the bot's leaving for the meeting's end, and the dispatcher sends it
 			// again if everyone agrees after all.

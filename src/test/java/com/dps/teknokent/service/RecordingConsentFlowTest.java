@@ -20,10 +20,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingAssistantShareKind;
 import com.dps.teknokent.domain.MeetingStatus;
@@ -39,8 +37,11 @@ import com.dps.teknokent.dto.provider.ProviderTranscriptResponse;
 import com.dps.teknokent.dto.provider.ProviderTranscriptSegment;
 import com.dps.teknokent.dto.requests.AddBotRequest;
 import com.dps.teknokent.dto.requests.AnswerRecordingConsentRequest;
+import com.dps.teknokent.dto.requests.CreateMeetingTodoRequest;
 import com.dps.teknokent.dto.requests.PublishMeetingAssistantShareRequest;
 import com.dps.teknokent.dto.responses.MeetingAssistantShareResponse;
+import com.dps.teknokent.dto.responses.MeetingReportActionItem;
+import com.dps.teknokent.dto.responses.MeetingTodoResponse;
 import com.dps.teknokent.dto.responses.RecordingConsentMeetingResponse;
 import com.dps.teknokent.dto.responses.RecordingConsentResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
@@ -48,7 +49,9 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.entity.Organization;
+import com.dps.teknokent.entity.RecordingConsent;
 import com.dps.teknokent.exception.ConflictException;
+import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.RecordingConsentRepository;
 
@@ -79,6 +82,8 @@ class RecordingConsentFlowTest {
 	private MeetingService meetingService;
 	@Autowired
 	private MeetingAssistantShareService shareService;
+	@Autowired
+	private MeetingNoteService noteService;
 	@Autowired
 	private AssistantMeetingAccessService accessService;
 	@Autowired
@@ -269,7 +274,7 @@ class RecordingConsentFlowTest {
 
 		for (AppUser reader : List.of(mentor, founder, member)) {
 			MeetingAssistantShareResponse seen = shareService.find(meeting.getId(), null, reader.getId());
-			assertThat(seen.withdrawn()).isTrue();
+			assertThat(seen.consentMissing()).isTrue();
 			assertThat(seen.transcript()).isNull();
 		}
 		assertThat(
@@ -281,6 +286,111 @@ class RecordingConsentFlowTest {
 				.isInstanceOf(ConflictException.class);
 		assertThat(notificationsOf(mentor)).contains("Toplantı asistanı onayı geri alındı");
 		assertThat(consentService.findGiven(member.getId())).isEmpty();
+	}
+
+	@Test
+	void theReportsTasksAreHiddenWithItButTheTeamsOwnStay() {
+		runningWithItsBot();
+		noteService.createTodo(meeting.getId(), founder.getId(),
+				new CreateMeetingTodoRequest(null, null, "Kendi işimiz"));
+		noteService.addReportActionItems(meeting.getId(),
+				List.of(new MeetingReportActionItem("Üye Bir", "Sunumu gönder", null)));
+		assertThat(todosSeenBy(mentor)).hasSize(2);
+
+		say(member, RecordingConsentKind.WITHDRAWN);
+
+		assertThat(todosSeenBy(mentor)).containsExactly("Kendi işimiz");
+		assertThat(todosSeenBy(founder)).containsExactly("Kendi işimiz");
+	}
+
+	/** They were heard before they could answer, so completing the meeting must not open what the bot wrote. */
+	@Test
+	void aNoFromSomeoneWhoCameAfterAllKeepsTheRecordingHiddenOnceTheMeetingIsCompleted() {
+		meeting.setScheduledAt(now.minus(10, ChronoUnit.MINUTES));
+		say(mentor, RecordingConsentKind.ACCEPTED);
+		say(founder, RecordingConsentKind.ACCEPTED);
+		say(member, RecordingConsentKind.NOT_ATTENDING);
+		meeting = reloaded(meeting);
+		meeting.setBotDispatchedAt(now.minus(9, ChronoUnit.MINUTES));
+		botRuns();
+		assertThat(liveLines()).isEqualTo(1);
+
+		say(member, RecordingConsentKind.DECLINED);
+		reloaded(meeting).setStatus(MeetingStatus.COMPLETED);
+		entityManager.flush();
+
+		assertThat(liveLines()).isZero();
+		assertThat(shareService.storeGeneratedTranscript(meeting.getId(), heard())).isFalse();
+		assertThat(shareService.find(meeting.getId(), null, mentor.getId()).consentMissing()).isTrue();
+	}
+
+	@Test
+	void whatWasHiddenForAMissingAnswerIsShownOnceEveryoneAgrees() {
+		runningWithItsBot();
+		say(founder, RecordingConsentKind.NOT_ATTENDING);
+		say(founder, RecordingConsentKind.PENDING);
+		assertThat(consentService.isHidden(meeting.getId())).isTrue();
+
+		say(founder, RecordingConsentKind.ACCEPTED);
+
+		assertThat(consentService.isHidden(meeting.getId())).isFalse();
+		assertThat(liveLines()).isEqualTo(1);
+	}
+
+	/** Someone joins the team, or the start is corrected, between the meeting and its notes. */
+	@Test
+	void aChangeAfterTheMeetingDoesNotCostTheNotesEveryoneAgreedTo() {
+		runningWithItsBot();
+		meeting = reloaded(meeting);
+		meeting.setStatus(MeetingStatus.COMPLETED);
+		meeting.setScheduledAt(now.minus(8, ChronoUnit.MINUTES));
+		user("Yeni Üye", UserRole.MENTEE, team);
+		entityManager.flush();
+
+		assertThat(shareService.storeGeneratedTranscript(meeting.getId(), heard())).isTrue();
+		assertThat(shareService.find(meeting.getId(), null, founder.getId()).consentMissing()).isFalse();
+	}
+
+	@Test
+	void anAgreedMeetingLetsNoBotIntoTheRoomBeforeOrAfterItsTime() {
+		for (Instant start : List.of(now.plus(2, ChronoUnit.DAYS), now.minus(3, ChronoUnit.HOURS))) {
+			meeting.setScheduledAt(start);
+			if (start.isAfter(now)) {
+				everyoneAgrees();
+			} else {
+				agreedBack(start);
+			}
+			entityManager.flush();
+
+			assertThatThrownBy(() -> assistantService.addAdHocBot(founder.getId(), new AddBotRequest(LINK, true)))
+					.isInstanceOf(ConflictException.class);
+		}
+		verify(provider, never()).sendBot(any(), any(), any());
+	}
+
+	/** They agreed to an earlier text and say no to the new one: that is an answer to the new one. */
+	@Test
+	void aNoToANewTextIsStoredForThatText() {
+		everyoneAgrees();
+		RecordingConsentService withNewText = serviceWithText("test-text-2");
+
+		RecordingConsentResponse after = withNewText.answer(meeting.getId(), member.getId(),
+				new AnswerRecordingConsentRequest(RecordingConsentKind.DECLINED, "test-text-2", false));
+
+		assertThat(after.state()).isEqualTo(RecordingConsentState.REFUSED);
+		assertThat(after.myAnswer()).isEqualTo(RecordingConsentKind.DECLINED);
+		assertThat(after.canWithdraw()).isFalse();
+		assertThat(withNewText.findPending(member.getId())).isEmpty();
+	}
+
+	@Test
+	void aMeetingWeeksAwayIsNotAskedAboutYet() {
+		meeting.setScheduledAt(now.plus(20, ChronoUnit.DAYS));
+		entityManager.flush();
+
+		enforcer.askParticipants(now);
+
+		assertThat(consentRepository.findAll()).isEmpty();
 	}
 
 	@Test
@@ -385,7 +495,8 @@ class RecordingConsentFlowTest {
 
 		assertThat(off.meetingsToAskAbout(now)).isEmpty();
 		assertThat(off.blockedMeetings(ROOM, now)).isEmpty();
-		assertThat(off.mayNotRecord(meeting.getId())).isFalse();
+		assertThat(off.lacksConsent(meeting.getId())).isFalse();
+		assertThat(off.isWatching(now)).isFalse();
 		assertThat(off.find(meeting.getId(), member.getId()).required()).isFalse();
 		assertThatThrownBy(() -> off.answer(meeting.getId(), member.getId(),
 				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, "", false)))
@@ -404,7 +515,7 @@ class RecordingConsentFlowTest {
 		meetingRepository.saveAndFlush(openedBefore);
 
 		assertThat(reloaded(meeting).getNotes()).isEqualTo("Notlar");
-		assertThat(shareService.find(meeting.getId(), null, mentor.getId()).withdrawn()).isTrue();
+		assertThat(shareService.find(meeting.getId(), null, mentor.getId()).consentMissing()).isTrue();
 	}
 
 	@Test
@@ -412,7 +523,10 @@ class RecordingConsentFlowTest {
 		runningWithItsBot();
 		say(member, RecordingConsentKind.WITHDRAWN);
 
-		assertThat(serviceWithText("").mayNotRecord(meeting.getId())).isTrue();
+		RecordingConsentService off = serviceWithText("");
+		assertThat(off.isHidden(meeting.getId())).isTrue();
+		assertThat(off.blockedMeetings(ROOM, now)).containsExactly(meeting.getId());
+		assertThat(off.isWatching(now)).isTrue();
 	}
 
 	@Test
@@ -451,10 +565,9 @@ class RecordingConsentFlowTest {
 		AppUser outsider = user("Yabancı Bir", role, role == UserRole.MENTEE ? team("Başka Takım") : null);
 
 		assertThatThrownBy(() -> consentService.find(meeting.getId(), outsider.getId()))
-				.isInstanceOfSatisfying(ResponseStatusException.class,
-						refused -> assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+				.isInstanceOf(ResourceNotFoundException.class);
 		assertThatThrownBy(() -> say(outsider, RecordingConsentKind.ACCEPTED))
-				.isInstanceOf(ResponseStatusException.class);
+				.isInstanceOf(ResourceNotFoundException.class);
 	}
 
 	private void theBotIsKeptOutOnEveryPath() {
@@ -490,6 +603,23 @@ class RecordingConsentFlowTest {
 		botRuns();
 	}
 
+	private void agreedBack(Instant start) {
+		for (AppUser person : List.of(mentor, founder, member)) {
+			consentRepository
+					.save(RecordingConsent.of(meeting, person.getId(), RecordingConsentKind.ACCEPTED, false, TEXT,
+							start));
+		}
+	}
+
+	private int liveLines() {
+		return assistantService.getTranscript(mentor.getId(), "google_meet", ROOM).segments().size();
+	}
+
+	private List<String> todosSeenBy(AppUser reader) {
+		return noteService.findTodos(meeting.getId(), null, reader.getId()).stream().map(MeetingTodoResponse::title)
+				.toList();
+	}
+
 	private void botRuns() {
 		entityManager.flush();
 		when(provider.getRunningBots()).thenReturn(
@@ -522,8 +652,10 @@ class RecordingConsentFlowTest {
 
 	private RecordingConsentResponse say(AppUser person, RecordingConsentKind answer) {
 		entityManager.flush();
-		return consentService.answer(meeting.getId(), person.getId(),
+		RecordingConsentResponse response = consentService.answer(meeting.getId(), person.getId(),
 				new AnswerRecordingConsentRequest(answer, TEXT, false));
+		meeting = entityManager.find(Meeting.class, meeting.getId());
+		return response;
 	}
 
 	private Meeting reloaded(Meeting stale) {

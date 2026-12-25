@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,6 +20,8 @@ import com.dps.teknokent.domain.MeetingCancelCategory;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
+
+import jakarta.persistence.LockModeType;
 
 public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 
@@ -103,8 +106,6 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			MeetingStatus status, Instant from, Instant until);
 
 	List<Meeting> findByTranscribeRequestedTrueAndBotDispatchedAtIsNotNullAndStatus(MeetingStatus status);
-
-	List<Meeting> findByTranscribeRequestedTrueAndStatusAndScheduledAtAfter(MeetingStatus status, Instant after);
 
 	/** Cancelled meetings whose bot had already been sent, cancelled since {@code since}: the bots to call back. */
 	List<Meeting> findByStatusAndBotDispatchedAtIsNotNullAndCancelledAtAfter(MeetingStatus status, Instant since);
@@ -250,4 +251,25 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			update Meeting m set m.recordingWithdrawnAt = :at
 			where m.id in :ids and m.recordingWithdrawnAt is null""")
 	int markRecordingWithdrawn(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
+
+	/** Meetings that had not begun and had no bot are left out: nothing can have been heard of them. */
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Meeting m set m.recordingBlockedAt = :at
+			where m.id in :ids and m.recordingBlockedAt is null
+			and (m.botDispatchedAt is not null or m.scheduledAt <= :at)""")
+	int markRecordingBlocked(@Param("ids") Collection<UUID> ids, @Param("at") Instant at);
+
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Meeting m set m.recordingBlockedAt = null where m.id in :ids and m.recordingBlockedAt is not null")
+	int clearRecordingBlocked(@Param("ids") Collection<UUID> ids);
+
+	boolean existsByRecordingWithdrawnAtAfter(Instant since);
+
+	/** In id order, so two transactions locking the same session wait for each other instead of deadlocking. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select m from Meeting m where m.id in :ids order by m.id")
+	List<Meeting> lockByIds(@Param("ids") Collection<UUID> ids);
 }

@@ -206,6 +206,11 @@ public class Meeting {
 	@Setter(AccessLevel.NONE)
 	private Instant recordingWithdrawnAt;
 
+	/** The meeting was on while not everyone agreed. Hidden like a withdrawal, but only until everyone agrees. */
+	@Column(name = "recording_blocked_at", updatable = false)
+	@Setter(AccessLevel.NONE)
+	private Instant recordingBlockedAt;
+
 	@Column(name = "reminder_sent_at")
 	private Instant reminderSentAt;
 
