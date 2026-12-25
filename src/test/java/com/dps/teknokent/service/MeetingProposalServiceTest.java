@@ -742,7 +742,7 @@ class MeetingProposalServiceTest {
 
 	/** Its recording is hidden by its room and time, so it stays where it was. */
 	@Test
-	void aConfirmedRescheduleOfAMeetingWithAWithdrawalBooksANewOne() {
+	void aMeetingWithAWithdrawnRecordingIsNotRescheduled() {
 		Meeting withdrawn = new Meeting();
 		withdrawn.setId(UUID.randomUUID());
 		withdrawn.setStatus(MeetingStatus.SCHEDULED);
@@ -753,13 +753,10 @@ class MeetingProposalServiceTest {
 		proposal.setMentorAcceptedAt(Instant.now());
 		when(proposalRepository.findById(proposal.getId())).thenReturn(Optional.of(proposal));
 		when(meetingRepository.findById(withdrawn.getId())).thenReturn(Optional.of(withdrawn));
-		MeetingResponse created = meetingResponse(UUID.randomUUID());
-		when(meetingService.createSettled(any())).thenReturn(created);
 
-		service.accept(lead.getId(), proposal.getId());
+		assertThatThrownBy(() -> service.accept(lead.getId(), proposal.getId())).isInstanceOf(ConflictException.class);
 
 		assertThat(withdrawn.getScheduledAt()).isEqualTo(start);
-		verify(meetingService).createSettled(any());
 	}
 
 	@Test

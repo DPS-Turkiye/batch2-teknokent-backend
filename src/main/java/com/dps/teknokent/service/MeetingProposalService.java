@@ -103,6 +103,7 @@ public class MeetingProposalService {
 			if (!samePair(replaced, mentorship) || replaced.getStatus() != MeetingStatus.SCHEDULED) {
 				throw new InvalidRequestException(Texts.forRequest("error.rescheduleOnlyPlanned"));
 			}
+			MeetingService.requireRecordingNotWithdrawn(replaced);
 			mentorCalendar.requireFreeToPropose(mentorship.getMentor(), replaced, request.scheduledAt(),
 					request.durationMinutes());
 			meetingService.requireTranscriptBotSlot(replaced, request.scheduledAt(), request.durationMinutes());
@@ -310,10 +311,9 @@ public class MeetingProposalService {
 				? null
 				: meetingRepository.findById(proposal.getReplacesMeetingId())
 						.filter(meeting -> meeting.getStatus() == MeetingStatus.SCHEDULED)
-						// Its recording is hidden by its room and time, and a withdrawal is final: book a new one.
-						.filter(meeting -> meeting.getRecordingWithdrawnAt() == null)
 						.orElse(null);
 		if (replaced != null) {
+			MeetingService.requireRecordingNotWithdrawn(replaced);
 			// ponytail: moves only this meeting, not guest copies in a shared room; add roommates if group reschedules
 			// matter.
 			replaced.leaveSessionIfMoved(proposal.getScheduledAt());

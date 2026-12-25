@@ -571,6 +571,22 @@ class RecordingConsentFlowTest {
 		assertThat(reloaded(meeting).getMeetLink()).isEqualTo(LINK);
 	}
 
+	/** A copy made after the withdrawal carries no mark of its own. */
+	@Test
+	void aLaterCopyOfTheSessionDoesNotMoveItOutOfItsRoomEither() {
+		runningWithItsBot();
+		reloaded(meeting).setCreatedBy(entityManager.find(AppUser.class, mentor.getId()));
+		say(member, RecordingConsentKind.WITHDRAWN);
+		Meeting copy = meeting(entityManager.find(AppUser.class, mentor.getId()),
+				entityManager.find(Organization.class, team.getId()), reloaded(meeting).getScheduledAt());
+		copy.setCreatedBy(entityManager.find(AppUser.class, mentor.getId()));
+		entityManager.flush();
+
+		assertThatThrownBy(() -> meetingService.update(copy.getId(), mentor.getId(),
+				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/new-room-abc", null)))
+				.isInstanceOf(ConflictException.class);
+	}
+
 	/** Nobody can answer any more, so a mark set now would hide for good what everyone had agreed to. */
 	@Test
 	void aBotStillThereAfterTheMeetingIsTakenOutWithoutHidingTheNotes() {

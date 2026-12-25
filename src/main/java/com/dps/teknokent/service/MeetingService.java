@@ -1181,7 +1181,7 @@ public class MeetingService {
 	 * What the bot heard is hidden by the meeting's room and time, so moving it would show that under the meeting left
 	 * in its place. It could not be recorded at a new time anyway: a withdrawal is final.
 	 */
-	private static void requireRecordingNotWithdrawn(Meeting meeting) {
+	static void requireRecordingNotWithdrawn(Meeting meeting) {
 		if (meeting.getRecordingWithdrawnAt() != null) {
 			throw new ConflictException(Texts.forRequest("error.recordingWithdrawnMeetingStays"));
 		}
@@ -1192,6 +1192,7 @@ public class MeetingService {
 				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED)
 				.filter(mate -> !Objects.equals(mate.getMeetLink(), meeting.getMeetLink()))
 				.toList();
+		changed.forEach(MeetingService::requireRecordingNotWithdrawn);
 		for (Meeting mate : changed) {
 			mate.setMeetLink(meeting.getMeetLink());
 			copyBotDispatchIfSameLink(mate);
