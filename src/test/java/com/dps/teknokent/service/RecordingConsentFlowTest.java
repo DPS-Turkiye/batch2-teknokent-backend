@@ -131,7 +131,7 @@ class RecordingConsentFlowTest {
 
 		for (AppUser asked : List.of(mentor, founder, member)) {
 			assertThat(notificationsOf(asked)).containsExactly("Toplantı asistanı için yanıtın bekleniyor");
-			assertThat(consentService.findPending(asked.getId()))
+			assertThat(consentService.findOpen(asked.getId()))
 					.extracting(RecordingConsentMeetingResponse::meetingId)
 					.containsExactly(meeting.getId());
 		}
@@ -205,10 +205,15 @@ class RecordingConsentFlowTest {
 		say(founder, RecordingConsentKind.ACCEPTED);
 		assertThat(say(member, RecordingConsentKind.NOT_ATTENDING).state()).isEqualTo(RecordingConsentState.AGREED);
 
+		// Still in their list, so Join can ask them again.
+		assertThat(consentService.findOpen(member.getId()))
+				.extracting(RecordingConsentMeetingResponse::myAnswer)
+				.containsExactly(RecordingConsentKind.NOT_ATTENDING);
+
 		RecordingConsentResponse joining = say(member, RecordingConsentKind.PENDING);
 
 		assertThat(joining.state()).isEqualTo(RecordingConsentState.WAITING);
-		assertThat(consentService.findPending(member.getId())).hasSize(1);
+		assertThat(consentService.findOpen(member.getId())).hasSize(1);
 		theBotIsKeptOutOnEveryPath();
 	}
 
@@ -380,7 +385,7 @@ class RecordingConsentFlowTest {
 		assertThat(after.state()).isEqualTo(RecordingConsentState.REFUSED);
 		assertThat(after.myAnswer()).isEqualTo(RecordingConsentKind.DECLINED);
 		assertThat(after.canWithdraw()).isFalse();
-		assertThat(withNewText.findPending(member.getId())).isEmpty();
+		assertThat(withNewText.findOpen(member.getId())).isEmpty();
 	}
 
 	@Test
@@ -473,7 +478,7 @@ class RecordingConsentFlowTest {
 
 		assertThat(consentService.find(meeting.getId(), member.getId()).state())
 				.isEqualTo(RecordingConsentState.WAITING);
-		assertThat(consentService.findPending(member.getId())).hasSize(1);
+		assertThat(consentService.findOpen(member.getId())).hasSize(1);
 	}
 
 	@Test

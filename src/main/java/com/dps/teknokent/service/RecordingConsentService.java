@@ -66,6 +66,9 @@ public class RecordingConsentService {
 	private static final Set<RecordingConsentKind> YES_OR_TAKEN_BACK = Set.of(RecordingConsentKind.ACCEPTED,
 			RecordingConsentKind.WITHDRAWN, RecordingConsentKind.DECLINED);
 
+	private static final Set<RecordingConsentKind> STILL_OPEN = Set.of(RecordingConsentKind.PENDING,
+			RecordingConsentKind.NOT_ATTENDING);
+
 	private final RecordingConsentRepository consentRepository;
 	private final MeetingRepository meetingRepository;
 	private final AppUserRepository appUserRepository;
@@ -220,45 +223,48 @@ public class RecordingConsentService {
 		return response(meeting, session, callerId);
 	}
 
-	/** The meetings waiting for the caller's answer, soonest first. */
+	/**
+	 * The upcoming meetings the caller still has a question open for, soonest first: not answered yet, or said to be
+	 * not coming, which has to be asked again should they come after all.
+	 */
 	@Transactional(readOnly = true)
-	public List<RecordingConsentMeetingResponse> findPending(UUID callerId) {
+	public List<RecordingConsentMeetingResponse> findOpen(UUID callerId) {
 		if (!isOn()) {
 			return List.of();
 		}
 		Instant now = clock.instant();
-		return meetingsWhereCallersLast(callerId, Set.of(RecordingConsentKind.values()), RecordingConsentKind.PENDING)
+		return meetingsWhereCallersLast(callerId, Set.of(RecordingConsentKind.values()), STILL_OPEN)
 				.filter(meeting -> {
 					Session session = session(meeting);
 					return mayAnswer(meeting, session, callerId, now)
-							&& session.latest(callerId)
-									.filter(answer -> answer.getKind() == RecordingConsentKind.PENDING)
+							&& session.latest(callerId).map(RecordingConsent::getKind).filter(STILL_OPEN::contains)
 									.isPresent()
 							&& session.meetings().stream().anyMatch(Meeting::isTranscribeRequested);
 				})
 				.sorted(Comparator.comparing(Meeting::getScheduledAt))
-				.map(RecordingConsentMeetingResponse::of)
+				.map(meeting -> RecordingConsentMeetingResponse.of(meeting,
+						session(meeting).latest(callerId).orElseThrow().getKind()))
 				.toList();
 	}
 
 	/** The meetings the caller said yes to and can still withdraw from, newest first. */
 	@Transactional(readOnly = true)
 	public List<RecordingConsentMeetingResponse> findGiven(UUID callerId) {
-		return meetingsWhereCallersLast(callerId, YES_OR_TAKEN_BACK, RecordingConsentKind.ACCEPTED)
+		return meetingsWhereCallersLast(callerId, YES_OR_TAKEN_BACK, Set.of(RecordingConsentKind.ACCEPTED))
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.sorted(Comparator.comparing(Meeting::getScheduledAt).reversed())
-				.map(RecordingConsentMeetingResponse::of)
+				.map(meeting -> RecordingConsentMeetingResponse.of(meeting, RecordingConsentKind.ACCEPTED))
 				.toList();
 	}
 
-	/** The meetings where the caller's last step among {@code counted} is {@code last}; read from their own rows. */
+	/** The meetings where the caller's last step among {@code counted} is one of {@code last}. */
 	private Stream<Meeting> meetingsWhereCallersLast(UUID callerId, Set<RecordingConsentKind> counted,
-			RecordingConsentKind last) {
+			Set<RecordingConsentKind> last) {
 		Map<UUID, RecordingConsentKind> lastByMeeting = new HashMap<>();
 		consentRepository.findByUserIdOrderByRecordedAtAsc(callerId).stream()
 				.filter(step -> counted.contains(step.getKind()))
 				.forEach(step -> lastByMeeting.put(step.getMeetingId(), step.getKind()));
-		lastByMeeting.values().removeIf(kind -> kind != last);
+		lastByMeeting.values().retainAll(last);
 		return meetingRepository.findAllById(lastByMeeting.keySet()).stream();
 	}
 

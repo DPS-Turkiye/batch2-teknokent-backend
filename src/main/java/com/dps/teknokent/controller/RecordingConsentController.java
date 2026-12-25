@@ -27,10 +27,10 @@ public class RecordingConsentController {
 
 	private final RecordingConsentService consentService;
 
-	/** The meetings waiting for the caller's answer. */
-	@GetMapping("/api/recording-consents/pending")
-	public List<RecordingConsentMeetingResponse> findPending() {
-		return consentService.findPending(CurrentActor.requireSignedIn());
+	/** The upcoming meetings the caller has not answered for, or said they are not coming to. */
+	@GetMapping("/api/recording-consents/open")
+	public List<RecordingConsentMeetingResponse> findOpen() {
+		return consentService.findOpen(CurrentActor.requireSignedIn());
 	}
 
 	/** The meetings the caller said yes to and can still withdraw from. */
