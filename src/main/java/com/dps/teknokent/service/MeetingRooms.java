@@ -94,6 +94,24 @@ final class MeetingRooms {
 				.toList());
 	}
 
+	/**
+	 * When a meeting takes over its room. A team's own meeting set to start while a mentor meets another team there
+	 * waits for the end of that meeting's slot; from then on that team may really be the one speaking.
+	 */
+	static Instant takesRoomAt(Meeting meeting, List<Meeting> room) {
+		Instant start = meeting.getScheduledAt();
+		if (meeting.getMentor() != null) {
+			return start;
+		}
+		return room.stream()
+				.filter(other -> other.getMentor() != null && !sameTeam(meeting, other))
+				.filter(other -> !start.isBefore(other.getScheduledAt()))
+				.map(other -> slotEnd(other, other.getScheduledAt()))
+				.filter(start::isBefore)
+				.max(Instant::compareTo)
+				.orElse(start);
+	}
+
 	/** From when its bot may be sent until its slot, with the grace, is over. */
 	static boolean withinBotWindow(Meeting meeting, Instant now) {
 		Instant start = meeting.getScheduledAt();
@@ -110,9 +128,14 @@ final class MeetingRooms {
 		if (start == null) {
 			return false;
 		}
+		return !now
+				.isBefore(slotEnd(meeting, start).plus(TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
+	}
+
+	private static Instant slotEnd(Meeting meeting, Instant start) {
 		Integer minutes = meeting.getDurationMinutes();
-		int duration = minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes;
-		return !now.isBefore(start.plus(duration + TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
+		return start.plus(minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes,
+				ChronoUnit.MINUTES);
 	}
 
 	private static boolean hasText(@Nullable String value) {

@@ -7,11 +7,14 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
+import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.repository.MeetingRepository;
 
 class RecordingPartTest {
@@ -21,6 +24,7 @@ class RecordingPartTest {
 	private static final Instant NOW = START.plus(Duration.ofHours(3));
 
 	private final MeetingRepository meetingRepository = mock(MeetingRepository.class);
+	private final Organization mentoredTeam = team();
 
 	@Test
 	void aMeetingAloneInItsRoomKeepsEverythingEvenWhatWasSaidEarlyOrHasNoTime() {
@@ -79,6 +83,50 @@ class RecordingPartTest {
 
 		assertThat(part.shared()).isFalse();
 		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
+	}
+
+	@Test
+	void anotherTeamsOwnMeetingPlacedDuringAMentorsMeetingCutsOnlyAtItsPlannedEnd() {
+		RecordingPart part = part(mentored(), ownMeeting(team(), Duration.ofMinutes(30)));
+
+		assertThat(part.covers(at(Duration.ofMinutes(59)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(60)))).isFalse();
+	}
+
+	@Test
+	void anotherTeamsOwnMeetingBeforeOrAfterAMentorsMeetingKeepsItsWords() {
+		RecordingPart part = part(ownMeeting(team(), Duration.ofHours(-1)), mentored(),
+				ownMeeting(team(), Duration.ofHours(1)));
+
+		assertThat(part.covers(at(Duration.ofMinutes(-1)))).isFalse();
+		assertThat(part.covers(at(Duration.ofMinutes(59)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(60)))).isFalse();
+	}
+
+	@Test
+	void theSameTeamsOwnMeetingStillCuts() {
+		RecordingPart part = part(mentored(), ownMeeting(mentoredTeam, Duration.ofMinutes(30)));
+
+		assertThat(part.covers(at(Duration.ofMinutes(45)))).isFalse();
+	}
+
+	private Meeting mentored() {
+		Meeting mentored = ownMeeting(mentoredTeam, Duration.ZERO);
+		mentored.setMentor(new AppUser());
+		return mentored;
+	}
+
+	private static Meeting ownMeeting(Organization team, Duration afterStart) {
+		Meeting meeting = meeting(START.plus(afterStart));
+		meeting.setOrganization(team);
+		meeting.setDurationMinutes(60);
+		return meeting;
+	}
+
+	private static Organization team() {
+		Organization team = new Organization();
+		team.setId(UUID.randomUUID());
+		return team;
 	}
 
 	private RecordingPart part(Meeting... inTheRoom) {
