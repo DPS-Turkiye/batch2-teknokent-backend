@@ -161,6 +161,7 @@ class MeetingRecordingServiceTest {
 	private Meeting alsoInTheRoom(Instant start, Instant botSentAt) {
 		Meeting other = new Meeting();
 		other.setId(UUID.randomUUID());
+		other.setMentor(meeting.getMentor());
 		other.setMeetLink("https://meet.google.com/" + ROOM);
 		other.setStatus(MeetingStatus.SCHEDULED);
 		other.setScheduledAt(start);
@@ -260,6 +261,19 @@ class MeetingRecordingServiceTest {
 	@Test
 	void theBotLeavesWhenTheNextMeetingInTheRoomIsNotRecorded() {
 		alsoInTheRoom(minutesFromNow(-1), null);
+		latestBotSentAt(minutesFromNow(-32));
+
+		service.onCompleted(completed());
+
+		verifyBotStoppedOnce();
+		verifyNotesFollowOnce();
+	}
+
+	@Test
+	void anotherTeamsOwnMeetingInTheRoomNeitherCostsTheNotesNorKeepsTheBot() {
+		Meeting borrowing = alsoInTheRoom(minutesFromNow(-29), minutesFromNow(-29));
+		borrowing.setMentor(null);
+		borrowing.setTranscribeRequested(true);
 		latestBotSentAt(minutesFromNow(-32));
 
 		service.onCompleted(completed());

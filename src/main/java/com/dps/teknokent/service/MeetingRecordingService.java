@@ -144,10 +144,13 @@ public class MeetingRecordingService {
 
 	/** Mentors reuse one room, so an earlier or a later session may be in it too. */
 	private List<Meeting> otherMeetingsInTheRoom(RecordingCompletedEvent completed) {
-		return meetingRepository.findByMeetLinkContainingIgnoreCase(completed.nativeMeetingId()).stream()
+		List<Meeting> room = meetingRepository.findByMeetLinkContainingIgnoreCase(completed.nativeMeetingId()).stream()
 				.filter(meeting -> completed.nativeMeetingId().equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
+				.toList();
+		return room.stream()
 				.filter(meeting -> !completed.meetingIds().contains(meeting.getId()))
+				.filter(meeting -> MeetingRooms.takesRoomAt(meeting, room).equals(meeting.getScheduledAt()))
 				.toList();
 	}
 
