@@ -2,6 +2,7 @@ package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -51,6 +52,7 @@ import com.dps.teknokent.entity.Notification;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.RecordingConsent;
 import com.dps.teknokent.exception.ConflictException;
+import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.RecordingConsentRepository;
@@ -192,7 +194,7 @@ class RecordingConsentFlowTest {
 		say(founder, RecordingConsentKind.ACCEPTED);
 		say(member, RecordingConsentKind.ACCEPTED);
 		RecordingConsentResponse after = consentService.answer(meeting.getId(), mentor.getId(),
-				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, true));
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, true, true));
 
 		assertThat(after.state()).isEqualTo(RecordingConsentState.REFUSED);
 		assertThat(after.guestsExpected()).isTrue();
@@ -380,7 +382,7 @@ class RecordingConsentFlowTest {
 		RecordingConsentService withNewText = serviceWithText("test-text-2");
 
 		RecordingConsentResponse after = withNewText.answer(meeting.getId(), member.getId(),
-				new AnswerRecordingConsentRequest(RecordingConsentKind.DECLINED, "test-text-2", false));
+				new AnswerRecordingConsentRequest(RecordingConsentKind.DECLINED, "test-text-2", false, true));
 
 		assertThat(after.state()).isEqualTo(RecordingConsentState.REFUSED);
 		assertThat(after.myAnswer()).isEqualTo(RecordingConsentKind.DECLINED);
@@ -462,7 +464,7 @@ class RecordingConsentFlowTest {
 		assertThat(dispatch()).isZero();
 
 		RecordingConsentResponse after = consentService.answer(copy.getId(), otherFounder.getId(),
-				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, false));
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, false, true));
 
 		assertThat(after.state()).isEqualTo(RecordingConsentState.AGREED);
 		assertThat(dispatch()).isEqualTo(1);
@@ -484,7 +486,7 @@ class RecordingConsentFlowTest {
 	@Test
 	void anAnswerToAnotherTextIsRefusedAndAnOlderOneNoLongerCounts() {
 		assertThatThrownBy(() -> consentService.answer(meeting.getId(), member.getId(),
-				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, "older-text", false)))
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, "older-text", false, true)))
 				.isInstanceOf(ConflictException.class);
 		everyoneAgrees();
 
@@ -492,6 +494,24 @@ class RecordingConsentFlowTest {
 
 		assertThat(withNewText.find(meeting.getId(), member.getId()).state()).isEqualTo(RecordingConsentState.WAITING);
 		assertThat(withNewText.find(meeting.getId(), member.getId()).canWithdraw()).isTrue();
+	}
+
+	@Test
+	void aYesNeedsTheTickThatTheNoticeWasReadAndANoDoesNot() {
+		assertThatThrownBy(() -> consentService.answer(meeting.getId(), member.getId(),
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, false, false)))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThat(consentRepository.findByUserIdOrderByRecordedAtAsc(member.getId())).isEmpty();
+
+		consentService.answer(meeting.getId(), member.getId(),
+				new AnswerRecordingConsentRequest(RecordingConsentKind.DECLINED, TEXT, false, false));
+		consentService.answer(meeting.getId(), member.getId(),
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, false, true));
+
+		assertThat(consentRepository.findByUserIdOrderByRecordedAtAsc(member.getId()))
+				.extracting(RecordingConsent::getKind, RecordingConsent::isNoticeRead)
+				.containsExactly(tuple(RecordingConsentKind.DECLINED, false),
+						tuple(RecordingConsentKind.ACCEPTED, true));
 	}
 
 	@Test
@@ -504,7 +524,7 @@ class RecordingConsentFlowTest {
 		assertThat(off.isWatching(now)).isFalse();
 		assertThat(off.find(meeting.getId(), member.getId()).required()).isFalse();
 		assertThatThrownBy(() -> off.answer(meeting.getId(), member.getId(),
-				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, "", false)))
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, "", false, true)))
 				.isInstanceOf(ConflictException.class);
 	}
 
@@ -611,7 +631,7 @@ class RecordingConsentFlowTest {
 	private void agreedBack(Instant start) {
 		for (AppUser person : List.of(mentor, founder, member)) {
 			consentRepository
-					.save(RecordingConsent.of(meeting, person.getId(), RecordingConsentKind.ACCEPTED, false, TEXT,
+					.save(RecordingConsent.of(meeting, person.getId(), RecordingConsentKind.ACCEPTED, false, true, TEXT,
 							start));
 		}
 	}
@@ -658,7 +678,7 @@ class RecordingConsentFlowTest {
 	private RecordingConsentResponse say(AppUser person, RecordingConsentKind answer) {
 		entityManager.flush();
 		RecordingConsentResponse response = consentService.answer(meeting.getId(), person.getId(),
-				new AnswerRecordingConsentRequest(answer, TEXT, false));
+				new AnswerRecordingConsentRequest(answer, TEXT, false, true));
 		meeting = entityManager.find(Meeting.class, meeting.getId());
 		return response;
 	}

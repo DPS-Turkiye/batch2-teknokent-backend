@@ -1,6 +1,7 @@
 -- Consent before the meeting assistant records a meeting (Trello #157): who was asked, what they answered, for which
 -- meeting and start, to which text version and when. Rows are written once and never changed; the newest row of a
--- person is their answer. The kind PENDING means asked and not answered yet.
+-- person is their answer. The kind PENDING means asked and not answered yet; notice_read is their "okudum" tick for the
+-- privacy notice of the same version, without which nobody can agree.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE recording_consent (
@@ -9,11 +10,13 @@ CREATE TABLE recording_consent (
     user_id           UUID        NOT NULL REFERENCES app_user (id),
     kind              VARCHAR(16) NOT NULL,
     guests_expected   BOOLEAN     NOT NULL,
+    notice_read       BOOLEAN     NOT NULL,
     text_version      VARCHAR(64) NOT NULL,
     meeting_starts_at TIMESTAMPTZ NOT NULL,
     recorded_at       TIMESTAMPTZ NOT NULL,
     CONSTRAINT chk_recording_consent_kind
-        CHECK (kind IN ('PENDING', 'ACCEPTED', 'DECLINED', 'NOT_ATTENDING', 'WITHDRAWN'))
+        CHECK (kind IN ('PENDING', 'ACCEPTED', 'DECLINED', 'NOT_ATTENDING', 'WITHDRAWN')),
+    CONSTRAINT chk_recording_consent_informed CHECK (kind <> 'ACCEPTED' OR notice_read)
 );
 
 CREATE INDEX idx_recording_consent_meeting ON recording_consent (meeting_id);

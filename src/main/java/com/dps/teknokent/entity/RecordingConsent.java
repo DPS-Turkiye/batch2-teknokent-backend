@@ -42,6 +42,10 @@ public class RecordingConsent {
 	@Column(name = "guests_expected", nullable = false, updatable = false)
 	private boolean guestsExpected;
 
+	/** The person ticked that they had read the privacy notice, which has the same version as the text. */
+	@Column(name = "notice_read", nullable = false, updatable = false)
+	private boolean noticeRead;
+
 	@Column(name = "text_version", nullable = false, length = 64, updatable = false)
 	private String textVersion;
 
@@ -53,13 +57,14 @@ public class RecordingConsent {
 	private Instant recordedAt;
 
 	public static RecordingConsent of(Meeting meeting, UUID userId, RecordingConsentKind kind, boolean guestsExpected,
-			String textVersion, Instant recordedAt) {
+			boolean noticeRead, String textVersion, Instant recordedAt) {
 		RecordingConsent consent = new RecordingConsent();
 		consent.id = UUID.randomUUID();
 		consent.meetingId = meeting.getId();
 		consent.userId = userId;
 		consent.kind = kind;
 		consent.guestsExpected = guestsExpected;
+		consent.noticeRead = noticeRead;
 		consent.textVersion = textVersion;
 		consent.meetingStartsAt = meeting.getScheduledAt();
 		consent.recordedAt = recordedAt;

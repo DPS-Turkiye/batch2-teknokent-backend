@@ -207,7 +207,7 @@ public class RecordingConsentService {
 			return;
 		}
 		for (Seat seat : lockedSession(meeting).notAsked()) {
-			save(seat.meeting(), seat.user().getId(), RecordingConsentKind.PENDING, false);
+			save(seat.meeting(), seat.user().getId(), RecordingConsentKind.PENDING, false, false);
 			notificationService.createAndMail(seat.user(), NotificationCategory.MEETING_CHANGE,
 					Texts.get(seat.user(), "notification.recordingConsentAsked.title"),
 					Texts.get(seat.user(), "notification.recordingConsentAsked.body", seat.meeting().getScheduledAt()),
@@ -298,6 +298,9 @@ public class RecordingConsentService {
 		if (!textVersion.equals(request.textVersion())) {
 			throw new ConflictException(Texts.forRequest("error.recordingConsentTextChanged"));
 		}
+		if (request.answer() == RecordingConsentKind.ACCEPTED && !request.noticeRead()) {
+			throw new InvalidRequestException(Texts.forRequest("error.recordingConsentNoticeUnread"));
+		}
 		// "Coming after all" only means something to someone who said they were not.
 		boolean pointless = request.answer() == RecordingConsentKind.PENDING
 				&& (before == null || before.getKind() != RecordingConsentKind.NOT_ATTENDING);
@@ -307,7 +310,7 @@ public class RecordingConsentService {
 			return response(meeting, session, callerId);
 		}
 		save(Objects.requireNonNull(session.seats().get(callerId)).meeting(), callerId, request.answer(),
-				request.guestsExpected());
+				request.guestsExpected(), request.noticeRead());
 		Session after = session(meeting);
 		RecordingConsentState state = stateOf(after);
 		if (request.answer() == RecordingConsentKind.DECLINED) {
@@ -330,7 +333,7 @@ public class RecordingConsentService {
 		RecordingConsent yes = session.of(callerId).filter(step -> step.getKind() == RecordingConsentKind.ACCEPTED)
 				.reduce((first, second) -> second).orElseThrow();
 		consentRepository.saveAndFlush(RecordingConsent.of(session.meetingOf(yes), callerId,
-				RecordingConsentKind.WITHDRAWN, false, yes.getTextVersion(), now));
+				RecordingConsentKind.WITHDRAWN, false, yes.isNoticeRead(), yes.getTextVersion(), now));
 		askBotToLeave(meeting);
 		tellMentors(session, callerId, "notification.recordingConsentWithdrawn");
 		// Before the bot can be in the room nothing was recorded, so a change of mind there stays reversible.
@@ -437,9 +440,10 @@ public class RecordingConsentService {
 		}
 	}
 
-	private void save(Meeting meeting, UUID userId, RecordingConsentKind kind, boolean guestsExpected) {
+	private void save(Meeting meeting, UUID userId, RecordingConsentKind kind, boolean guestsExpected,
+			boolean noticeRead) {
 		consentRepository.saveAndFlush(
-				RecordingConsent.of(meeting, userId, kind, guestsExpected, textVersion, clock.instant()));
+				RecordingConsent.of(meeting, userId, kind, guestsExpected, noticeRead, textVersion, clock.instant()));
 	}
 
 	private Meeting requireMeeting(UUID meetingId) {
