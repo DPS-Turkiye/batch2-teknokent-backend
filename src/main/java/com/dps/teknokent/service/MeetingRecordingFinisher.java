@@ -91,9 +91,7 @@ public class MeetingRecordingFinisher {
 			return;
 		}
 		reportExecutor.execute(() -> {
-			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds).stream()
-					.filter(id -> !consentService.isHidden(id))
-					.toList();
+			List<UUID> entitled = notHidden(withoutMeetingsInAnotherTeamsRoom(meetingIds));
 			if (!entitled.isEmpty()) {
 				finish(entitled, platform, nativeMeetingId, flushWait);
 			}
@@ -126,7 +124,7 @@ public class MeetingRecordingFinisher {
 			return;
 		}
 		// Someone may have withdrawn while the transcript was settling; then the AI does not get it either.
-		List<UUID> meetingIds = sessionIds.stream().filter(id -> !consentService.isHidden(id)).toList();
+		List<UUID> meetingIds = notHidden(sessionIds);
 		if (meetingIds.isEmpty()) {
 			return;
 		}
@@ -140,7 +138,8 @@ public class MeetingRecordingFinisher {
 				log.warn("Could not store the transcript of meeting {}: {}", meetingId, error.getMessage());
 			}
 		}
-		if (segments.isEmpty()) {
+		// Asked again before the second AI call: the cleanup takes long enough for a withdrawal.
+		if (segments.isEmpty() || notHidden(meetingIds).isEmpty()) {
 			return;
 		}
 		if (aiFeatures.isEnabled(AiFeature.MEETING_REPORT)) {
@@ -163,6 +162,10 @@ public class MeetingRecordingFinisher {
 		if (stored) {
 			notifyNotesReady(meetingIds);
 		}
+	}
+
+	private List<UUID> notHidden(List<UUID> meetingIds) {
+		return meetingIds.stream().filter(id -> !consentService.isHidden(id)).toList();
 	}
 
 	/** The provider's segments, or null when it could not be read. */

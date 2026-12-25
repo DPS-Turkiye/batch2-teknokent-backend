@@ -21,6 +21,7 @@ public record RecordingConsentResponse(
 		RecordingConsentState state,
 		boolean guestsExpected,
 		@Nullable RecordingConsentKind myAnswer,
+		boolean myGuestsExpected,
 		boolean canAnswer,
 		boolean canWithdraw,
 		List<Person> people) {

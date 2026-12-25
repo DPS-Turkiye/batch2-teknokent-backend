@@ -137,6 +137,21 @@ public class RecordingConsentService {
 	}
 
 	/**
+	 * Hides what a bot heard in these meetings until everyone in them agrees. Not once a meeting is over: nobody can
+	 * answer for it any more, so what everyone had agreed to would stay hidden for good.
+	 */
+	@Transactional
+	public void hideUntilAllAgree(List<UUID> meetingIds, Instant now) {
+		List<UUID> running = meetingRepository.findAllById(meetingIds).stream()
+				.filter(meeting -> takesAnswers(meeting, now))
+				.map(Meeting::getId)
+				.toList();
+		if (!running.isEmpty()) {
+			meetingRepository.markRecordingBlocked(running, now);
+		}
+	}
+
+	/**
 	 * A bot hears whoever is in the room, so every meeting whose slot is on counts; between slots it is the session the
 	 * assistant would show.
 	 */
@@ -234,6 +249,7 @@ public class RecordingConsentService {
 		}
 		Instant now = clock.instant();
 		return meetingsWhereCallersLast(callerId, Set.of(RecordingConsentKind.values()), STILL_OPEN)
+				.filter(meeting -> takesAnswers(meeting, now))
 				.filter(meeting -> {
 					Session session = session(meeting);
 					return mayAnswer(meeting, session, callerId, now)
@@ -326,7 +342,9 @@ public class RecordingConsentService {
 			askBotToLeave(meeting);
 			meetingRepository.markRecordingBlocked(after.meetingIds(), now);
 		}
-		return response(meeting, after, callerId);
+		// Read again: the marks above detach everything loaded before them.
+		Meeting stored = requireMeeting(meetingId);
+		return response(stored, session(stored), callerId);
 	}
 
 	private void withdraw(Meeting meeting, Session session, UUID callerId, Instant now) {
@@ -396,6 +414,7 @@ public class RecordingConsentService {
 				stateOf(session),
 				session.expectsGuests(),
 				session.latest(callerId).map(RecordingConsent::getKind).orElse(null),
+				session.latest(callerId).filter(RecordingConsent::isGuestsExpected).isPresent(),
 				mayAnswer(meeting, session, callerId, clock.instant()),
 				session.mayWithdraw(callerId),
 				people);
@@ -412,8 +431,12 @@ public class RecordingConsentService {
 	}
 
 	private boolean mayAnswer(Meeting meeting, Session session, UUID callerId, Instant now) {
-		return isOn() && session.seats().containsKey(callerId) && meeting.getStatus() == MeetingStatus.SCHEDULED
-				&& !MeetingRooms.slotOver(meeting, now) && !session.isWithdrawn();
+		return isOn() && session.seats().containsKey(callerId) && takesAnswers(meeting, now)
+				&& !session.isWithdrawn();
+	}
+
+	private static boolean takesAnswers(Meeting meeting, Instant now) {
+		return meeting.getStatus() == MeetingStatus.SCHEDULED && !MeetingRooms.slotOver(meeting, now);
 	}
 
 	private static RecordingConsentState stateOf(Session session) {

@@ -40,6 +40,7 @@ import com.dps.teknokent.dto.requests.AddBotRequest;
 import com.dps.teknokent.dto.requests.AnswerRecordingConsentRequest;
 import com.dps.teknokent.dto.requests.CreateMeetingTodoRequest;
 import com.dps.teknokent.dto.requests.PublishMeetingAssistantShareRequest;
+import com.dps.teknokent.dto.requests.UpdateMeetingRequest;
 import com.dps.teknokent.dto.responses.MeetingAssistantShareResponse;
 import com.dps.teknokent.dto.responses.MeetingReportActionItem;
 import com.dps.teknokent.dto.responses.MeetingTodoResponse;
@@ -198,6 +199,8 @@ class RecordingConsentFlowTest {
 
 		assertThat(after.state()).isEqualTo(RecordingConsentState.REFUSED);
 		assertThat(after.guestsExpected()).isTrue();
+		assertThat(after.myGuestsExpected()).isTrue();
+		assertThat(consentService.find(meeting.getId(), member.getId()).myGuestsExpected()).isFalse();
 		theBotIsKeptOutOnEveryPath();
 	}
 
@@ -543,6 +546,57 @@ class RecordingConsentFlowTest {
 		assertThat(shareService.find(meeting.getId(), null, mentor.getId()).consentMissing()).isTrue();
 	}
 
+	/** As in a request of its own, where the mentor is not loaded with the meeting. */
+	@Test
+	void theMentorMayAnswerFirst() {
+		entityManager.flush();
+		entityManager.clear();
+
+		RecordingConsentResponse after = consentService.answer(meeting.getId(), mentor.getId(),
+				new AnswerRecordingConsentRequest(RecordingConsentKind.ACCEPTED, TEXT, false, true));
+
+		assertThat(after.myAnswer()).isEqualTo(RecordingConsentKind.ACCEPTED);
+		assertThat(after.people()).hasSize(3);
+	}
+
+	/** Its room or time would otherwise show what the bot heard there under another meeting. */
+	@Test
+	void aMeetingWithAWithdrawalStaysInItsRoomAndAtItsTime() {
+		runningWithItsBot();
+		say(member, RecordingConsentKind.WITHDRAWN);
+
+		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentor.getId(),
+				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/new-room-abc", null)))
+				.isInstanceOf(ConflictException.class);
+		assertThat(reloaded(meeting).getMeetLink()).isEqualTo(LINK);
+	}
+
+	/** Nobody can answer any more, so a mark set now would hide for good what everyone had agreed to. */
+	@Test
+	void aBotStillThereAfterTheMeetingIsTakenOutWithoutHidingTheNotes() {
+		runningWithItsBot();
+		user("Yeni Üye", UserRole.MENTEE, team);
+		entityManager.flush();
+
+		enforcer.recallBotsWithoutConsent(now.plus(3, ChronoUnit.HOURS));
+
+		verify(provider).stopBot("google_meet", ROOM);
+		assertThat(consentService.isHidden(meeting.getId())).isFalse();
+	}
+
+	/** Its bot left before the recall got through; the watchdog would keep closing the room's later bots for it. */
+	@Test
+	void aHiddenMeetingStillMarkedAsSentDoesNotEndALaterBotInItsRoom() {
+		runningWithItsBot();
+		say(member, RecordingConsentKind.WITHDRAWN);
+		reloaded(meeting).setBotDispatchedAt(now.minus(12, ChronoUnit.MINUTES));
+		botRuns();
+
+		assertThat(watchdog.closeFinishedMeetings(now.plus(7, ChronoUnit.DAYS))).isZero();
+
+		verify(provider, never()).stopBot(any(), any());
+	}
+
 	@Test
 	void aWithdrawalHoldsAfterTheStepIsSwitchedOff() {
 		runningWithItsBot();
@@ -617,7 +671,10 @@ class RecordingConsentFlowTest {
 
 		watchdog.closeFinishedMeetings(now);
 
-		assertThat(reloaded(meeting).getBotDispatchedAt()).as("handed back to the dispatcher").isNull();
+		// After a withdrawal no bot may come again, so there the meeting is simply left alone.
+		if (!consentService.isHidden(meeting.getId())) {
+			assertThat(reloaded(meeting).getBotDispatchedAt()).as("handed back to the dispatcher").isNull();
+		}
 	}
 
 	private void runningWithItsBot() {

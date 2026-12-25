@@ -37,6 +37,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingCancelCategory;
@@ -436,6 +437,23 @@ class MeetingServiceTest {
 				MeetingStatus.SCHEDULED, null, false));
 
 		verify(appUserRepository, never()).findByIdForUpdate(any());
+	}
+
+	@Test
+	void logMeetingKeepsTheTimeOfAMeetingWithAWithdrawnRecording() {
+		Instant at = Instant.parse("2026-09-10T10:00:00Z");
+		MentorshipRequest request = acceptedRequest();
+		Meeting existing = Meeting.forLoggedEntry(request, at, 45, null, null, null, MeetingStatus.SCHEDULED, null,
+				false);
+		ReflectionTestUtils.setField(existing, "recordingWithdrawnAt", at);
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, new LogMeetingRequest(mentorId,
+				at.plusSeconds(3600), 45, null, null, null, MeetingStatus.SCHEDULED, null, false)))
+				.isInstanceOf(ConflictException.class);
+
+		assertThat(existing.getScheduledAt()).isEqualTo(at);
 	}
 
 	@Test

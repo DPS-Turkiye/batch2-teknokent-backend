@@ -313,6 +313,11 @@ public class MeetingTranscriptBotWatchdog {
 			if (meetLink == null || meetLink.isBlank()) {
 				continue;
 			}
+			// Never closed for its bot, so it would go on ending later bots in its room; the consent step recalls its
+			// own.
+			if (consentService.isHidden(meeting)) {
+				continue;
+			}
 			try {
 				MeetingUrlParser.Parsed parsed = MeetingUrlParser.parse(meetLink);
 				Integer durationMinutes = meeting.getDurationMinutes();

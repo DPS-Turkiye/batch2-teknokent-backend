@@ -40,8 +40,8 @@ class RecordingConsentEnforcerTest {
 
 		enforcer.onConsentChanged(new RecordingConsentChangedEvent("google_meet", ROOM));
 
-		InOrder order = inOrder(meetingRepository, assistantService);
-		order.verify(meetingRepository).markRecordingBlocked(eq(List.of(meeting)), any());
+		InOrder order = inOrder(consentService, meetingRepository, assistantService);
+		order.verify(consentService).hideUntilAllAgree(eq(List.of(meeting)), any());
 		order.verify(assistantService).stopBot("google_meet", ROOM);
 		order.verify(meetingRepository).clearBotDispatched(eq(List.of(meeting)), any());
 	}
@@ -56,7 +56,7 @@ class RecordingConsentEnforcerTest {
 
 		enforcer.recallBotsWithoutConsent(now);
 
-		verify(meetingRepository).markRecordingBlocked(List.of(meeting), now);
+		verify(consentService).hideUntilAllAgree(List.of(meeting), now);
 		verify(meetingRepository, never()).clearBotDispatched(any(), any());
 	}
 

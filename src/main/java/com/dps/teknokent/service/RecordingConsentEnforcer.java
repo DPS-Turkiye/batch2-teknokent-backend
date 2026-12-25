@@ -84,7 +84,7 @@ public class RecordingConsentEnforcer {
 				return;
 			}
 			// First, so a provider that fails to stop the bot does not leave what it hears readable.
-			meetingRepository.markRecordingBlocked(blocked, now);
+			consentService.hideUntilAllAgree(blocked, now);
 			assistantService.stopBot(platform, nativeMeetingId);
 			// No longer sent, so nobody takes the bot's leaving for the meeting's end, and the dispatcher sends it
 			// again if everyone agrees after all.
