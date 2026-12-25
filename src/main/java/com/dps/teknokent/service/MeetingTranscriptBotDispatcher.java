@@ -53,7 +53,7 @@ public class MeetingTranscriptBotDispatcher {
 					? TranscriptBotConstants.DEFAULT_DURATION_MINUTES
 					: durationMinutes;
 			Instant endsAt = meeting.getScheduledAt().plus(duration, ChronoUnit.MINUTES);
-			if (now.isAfter(endsAt)) {
+			if (now.isAfter(endsAt) || MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository)) {
 				continue;
 			}
 			byLink.computeIfAbsent(link.trim(), ignored -> new ArrayList<>()).add(meeting);

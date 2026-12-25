@@ -101,15 +101,30 @@ public class AssistantMeetingAccessService {
 		return !session.isEmpty() && session.stream().allMatch(meeting -> MeetingRooms.slotOver(meeting, now));
 	}
 
+	/** What the room's current session may read of its recording; see {@link RecordingPart}. */
+	RecordingPart currentPart(MeetingUrlParser.Parsed room) {
+		List<Meeting> session = currentSession(meetingsOn(room.nativeMeetingId()));
+		Instant now = clock.instant();
+		if (session.isEmpty() || session.getFirst().getScheduledAt().isAfter(joinHorizon())) {
+			return RecordingPart.WHOLE;
+		}
+		return RecordingPart.of(session.getFirst().getScheduledAt(), room.nativeMeetingId(), meetingRepository, now);
+	}
+
+	private Instant joinHorizon() {
+		return clock.instant().plus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
+	}
+
 	private List<Meeting> meetingsOn(String code) {
-		return meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
+		List<Meeting> meetings = meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.filter(meeting -> code.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.toList();
+		return meetings.stream().filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetings)).toList();
 	}
 
 	private List<Meeting> currentSession(List<Meeting> meetings) {
-		Instant joinHorizon = clock.instant().plus(TranscriptBotConstants.BOT_JOIN_LEAD_MINUTES, ChronoUnit.MINUTES);
+		Instant joinHorizon = joinHorizon();
 		List<Instant> starts = meetings.stream().map(Meeting::getScheduledAt).filter(Objects::nonNull).toList();
 		Instant session = starts.stream()
 				.filter(start -> !start.isAfter(joinHorizon))

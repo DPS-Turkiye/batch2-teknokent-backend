@@ -112,7 +112,6 @@ public class MeetingRecordingService {
 			return;
 		}
 		Instant now = Instant.now();
-		boolean heardAlone;
 		try {
 			List<Meeting> others = otherMeetingsInTheRoom(completed);
 			Optional<Instant> next = others.stream()
@@ -124,10 +123,6 @@ public class MeetingRecordingService {
 						completed.meetingIds());
 				return;
 			}
-			// One bot can hear two sessions back to back, and one team's words must not reach the other's notebook.
-			heardAlone = next.filter(start -> !start.isAfter(now)).isEmpty()
-					&& botSentSince(completed,
-							completed.botSentAt().minus(MeetingTranscriptBotWatchdog.SEND_CLOCK_SKEW));
 			if (others.stream().noneMatch(other -> isBeingRecorded(other, now))) {
 				assistantService.stopBot(completed.platform(), completed.nativeMeetingId());
 			}
@@ -140,12 +135,7 @@ public class MeetingRecordingService {
 					tryAgain ? "trying again next tick" : "giving up", error.getMessage());
 			return;
 		}
-		if (heardAlone) {
-			finish(completed.meetingIds(), completed.platform(), completed.nativeMeetingId());
-		} else {
-			log.warn("The bot in {} also heard another meeting, or never came; no notes for {}",
-					completed.nativeMeetingId(), completed.meetingIds());
-		}
+		finish(completed.meetingIds(), completed.platform(), completed.nativeMeetingId());
 	}
 
 	private boolean botSentSince(RecordingCompletedEvent completed, Instant since) {
