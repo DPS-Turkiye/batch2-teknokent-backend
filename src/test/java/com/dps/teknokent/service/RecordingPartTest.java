@@ -86,11 +86,11 @@ class RecordingPartTest {
 	}
 
 	@Test
-	void anotherTeamsOwnMeetingPlacedDuringAMentorsMeetingCutsNothing() {
+	void anotherTeamsOwnMeetingPlacedDuringAMentorsMeetingCutsOnlyAtItsPlannedEnd() {
 		RecordingPart part = part(mentored(), ownMeeting(team(), Duration.ofMinutes(30)));
 
-		assertThat(part.shared()).isFalse();
-		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(59)))).isTrue();
+		assertThat(part.covers(at(Duration.ofMinutes(60)))).isFalse();
 	}
 
 	@Test

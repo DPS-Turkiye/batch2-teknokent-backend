@@ -33,8 +33,7 @@ record RecordingPart(@Nullable Instant from, @Nullable Instant until, boolean sh
 				.filter(meeting -> !meeting.didNotTakePlace())
 				.toList();
 		List<Instant> begun = held.stream()
-				.filter(meeting -> !MeetingRooms.interruptsAnotherTeam(meeting, held))
-				.map(Meeting::getScheduledAt)
+				.map(meeting -> MeetingRooms.takesRoomAt(meeting, held))
 				.filter(start -> !start.isAfter(now))
 				.toList();
 		boolean afterAnother = begun.stream().anyMatch(start -> start.isBefore(startsAt)

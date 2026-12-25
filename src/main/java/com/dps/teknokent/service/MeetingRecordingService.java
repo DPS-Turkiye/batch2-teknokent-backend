@@ -150,7 +150,7 @@ public class MeetingRecordingService {
 				.toList();
 		return room.stream()
 				.filter(meeting -> !completed.meetingIds().contains(meeting.getId()))
-				.filter(meeting -> !MeetingRooms.interruptsAnotherTeam(meeting, room))
+				.filter(meeting -> MeetingRooms.takesRoomAt(meeting, room).equals(meeting.getScheduledAt()))
 				.toList();
 	}
 

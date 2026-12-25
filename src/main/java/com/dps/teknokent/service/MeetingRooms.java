@@ -95,15 +95,21 @@ final class MeetingRooms {
 	}
 
 	/**
-	 * A team's own meeting set to start while a mentor meets another team in the room: it does not end that session.
-	 * One that starts after it does, since that team may really be there by then.
+	 * When a meeting takes over its room. A team's own meeting set to start while a mentor meets another team there
+	 * waits for the end of that meeting's slot; from then on that team may really be the one speaking.
 	 */
-	static boolean interruptsAnotherTeam(Meeting meeting, List<Meeting> room) {
+	static Instant takesRoomAt(Meeting meeting, List<Meeting> room) {
 		Instant start = meeting.getScheduledAt();
-		return meeting.getMentor() == null && room.stream()
+		if (meeting.getMentor() != null) {
+			return start;
+		}
+		return room.stream()
 				.filter(other -> other.getMentor() != null && !sameTeam(meeting, other))
-				.anyMatch(other -> !start.isBefore(other.getScheduledAt())
-						&& start.isBefore(slotEnd(other, other.getScheduledAt())));
+				.filter(other -> !start.isBefore(other.getScheduledAt()))
+				.map(other -> slotEnd(other, other.getScheduledAt()))
+				.filter(start::isBefore)
+				.max(Instant::compareTo)
+				.orElse(start);
 	}
 
 	/** From when its bot may be sent until its slot, with the grace, is over. */
