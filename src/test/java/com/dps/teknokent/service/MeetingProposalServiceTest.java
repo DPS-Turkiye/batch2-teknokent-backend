@@ -29,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.dps.teknokent.domain.AppLanguage;
 import com.dps.teknokent.domain.MeetingProposalStatus;
@@ -218,6 +219,18 @@ class MeetingProposalServiceTest {
 		verify(proposalRepository, never()).save(any());
 		verify(notificationService, never()).create(any(), any(), anyString(), anyString(), anyString());
 		verify(notificationService, never()).createAndMail(any(), any(), anyString(), anyString(), anyString());
+	}
+
+	@Test
+	void aNewTimeForAMeetingWithAHiddenRecordingIsRefusedBeforeAnyoneIsAsked() {
+		Meeting meeting = scheduledMeeting();
+		ReflectionTestUtils.setField(meeting, "recordingBlockedAt", Instant.now());
+		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+
+		assertThatThrownBy(() -> service.proposeReschedule(mentor.getId(), meeting.getId(),
+				new RescheduleMeetingRequest(null, nextWeek, null))).isInstanceOf(ConflictException.class);
+		verify(proposalRepository, never()).save(any());
 	}
 
 	@Test
@@ -737,6 +750,25 @@ class MeetingProposalServiceTest {
 		verify(meetingRepository, never()).save(any());
 		verify(notificationService, never()).createAndMail(any(), any(), eq("Görüşme yeni saate taşındı"), anyString(),
 				anyString());
+	}
+
+	/** Its recording is hidden by its room and time, so it stays where it was. */
+	@Test
+	void aMeetingWithAWithdrawnRecordingIsNotRescheduled() {
+		Meeting withdrawn = new Meeting();
+		withdrawn.setId(UUID.randomUUID());
+		withdrawn.setStatus(MeetingStatus.SCHEDULED);
+		Instant start = Instant.now().minus(1, ChronoUnit.HOURS);
+		withdrawn.setScheduledAt(start);
+		ReflectionTestUtils.setField(withdrawn, "recordingWithdrawnAt", Instant.now());
+		MeetingProposal proposal = pending(withdrawn.getId());
+		proposal.setMentorAcceptedAt(Instant.now());
+		when(proposalRepository.findById(proposal.getId())).thenReturn(Optional.of(proposal));
+		when(meetingRepository.findById(withdrawn.getId())).thenReturn(Optional.of(withdrawn));
+
+		assertThatThrownBy(() -> service.accept(lead.getId(), proposal.getId())).isInstanceOf(ConflictException.class);
+
+		assertThat(withdrawn.getScheduledAt()).isEqualTo(start);
 	}
 
 	@Test

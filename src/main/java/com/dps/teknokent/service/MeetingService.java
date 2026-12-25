@@ -85,6 +85,7 @@ public class MeetingService {
 	private final MentorMeetingTargets mentorMeetingTargets;
 	private final StartupAccessService startupAccessService;
 	private final MentorshipRequestClosureService requestClosureService;
+	private final RecordingConsentService consentService;
 	private final Clock clock;
 
 	@Autowired
@@ -101,10 +102,12 @@ public class MeetingService {
 			ApplicationEventPublisher eventPublisher,
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
-			MentorshipRequestClosureService requestClosureService) {
+			MentorshipRequestClosureService requestClosureService,
+			RecordingConsentService consentService) {
 		this(meetingRepository, mentorshipRequestRepository, domainLookupService, meetingFeedbackRepository,
 				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, mentorCalendar,
-				eventPublisher, mentorMeetingTargets, startupAccessService, requestClosureService, Clock.systemUTC());
+				eventPublisher, mentorMeetingTargets, startupAccessService, requestClosureService, consentService,
+				Clock.systemUTC());
 	}
 
 	MeetingService(
@@ -121,6 +124,7 @@ public class MeetingService {
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
 			MentorshipRequestClosureService requestClosureService,
+			RecordingConsentService consentService,
 			Clock clock) {
 		this.meetingRepository = meetingRepository;
 		this.mentorshipRequestRepository = mentorshipRequestRepository;
@@ -135,6 +139,7 @@ public class MeetingService {
 		this.mentorMeetingTargets = mentorMeetingTargets;
 		this.startupAccessService = startupAccessService;
 		this.requestClosureService = requestClosureService;
+		this.consentService = consentService;
 		this.clock = clock;
 	}
 
@@ -754,6 +759,7 @@ public class MeetingService {
 			}
 			if (logRequest.scheduledAt() != null) {
 				if (!logRequest.scheduledAt().equals(meeting.getScheduledAt())) {
+					requireRecordingNotHidden(meeting);
 					meeting.clearNoShow();
 					NotificationReminderService.remindAgainOfNewTime(meeting, logRequest.scheduledAt(),
 							clock.instant());
@@ -930,6 +936,10 @@ public class MeetingService {
 						|| (meeting.getBotDispatchedAt() != null && hasEnded(meeting, now)))
 				// A bot that leaves in the minutes before the start does not mean the meeting was held.
 				.filter(meeting -> !meeting.getScheduledAt().isAfter(now))
+				// Its bot was kept out or sent away for lack of consent, so another meeting's bot leaving says
+				// nothing about it.
+				.filter(meeting -> !consentService.isHidden(meeting)
+						&& (meeting.getBotDispatchedAt() != null || !consentService.lacksConsent(meeting)))
 				.toList();
 		for (Meeting meeting : stopped) {
 			meeting.setStatus(MeetingStatus.COMPLETED);
@@ -1157,6 +1167,7 @@ public class MeetingService {
 		if (Objects.equals(link, meeting.getMeetLink())) {
 			return;
 		}
+		requireRecordingNotHidden(meeting);
 		boolean shared = sessionOf(meeting).stream().anyMatch(mate -> !mate.getId().equals(meeting.getId()));
 		if (shared && !isCreator(meeting, actorId)
 				&& !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
@@ -1166,11 +1177,22 @@ public class MeetingService {
 		shareLink(meeting);
 	}
 
+	/**
+	 * What the bot heard is hidden by the meeting's room and time, so moving it would show that under the meeting left
+	 * in its place, also when it is hidden only until everyone agrees.
+	 */
+	static void requireRecordingNotHidden(Meeting meeting) {
+		if (meeting.getRecordingWithdrawnAt() != null || meeting.getRecordingBlockedAt() != null) {
+			throw new ConflictException(Texts.forRequest("error.recordingHiddenMeetingStays"));
+		}
+	}
+
 	private void shareLink(Meeting meeting) {
 		List<Meeting> changed = sessionOf(meeting).stream()
 				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED)
 				.filter(mate -> !Objects.equals(mate.getMeetLink(), meeting.getMeetLink()))
 				.toList();
+		changed.forEach(MeetingService::requireRecordingNotHidden);
 		for (Meeting mate : changed) {
 			mate.setMeetLink(meeting.getMeetLink());
 			copyBotDispatchIfSameLink(mate);

@@ -103,6 +103,7 @@ public class MeetingProposalService {
 			if (!samePair(replaced, mentorship) || replaced.getStatus() != MeetingStatus.SCHEDULED) {
 				throw new InvalidRequestException(Texts.forRequest("error.rescheduleOnlyPlanned"));
 			}
+			MeetingService.requireRecordingNotHidden(replaced);
 			mentorCalendar.requireFreeToPropose(mentorship.getMentor(), replaced, request.scheduledAt(),
 					request.durationMinutes());
 			meetingService.requireTranscriptBotSlot(replaced, request.scheduledAt(), request.durationMinutes());
@@ -155,6 +156,7 @@ public class MeetingProposalService {
 		if (!request.scheduledAt().isAfter(Instant.now())) {
 			throw new InvalidRequestException(Texts.forRequest("error.meetingInPast"));
 		}
+		MeetingService.requireRecordingNotHidden(meeting);
 		if (proposalRepository.existsByReplacesMeetingIdAndStatus(meetingId, MeetingProposalStatus.PENDING)) {
 			throw new ConflictException(Texts.forRequest("error.meetingHasPendingProposal"));
 		}
@@ -312,6 +314,7 @@ public class MeetingProposalService {
 						.filter(meeting -> meeting.getStatus() == MeetingStatus.SCHEDULED)
 						.orElse(null);
 		if (replaced != null) {
+			MeetingService.requireRecordingNotHidden(replaced);
 			// ponytail: moves only this meeting, not guest copies in a shared room; add roommates if group reschedules
 			// matter.
 			replaced.leaveSessionIfMoved(proposal.getScheduledAt());

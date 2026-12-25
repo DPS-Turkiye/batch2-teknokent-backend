@@ -59,6 +59,8 @@ class MeetingAssistantShareServiceTest {
 	@Mock
 	private MeetingNoteService meetingNoteService;
 	@Mock
+	private RecordingConsentService consentService;
+	@Mock
 	private PlatformTransactionManager transactionManager;
 
 	private final JsonUtils jsonUtils = new JsonUtils(new ObjectMapper());
@@ -69,7 +71,7 @@ class MeetingAssistantShareServiceTest {
 	private MeetingAssistantShareService service() {
 		return new MeetingAssistantShareService(
 				domainLookupService, shareRepository, meetingRepository, jsonUtils, objectStorage,
-				meetingNoteService, transactionManager);
+				meetingNoteService, consentService, transactionManager);
 	}
 
 	@Test

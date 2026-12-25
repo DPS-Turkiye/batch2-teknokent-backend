@@ -37,6 +37,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.MeetingCancelCategory;
@@ -102,6 +103,9 @@ class MeetingServiceTest {
 	private final UUID organizationId = UUID.randomUUID();
 	private final UUID requestId = UUID.randomUUID();
 
+	@Mock
+	private RecordingConsentService consentService;
+
 	@BeforeEach
 	void setUp() {
 		meetingService = new MeetingService(
@@ -117,7 +121,8 @@ class MeetingServiceTest {
 				eventPublisher,
 				mentorMeetingTargets,
 				startupAccessService,
-				requestClosureService);
+				requestClosureService,
+				consentService);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -432,6 +437,23 @@ class MeetingServiceTest {
 				MeetingStatus.SCHEDULED, null, false));
 
 		verify(appUserRepository, never()).findByIdForUpdate(any());
+	}
+
+	@Test
+	void logMeetingKeepsTheTimeOfAMeetingWithAWithdrawnRecording() {
+		Instant at = Instant.parse("2026-09-10T10:00:00Z");
+		MentorshipRequest request = acceptedRequest();
+		Meeting existing = Meeting.forLoggedEntry(request, at, 45, null, null, null, MeetingStatus.SCHEDULED, null,
+				false);
+		ReflectionTestUtils.setField(existing, "recordingWithdrawnAt", at);
+		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
+		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.of(existing));
+
+		assertThatThrownBy(() -> meetingService.logMeeting(requestId, new LogMeetingRequest(mentorId,
+				at.plusSeconds(3600), 45, null, null, null, MeetingStatus.SCHEDULED, null, false)))
+				.isInstanceOf(ConflictException.class);
+
+		assertThat(existing.getScheduledAt()).isEqualTo(at);
 	}
 
 	@Test
@@ -2628,7 +2650,7 @@ class MeetingServiceTest {
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
 				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
 				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
-				startupAccessService, requestClosureService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				startupAccessService, requestClosureService, consentService, Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));

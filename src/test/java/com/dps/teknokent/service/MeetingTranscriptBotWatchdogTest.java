@@ -65,6 +65,8 @@ class MeetingTranscriptBotWatchdogTest {
 	@Mock
 	private NotificationService notificationService;
 	@Mock
+	private RecordingConsentService consentService;
+	@Mock
 	private PlatformTransactionManager transactionManager;
 
 	private MeetingTranscriptBotWatchdog watchdog;
@@ -97,11 +99,12 @@ class MeetingTranscriptBotWatchdogTest {
 
 	private MeetingTranscriptBotWatchdog watchdogWith(AiFeatures aiFeatures, Executor reportExecutor) {
 		AssistantService assistantService = new AssistantService(providerClient, meetingReportService, null, null,
-				aiFeatures, meetingService);
+				aiFeatures, meetingService, consentService);
 		MeetingRecordingFinisher finisher = new MeetingRecordingFinisher(assistantService, shareService,
 				transcriptCleanupService, aiFeatures, meetingRepository, appUserRepository, notificationService,
-				reportExecutor, transactionManager);
-		return new MeetingTranscriptBotWatchdog(meetingRepository, meetingService, assistantService, finisher);
+				consentService, reportExecutor, transactionManager);
+		return new MeetingTranscriptBotWatchdog(meetingRepository, meetingService, assistantService, finisher,
+				consentService);
 	}
 
 	@Test

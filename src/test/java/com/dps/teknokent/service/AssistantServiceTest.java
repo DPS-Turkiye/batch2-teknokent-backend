@@ -66,6 +66,9 @@ class AssistantServiceTest {
 	@Mock
 	private MeetingService meetingService;
 
+	@Mock
+	private RecordingConsentService consentService;
+
 	@Spy
 	private AiFeatures aiFeatures = TestAiFeatures.allOn();
 

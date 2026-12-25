@@ -98,6 +98,14 @@ Authorization lives in the services, checked against the resolved caller:
   personal Meet room is therefore not shared across teams or dates. Only participants of the current session on a
   code may use its assistant (live transcript, stop, report). A team member may update notes and mark a meeting
   done; changing the link, the recording choice or the status, and deleting, are for the mentor or an admin.
+- **Consent before recording** (off unless `MEETING_CONSENT_TEXT_VERSION` is set): the bot joins only after the mentor
+  and every team member agreed for that meeting, start and text version (`RecordingConsentService`, asked on every path
+  that sends the bot), and only at the meeting's own time. A refusal, a missing answer or an expected guest keeps it
+  out. A yes also needs the tick that the privacy notice was read, which is stored with it (`notice_read`).
+  What a bot heard without everyone's yes stays hidden until everyone agrees (`recording_blocked_at`); a yes taken
+  back once the meeting has begun hides it for good (`recording_withdrawn_at`): transcript, report and the tasks taken
+  from the report. Nothing is deleted. The bot server does not say who is in the call, so someone who joins with the raw
+  link without answering is not noticed.
 - **Mentors' calendars**: availability rules and slots are changed only by the mentor they belong to.
 - **`/api/admin/**`** needs `ROLE_ADMIN` in the security chain as well, a second lock on top of each service's
   own check.
