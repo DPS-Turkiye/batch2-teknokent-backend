@@ -116,10 +116,11 @@ public class AssistantMeetingAccessService {
 	}
 
 	private List<Meeting> meetingsOn(String code) {
-		return meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
+		List<Meeting> meetings = meetingRepository.findByMeetLinkContainingIgnoreCase(code).stream()
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.filter(meeting -> code.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.toList();
+		return meetings.stream().filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetings)).toList();
 	}
 
 	private List<Meeting> currentSession(List<Meeting> meetings) {

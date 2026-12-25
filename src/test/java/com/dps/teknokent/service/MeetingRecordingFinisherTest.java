@@ -246,6 +246,23 @@ class MeetingRecordingFinisherTest {
 	}
 
 	@Test
+	void aTeamsOwnMeetingInAnotherTeamsRoomGetsNoNotes() {
+		Meeting borrowing = meeting(team("Other team"));
+		borrowing.setMentor(null);
+		borrowing.setMeetLink("https://meet.google.com/" + ROOM);
+		meeting.setMeetLink("https://meet.google.com/" + ROOM);
+		List<UUID> closed = List.of(meeting.getId(), borrowing.getId());
+		when(meetingRepository.findAllById(closed)).thenReturn(List.of(meeting, borrowing));
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase(ROOM)).thenReturn(List.of(meeting, borrowing));
+
+		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(closed, "google_meet", ROOM, Duration.ZERO);
+
+		verify(shareService).storeGeneratedTranscript(meeting.getId(), heard);
+		verify(shareService, never()).storeGeneratedTranscript(eq(borrowing.getId()), any());
+		verify(shareService, never()).storeGeneratedReport(eq(borrowing.getId()), any());
+	}
+
+	@Test
 	void doesNothingWhenNoMeetingWasClosed() {
 		finisher(TestAiFeatures.allOn(), Runnable::run).finishLater(List.of(), "google_meet", ROOM, Duration.ZERO);
 

@@ -152,6 +152,26 @@ class AssistantMeetingAccessServiceTest {
 	}
 
 	@Test
+	void aTeamsOwnMeetingOpensNoRoomAMentorMeetsAnotherTeamIn() {
+		Meeting own = meeting(guestTeam, NOW.minus(5, ChronoUnit.MINUTES), ROOM);
+		own.setMentor(null);
+		inTheRoom(meeting(teamNow, NOW.minus(10, ChronoUnit.MINUTES), ROOM), own);
+
+		assertThatThrownBy(() -> service().requireAccess(memberOf(guestTeam).getId(), "google_meet", CODE))
+				.isInstanceOf(ResponseStatusException.class);
+		assertThat(service().requireAccess(memberOf(teamNow).getId(), "google_meet", CODE)).isNotNull();
+	}
+
+	@Test
+	void aTeamsOwnMeetingOpensARoomOnlyThatTeamUses() {
+		Meeting own = meeting(teamNow, NOW.minus(5, ChronoUnit.MINUTES), ROOM);
+		own.setMentor(null);
+		inTheRoom(meeting(teamNow, NOW.minus(7, ChronoUnit.DAYS), ROOM), own);
+
+		assertThat(service().requireAccess(memberOf(teamNow).getId(), "google_meet", CODE)).isNotNull();
+	}
+
+	@Test
 	void letsTheMentorAndAnAdminIn() {
 		inTheRoom(meeting(teamNow, NOW.minus(10, ChronoUnit.MINUTES), ROOM));
 		AppUser mentor = user(mentorId, UserRole.MENTOR, null);

@@ -28,6 +28,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.dto.requests.AddBotRequest;
 import com.dps.teknokent.dto.responses.AddBotResponse;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
@@ -65,6 +66,21 @@ class MeetingTranscriptBotDispatcherTest {
 		assertThat(captor.getValue().meetingUrl()).isEqualTo("https://meet.google.com/aaa-bbbb-ccc");
 		verify(meetingRepository).markBotDispatched(List.of(first.getId(), copy.getId()), now);
 		verify(meetingRepository, never()).markEndedAtProvider(any(), any());
+	}
+
+	@Test
+	void sendsNoBotForATeamsOwnMeetingInARoomWhereAMentorMeetsAnotherTeam() {
+		String room = "https://meet.google.com/aaa-bbbb-ccc";
+		Meeting own = meeting(room);
+		Meeting mentored = meeting(room);
+		mentored.setMentor(new AppUser());
+		when(meetingRepository.findByTranscribeRequestedTrueAndBotDispatchedAtIsNullAndStatusAndScheduledAtBetween(
+				any(), any(), any())).thenReturn(List.of(own));
+		when(meetingRepository.findByMeetLinkContainingIgnoreCase("aaa-bbbb-ccc")).thenReturn(List.of(own, mentored));
+
+		assertThat(dispatcher.dispatchDueMeetings(own.getScheduledAt())).isZero();
+
+		verify(assistantService, never()).addBot(any());
 	}
 
 	@Test

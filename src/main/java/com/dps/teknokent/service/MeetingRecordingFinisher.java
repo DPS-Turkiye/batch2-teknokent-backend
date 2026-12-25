@@ -87,7 +87,12 @@ public class MeetingRecordingFinisher {
 		if (meetingIds.isEmpty()) {
 			return;
 		}
-		reportExecutor.execute(() -> finish(meetingIds, platform, nativeMeetingId, flushWait));
+		reportExecutor.execute(() -> {
+			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds);
+			if (!entitled.isEmpty()) {
+				finish(entitled, platform, nativeMeetingId, flushWait);
+			}
+		});
 	}
 
 	/** Meetings that start together are one session; sessions that shared the bot each get their own part. */
@@ -194,6 +199,15 @@ public class MeetingRecordingFinisher {
 			Thread.currentThread().interrupt();
 			return false;
 		}
+	}
+
+	/** The bot's leaving closes every meeting in the room; one that only borrowed the room gets no notes. */
+	private List<UUID> withoutMeetingsInAnotherTeamsRoom(List<UUID> meetingIds) {
+		List<UUID> borrowing = meetingRepository.findAllById(meetingIds).stream()
+				.filter(meeting -> MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
+				.map(Meeting::getId)
+				.toList();
+		return meetingIds.stream().filter(id -> !borrowing.contains(id)).toList();
 	}
 
 	/** One note per person: a session's mentor hears once, each team once, each about its own notebook. */
