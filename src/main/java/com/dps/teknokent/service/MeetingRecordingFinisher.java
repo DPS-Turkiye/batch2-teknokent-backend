@@ -9,8 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -23,6 +25,7 @@ import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.MeetingReportResponse;
+import com.dps.teknokent.dto.responses.TranscriptResponse;
 import com.dps.teknokent.dto.responses.TranscriptSegmentResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
@@ -87,10 +90,28 @@ public class MeetingRecordingFinisher {
 		reportExecutor.execute(() -> finish(meetingIds, platform, nativeMeetingId, flushWait));
 	}
 
+	/** Meetings that start together are one session; sessions that shared the bot each get their own part. */
 	void finish(List<UUID> meetingIds, String platform, String nativeMeetingId, Duration flushWait) {
+		Map<Instant, List<UUID>> sessions = new TreeMap<>();
+		for (Meeting meeting : meetingRepository.findAllById(meetingIds)) {
+			sessions.computeIfAbsent(meeting.getScheduledAt(), start -> new ArrayList<>()).add(meeting.getId());
+		}
+		sessions.forEach((startsAt, ids) -> {
+			try {
+				finishSession(ids, nativeMeetingId, flushWait, () -> assistantService.getTranscript(platform,
+						nativeMeetingId,
+						RecordingPart.of(startsAt, nativeMeetingId, meetingRepository, Instant.now())));
+			} catch (RuntimeException error) {
+				log.warn("Could not finish the notes of meetings {}", ids, error);
+			}
+		});
+	}
+
+	private void finishSession(List<UUID> meetingIds, String nativeMeetingId, Duration flushWait,
+			Supplier<TranscriptResponse> recording) {
 		List<TranscriptSegmentResponse> raw = flushWait.isZero() || flushWait.isNegative()
-				? readTranscript(platform, nativeMeetingId)
-				: settledTranscript(platform, nativeMeetingId, flushWait);
+				? readTranscript(recording, nativeMeetingId)
+				: settledTranscript(recording, nativeMeetingId, flushWait);
 		if (raw == null || raw.isEmpty()) {
 			return;
 		}
@@ -130,9 +151,10 @@ public class MeetingRecordingFinisher {
 	}
 
 	/** The provider's segments, or null when it could not be read. */
-	private @Nullable List<TranscriptSegmentResponse> readTranscript(String platform, String nativeMeetingId) {
+	private @Nullable List<TranscriptSegmentResponse> readTranscript(Supplier<TranscriptResponse> recording,
+			String nativeMeetingId) {
 		try {
-			return assistantService.getTranscript(platform, nativeMeetingId).segments();
+			return recording.get().segments();
 		} catch (RuntimeException error) {
 			log.warn("Could not read the transcript for {}: {}", nativeMeetingId, error.getMessage());
 			return null;
@@ -144,14 +166,15 @@ public class MeetingRecordingFinisher {
 	 * times. A transcript is stored once and never topped up, so a read taken while words are still arriving would
 	 * cut its end for good. An empty or failed read is tried again too.
 	 */
-	private @Nullable List<TranscriptSegmentResponse> settledTranscript(String platform, String nativeMeetingId,
+	private @Nullable List<TranscriptSegmentResponse> settledTranscript(Supplier<TranscriptResponse> recording,
+			String nativeMeetingId,
 			Duration wait) {
 		List<TranscriptSegmentResponse> latest = null;
 		for (int read = 0; read < TRANSCRIPT_READS; read++) {
 			if (!pause(read == 0 ? wait : wait.dividedBy(2))) {
 				break;
 			}
-			List<TranscriptSegmentResponse> now = readTranscript(platform, nativeMeetingId);
+			List<TranscriptSegmentResponse> now = readTranscript(recording, nativeMeetingId);
 			boolean settled = now != null && !now.isEmpty() && latest != null && latest.size() == now.size();
 			if (now != null && (latest == null || now.size() >= latest.size())) {
 				latest = now;

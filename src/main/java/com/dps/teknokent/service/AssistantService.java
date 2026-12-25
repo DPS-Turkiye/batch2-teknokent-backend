@@ -173,14 +173,21 @@ public class AssistantService {
 
 	public TranscriptResponse getTranscript(UUID callerId, String platform, String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
+		RecordingPart part = accessService.currentPart(parsed);
 		return fromProvider("Could not fetch the transcript",
-				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId()));
+				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId(), part));
 	}
 
+	/** Everything the room's bot heard, whichever session it was in: only for deciding about the bot. */
 	TranscriptResponse getTranscript(String platform, String nativeMeetingId) {
+		return getTranscript(platform, nativeMeetingId, RecordingPart.WHOLE);
+	}
+
+	TranscriptResponse getTranscript(String platform, String nativeMeetingId, RecordingPart part) {
 		ProviderTranscriptResponse body = providerClient.getTranscript(platform, nativeMeetingId);
 
-		List<ProviderTranscriptSegment> raw = body != null && body.segments() != null ? body.segments() : List.of();
+		List<ProviderTranscriptSegment> all = body != null && body.segments() != null ? body.segments() : List.of();
+		List<ProviderTranscriptSegment> raw = all.stream().filter(segment -> part.covers(segment.start())).toList();
 
 		double origin = transcriptOrigin(raw);
 		List<TranscriptSegmentResponse> segments = raw.stream()
@@ -194,14 +201,11 @@ public class AssistantService {
 		return new TranscriptResponse(segments);
 	}
 
-	// Vexa 0.12 sends each start as Unix seconds; older versions sent seconds since the meeting began.
-	private static final double EPOCH_SECONDS_FLOOR = 1_000_000_000d;
-
 	/** Absolute starts count from the first segment, so the transcript reads 00:00, 00:12, ... */
 	private static double transcriptOrigin(List<ProviderTranscriptSegment> segments) {
 		return segments.stream()
 				.map(ProviderTranscriptSegment::start)
-				.filter(start -> start != null && start >= EPOCH_SECONDS_FLOOR)
+				.filter(start -> start != null && start >= RecordingPart.EPOCH_SECONDS_FLOOR)
 				.min(Double::compare)
 				.orElse(0d);
 	}
@@ -281,8 +285,9 @@ public class AssistantService {
 			String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
 		aiFeatures.require(AiFeature.MEETING_REPORT);
+		RecordingPart part = accessService.currentPart(parsed);
 		TranscriptResponse transcript = fromProvider("Could not fetch the transcript for a report",
-				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId()));
+				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId(), part));
 		try {
 			return generateMeetingReport(transcript.segments());
 		} catch (InvalidRequestException refused) {

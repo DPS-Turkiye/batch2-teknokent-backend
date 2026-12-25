@@ -14,7 +14,6 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -150,8 +149,7 @@ class MeetingRecordingServiceTest {
 	}
 
 	private RecordingCompletedEvent completed() {
-		return new RecordingCompletedEvent("google_meet", ROOM, meeting.getScheduledAt(),
-				Objects.requireNonNull(meeting.getBotDispatchedAt()), List.of(meeting.getId()));
+		return new RecordingCompletedEvent("google_meet", ROOM, meeting.getScheduledAt(), List.of(meeting.getId()));
 	}
 
 	/** The provider's newest bot in the room, as {@link AssistantService#hadBotSince} would answer about it. */
@@ -238,14 +236,14 @@ class MeetingRecordingServiceTest {
 	}
 
 	@Test
-	void aBotThatAlsoHeardTheNextMeetingStaysThereAndItsWordsReachNobodyElse() {
+	void aBotThatAlsoHearsTheNextMeetingStaysThereWhileTheNotesFollow() {
 		alsoInTheRoom(minutesFromNow(-5), minutesFromNow(-7));
 		latestBotSentAt(minutesFromNow(-32));
 
 		service.onCompleted(completed());
 
 		verifyBotLeftInTheRoom();
-		verifyNoInteractions(finisher);
+		verifyNotesFollowOnce();
 	}
 
 	@Test
@@ -267,18 +265,7 @@ class MeetingRecordingServiceTest {
 		service.onCompleted(completed());
 
 		verifyBotStoppedOnce();
-		verifyNoInteractions(finisher);
-	}
-
-	@Test
-	void aMeetingThatTookOverAnEarlierMeetingsBotDoesNotGetThatMeetingsWords() {
-		alsoInTheRoom(minutesFromNow(-90), minutesFromNow(-92)).setStatus(MeetingStatus.COMPLETED);
-		latestBotSentAt(minutesFromNow(-92));
-
-		service.onCompleted(completed());
-
-		verifyBotStoppedOnce();
-		verifyNoInteractions(finisher);
+		verifyNotesFollowOnce();
 	}
 
 	@Test
