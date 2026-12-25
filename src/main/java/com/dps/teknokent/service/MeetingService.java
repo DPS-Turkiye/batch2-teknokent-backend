@@ -826,8 +826,7 @@ public class MeetingService {
 	}
 
 	/** The room a bot is recording and the open copies of the session in it. */
-	private record LiveRecording(MeetingUrlParser.Parsed room, Instant startsAt, Instant botSentAt,
-			List<Meeting> meetings) {
+	private record LiveRecording(MeetingUrlParser.Parsed room, Instant startsAt, List<Meeting> meetings) {
 	}
 
 	/**
@@ -844,13 +843,9 @@ public class MeetingService {
 				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED && !mate.getScheduledAt().isAfter(now))
 				.filter(mate -> room.nativeMeetingId().equalsIgnoreCase(MeetingRooms.nativeMeetingId(mate)))
 				.toList();
-		return open.stream()
-				.filter(Meeting::isTranscribeRequested)
-				.map(Meeting::getBotDispatchedAt)
-				.filter(Objects::nonNull)
-				.min(Comparator.naturalOrder())
-				.map(sentAt -> new LiveRecording(room, meeting.getScheduledAt(), sentAt, open))
-				.orElse(null);
+		boolean recorded = open.stream()
+				.anyMatch(mate -> mate.isTranscribeRequested() && mate.getBotDispatchedAt() != null);
+		return recorded ? new LiveRecording(room, meeting.getScheduledAt(), open) : null;
 	}
 
 	/**
@@ -864,7 +859,7 @@ public class MeetingService {
 		recording.meetings().forEach(mate -> mate.setStatus(MeetingStatus.COMPLETED));
 		meetingRepository.saveAll(recording.meetings());
 		eventPublisher.publishEvent(new RecordingCompletedEvent(recording.room().platform(),
-				recording.room().nativeMeetingId(), recording.startsAt(), recording.botSentAt(),
+				recording.room().nativeMeetingId(), recording.startsAt(),
 				recording.meetings().stream().map(Meeting::getId).toList()));
 	}
 

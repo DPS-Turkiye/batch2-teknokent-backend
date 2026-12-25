@@ -78,6 +78,16 @@ class MeetingTranscriptBotWatchdogTest {
 		// A bot that came and went: the provider's newest bot for the room is newer than the send.
 		when(providerClient.findLatestBot(anyString(), anyString())).thenReturn(
 				new ProviderBotSummary(57L, "google_meet", "aaa-bbbb-ccc", "completed", "stopped", now));
+		// Every meeting the finisher looks up is a copy of the one session.
+		when(meetingRepository.findAllById(any())).thenAnswer(call -> {
+			List<Meeting> copies = new ArrayList<>();
+			call.<Iterable<UUID>>getArgument(0).forEach(id -> {
+				Meeting copy = meeting(now.minus(20, ChronoUnit.MINUTES), 60);
+				copy.setId(id);
+				copies.add(copy);
+			});
+			return copies;
+		});
 		watchdog = watchdogWith(TestAiFeatures.allOn());
 	}
 

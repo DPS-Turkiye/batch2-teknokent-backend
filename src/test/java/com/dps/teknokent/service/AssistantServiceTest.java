@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -73,6 +75,11 @@ class AssistantServiceTest {
 	private static final String URL = "https://meet.google.com/abc-defg-hij";
 	private static final UUID CALLER = UUID.randomUUID();
 	private static final java.time.Instant REQUESTED_AT = java.time.Instant.parse("2026-11-11T20:03:06Z");
+
+	@BeforeEach
+	void aMeetingAloneInItsRoom() {
+		lenient().when(accessService.currentPart(any())).thenReturn(RecordingPart.WHOLE);
+	}
 
 	private void allowed() {
 		when(accessService.requireAccess(CALLER, "google_meet", "abc-defg-hij"))

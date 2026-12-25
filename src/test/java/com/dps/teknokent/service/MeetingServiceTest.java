@@ -487,7 +487,7 @@ class MeetingServiceTest {
 		assertThat(otherTeam.getStatus()).isEqualTo(MeetingStatus.COMPLETED);
 		assertThat(cancelledSeat.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
 		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
-				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId(), otherTeam.getId())));
+				List.of(meeting.getId(), otherTeam.getId())));
 	}
 
 	@Test
@@ -500,7 +500,7 @@ class MeetingServiceTest {
 		meetingService.update(meeting.getId(), admin(), completedWithLink("https://meet.google.com/zzz-zzzz-zzz"));
 
 		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
-				at.minus(2, ChronoUnit.MINUTES), List.of(meeting.getId())));
+				List.of(meeting.getId())));
 	}
 
 	@Test
