@@ -222,6 +222,18 @@ class MeetingProposalServiceTest {
 	}
 
 	@Test
+	void aNewTimeForAMeetingWithAHiddenRecordingIsRefusedBeforeAnyoneIsAsked() {
+		Meeting meeting = scheduledMeeting();
+		ReflectionTestUtils.setField(meeting, "recordingBlockedAt", Instant.now());
+		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));
+		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
+
+		assertThatThrownBy(() -> service.proposeReschedule(mentor.getId(), meeting.getId(),
+				new RescheduleMeetingRequest(null, nextWeek, null))).isInstanceOf(ConflictException.class);
+		verify(proposalRepository, never()).save(any());
+	}
+
+	@Test
 	void aNewTimeTheMentorAlreadyHasTakenIsRefusedBeforeAnyoneIsAsked() {
 		Meeting meeting = scheduledMeeting();
 		when(appUserRepository.findById(mentor.getId())).thenReturn(Optional.of(mentor));

@@ -571,6 +571,26 @@ class RecordingConsentFlowTest {
 		assertThat(reloaded(meeting).getMeetLink()).isEqualTo(LINK);
 	}
 
+	/** Hidden only until everyone agrees, which holds the meeting in place just the same. */
+	@Test
+	void aMeetingSomeoneSaidNoToWhileItRanStaysAtItsTimeUntilEveryoneAgrees() {
+		runningWithItsBot();
+		AppUser joined = user("Yeni Üye", UserRole.MENTEE, team);
+		entityManager.flush();
+		say(joined, RecordingConsentKind.DECLINED);
+		assertThat(consentService.isHidden(meeting.getId())).isTrue();
+		assertThat(reloaded(meeting).getRecordingWithdrawnAt()).isNull();
+		UpdateMeetingRequest newLink = new UpdateMeetingRequest(null, null, null, null,
+				"https://meet.google.com/new-room-abc", null);
+
+		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentor.getId(), newLink))
+				.isInstanceOf(ConflictException.class);
+
+		say(joined, RecordingConsentKind.ACCEPTED);
+		meetingService.update(meeting.getId(), mentor.getId(), newLink);
+		assertThat(reloaded(meeting).getMeetLink()).isEqualTo("https://meet.google.com/new-room-abc");
+	}
+
 	/** A copy made after the withdrawal carries no mark of its own. */
 	@Test
 	void aLaterCopyOfTheSessionDoesNotMoveItOutOfItsRoomEither() {

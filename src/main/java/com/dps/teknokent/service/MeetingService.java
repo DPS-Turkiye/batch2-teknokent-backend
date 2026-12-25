@@ -759,7 +759,7 @@ public class MeetingService {
 			}
 			if (logRequest.scheduledAt() != null) {
 				if (!logRequest.scheduledAt().equals(meeting.getScheduledAt())) {
-					requireRecordingNotWithdrawn(meeting);
+					requireRecordingNotHidden(meeting);
 					meeting.clearNoShow();
 					NotificationReminderService.remindAgainOfNewTime(meeting, logRequest.scheduledAt(),
 							clock.instant());
@@ -1167,7 +1167,7 @@ public class MeetingService {
 		if (Objects.equals(link, meeting.getMeetLink())) {
 			return;
 		}
-		requireRecordingNotWithdrawn(meeting);
+		requireRecordingNotHidden(meeting);
 		boolean shared = sessionOf(meeting).stream().anyMatch(mate -> !mate.getId().equals(meeting.getId()));
 		if (shared && !isCreator(meeting, actorId)
 				&& !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
@@ -1179,11 +1179,11 @@ public class MeetingService {
 
 	/**
 	 * What the bot heard is hidden by the meeting's room and time, so moving it would show that under the meeting left
-	 * in its place. It could not be recorded at a new time anyway: a withdrawal is final.
+	 * in its place, also when it is hidden only until everyone agrees.
 	 */
-	static void requireRecordingNotWithdrawn(Meeting meeting) {
-		if (meeting.getRecordingWithdrawnAt() != null) {
-			throw new ConflictException(Texts.forRequest("error.recordingWithdrawnMeetingStays"));
+	static void requireRecordingNotHidden(Meeting meeting) {
+		if (meeting.getRecordingWithdrawnAt() != null || meeting.getRecordingBlockedAt() != null) {
+			throw new ConflictException(Texts.forRequest("error.recordingHiddenMeetingStays"));
 		}
 	}
 
@@ -1192,7 +1192,7 @@ public class MeetingService {
 				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED)
 				.filter(mate -> !Objects.equals(mate.getMeetLink(), meeting.getMeetLink()))
 				.toList();
-		changed.forEach(MeetingService::requireRecordingNotWithdrawn);
+		changed.forEach(MeetingService::requireRecordingNotHidden);
 		for (Meeting mate : changed) {
 			mate.setMeetLink(meeting.getMeetLink());
 			copyBotDispatchIfSameLink(mate);
