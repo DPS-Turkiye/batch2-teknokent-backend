@@ -148,6 +148,7 @@ public class MeetingRecordingService {
 				.filter(meeting -> completed.nativeMeetingId().equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
 				.filter(meeting -> !completed.meetingIds().contains(meeting.getId()))
+				.filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
 				.toList();
 	}
 

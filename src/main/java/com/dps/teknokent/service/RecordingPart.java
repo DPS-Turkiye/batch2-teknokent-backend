@@ -31,6 +31,7 @@ record RecordingPart(@Nullable Instant from, @Nullable Instant until, boolean sh
 		List<Instant> begun = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
 				.filter(meeting -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.filter(meeting -> !meeting.didNotTakePlace())
+				.filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
 				.map(Meeting::getScheduledAt)
 				.filter(start -> !start.isAfter(now))
 				.toList();

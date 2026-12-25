@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
@@ -76,6 +77,17 @@ class RecordingPartTest {
 		otherRoom.setMeetLink("https://meet.google.com/ddd-eeee-fff");
 
 		RecordingPart part = part(meeting(START), meeting(START), cancelled, noShow, otherRoom);
+
+		assertThat(part.shared()).isFalse();
+		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
+	}
+
+	@Test
+	void anotherTeamsOwnMeetingInAMentorsRoomCutsNothing() {
+		Meeting mentored = meeting(START);
+		mentored.setMentor(new AppUser());
+
+		RecordingPart part = part(mentored, meeting(START.plus(Duration.ofMinutes(30))));
 
 		assertThat(part.shared()).isFalse();
 		assertThat(part.covers(at(Duration.ofMinutes(45)))).isTrue();
