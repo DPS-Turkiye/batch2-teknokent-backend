@@ -94,6 +94,18 @@ final class MeetingRooms {
 				.toList());
 	}
 
+	/**
+	 * A team's own meeting set to start while a mentor meets another team in the room: it does not end that session.
+	 * One that starts after it does, since that team may really be there by then.
+	 */
+	static boolean interruptsAnotherTeam(Meeting meeting, List<Meeting> room) {
+		Instant start = meeting.getScheduledAt();
+		return meeting.getMentor() == null && room.stream()
+				.filter(other -> other.getMentor() != null && !sameTeam(meeting, other))
+				.anyMatch(other -> !start.isBefore(other.getScheduledAt())
+						&& start.isBefore(slotEnd(other, other.getScheduledAt())));
+	}
+
 	/** From when its bot may be sent until its slot, with the grace, is over. */
 	static boolean withinBotWindow(Meeting meeting, Instant now) {
 		Instant start = meeting.getScheduledAt();
@@ -110,9 +122,14 @@ final class MeetingRooms {
 		if (start == null) {
 			return false;
 		}
+		return !now
+				.isBefore(slotEnd(meeting, start).plus(TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
+	}
+
+	private static Instant slotEnd(Meeting meeting, Instant start) {
 		Integer minutes = meeting.getDurationMinutes();
-		int duration = minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes;
-		return !now.isBefore(start.plus(duration + TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
+		return start.plus(minutes == null ? TranscriptBotConstants.DEFAULT_DURATION_MINUTES : minutes,
+				ChronoUnit.MINUTES);
 	}
 
 	private static boolean hasText(@Nullable String value) {

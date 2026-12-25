@@ -28,10 +28,12 @@ record RecordingPart(@Nullable Instant from, @Nullable Instant until, boolean sh
 	/** The part of the session that started at {@code startsAt}, among the room's meetings begun by {@code now}. */
 	static RecordingPart of(Instant startsAt, String nativeMeetingId, MeetingRepository meetingRepository,
 			Instant now) {
-		List<Instant> begun = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
+		List<Meeting> held = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
 				.filter(meeting -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(meeting)))
 				.filter(meeting -> !meeting.didNotTakePlace())
-				.filter(meeting -> !MeetingRooms.isInAnotherTeamsRoom(meeting, meetingRepository))
+				.toList();
+		List<Instant> begun = held.stream()
+				.filter(meeting -> !MeetingRooms.interruptsAnotherTeam(meeting, held))
 				.map(Meeting::getScheduledAt)
 				.filter(start -> !start.isAfter(now))
 				.toList();
