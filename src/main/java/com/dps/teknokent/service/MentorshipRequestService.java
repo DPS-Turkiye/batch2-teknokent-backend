@@ -427,6 +427,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse reply(UUID id, ReplyToMentorshipRequest reply) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getRequester().getId().equals(reply.requesterId())) {
 			throw new InvalidRequestException("Only the requester can reply to this request");
@@ -455,6 +456,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse postMentorMessage(UUID id, PostMentorMessageRequest postMessage) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getMentor().getId().equals(postMessage.mentorId())) {
 			throw new InvalidRequestException("Only the assigned mentor can message this request");
@@ -475,6 +477,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse updatePlannedSessions(UUID id, UpdatePlannedSessionsRequest update) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getMentor().getId().equals(update.mentorId())) {
 			throw new InvalidRequestException("Only the assigned mentor can plan the sessions of this request");
@@ -488,6 +491,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse markRead(UUID id, UUID actorId) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		AppUser reader = domainLookupService.requireUser(actorId);
 		if (!takesPartIn(request, reader)) {
@@ -499,6 +503,7 @@ public class MentorshipRequestService {
 
 	@Transactional
 	public MentorshipRequestResponse withdraw(UUID id, WithdrawMentorshipRequest withdrawal) {
+		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		if (!request.getRequester().getId().equals(withdrawal.requesterId())) {
 			throw new InvalidRequestException("Only the requester can withdraw this request");

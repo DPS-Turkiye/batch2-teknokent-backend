@@ -37,17 +37,58 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	 * Locks the request's row until the transaction ends, so a decision and a meeting booked on the same request
 	 * at the same moment run one after the other. Call it before the request is first read in the transaction, so
 	 * the read that follows sees the other side's committed change.
+	 * Whatever saves a request takes it: the save writes every column, so one that read an older status would
+	 * reopen a request closed meanwhile.
 	 */
 	@Query(value = "SELECT id FROM mentorship_request WHERE id = :id FOR UPDATE", nativeQuery = true)
 	Optional<UUID> lockById(@Param("id") UUID id);
 
-	/** The same lock on every accepted request between a mentor and a team. */
+	/** The same lock on every accepted or unanswered request between a mentor and a team. */
 	@Query(value = """
-			SELECT id FROM mentorship_request
-			WHERE mentor_id = :mentorId AND organization_id = :organizationId AND status = 'ACCEPTED'
+			SELECT 1 FROM mentorship_request
+			WHERE mentor_id = :mentorId AND organization_id = :organizationId
+			AND status IN ('ACCEPTED', 'PENDING', 'MORE_INFO_REQUESTED', 'COUNTER_PROPOSED')
 			FOR UPDATE
 			""", nativeQuery = true)
-	List<UUID> lockAccepted(@Param("mentorId") UUID mentorId, @Param("organizationId") UUID organizationId);
+	List<Integer> lockLive(@Param("mentorId") UUID mentorId, @Param("organizationId") UUID organizationId);
+
+	/** The same lock on the requests of these meetings, taken before the meetings change: always request first. */
+	@Query(value = """
+			SELECT 1 FROM mentorship_request
+			WHERE id IN (SELECT mentorship_request_id FROM meeting WHERE id IN (:meetingIds))
+			ORDER BY id
+			FOR UPDATE
+			""", nativeQuery = true)
+	List<Integer> lockByMeetings(@Param("meetingIds") Collection<UUID> meetingIds);
+
+	/**
+	 * The accepted requests of these meetings that nobody has used for anything else: no message, task, file, planned
+	 * session count, or meeting between the two that is not one of these or cancelled.
+	 */
+	@Query("""
+			select r from MentorshipRequest r
+			where r.status = com.dps.teknokent.domain.MentorshipRequestStatus.ACCEPTED
+			and r.plannedSessionCount is null
+			and r.id in (select m.mentorshipRequest.id from Meeting m where m.id in :meetingIds)
+			and not exists (select 1 from MentorshipRequestMessage message where message.request = r)
+			and not exists (select 1 from ActionItem task where task.mentorshipRequest = r)
+			and not exists (
+				select 1 from ActionItem task join task.meeting m where m.mentorshipRequest = r)
+			and not exists (
+				select 1 from DocumentRequestUpload upload join upload.item item where item.mentorshipRequest = r)
+			and not exists (
+				select 1 from DocumentRequestUpload upload join upload.item item join item.meeting m
+				where m.mentorshipRequest = r)
+			and not exists (
+				select 1 from StoredDocument file, Meeting m where m.id = file.meetingId and m.mentorshipRequest = r)
+			and not exists (
+				select 1 from Meeting other
+				where other.id not in :meetingIds
+				and other.status <> com.dps.teknokent.domain.MeetingStatus.CANCELLED
+				and (other.mentorshipRequest = r or (other.mentorshipRequest is null
+					and other.mentor = r.mentor and other.organization = r.organization)))
+			""")
+	List<MentorshipRequest> findUnusedAcceptedByMeetings(@Param("meetingIds") Collection<UUID> meetingIds);
 
 	/**
 	 * The requests sent to a mentor from inside one program that are in one of {@code statuses}, newest first.
