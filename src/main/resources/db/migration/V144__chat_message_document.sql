@@ -17,6 +17,7 @@ FROM (
     JOIN stored_document document
         ON document.user_id = candidate.author_id
         AND document.kind = 'other'
+        AND document.meeting_id IS NULL
         AND candidate.body = 'Dosya paylaşıldı: ' || document.original_filename
         AND document.created_at BETWEEN candidate.created_at - INTERVAL '2 minutes'
             AND candidate.created_at + INTERVAL '5 seconds'
