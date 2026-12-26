@@ -116,7 +116,7 @@ public class MentorshipRequestController {
 			@PathVariable UUID id,
 			@Valid @RequestBody ReplyToMentorshipRequest reply) {
 		return mentorshipRequestService.reply(id, new ReplyToMentorshipRequest(
-				CurrentActor.resolve(reply.requesterId()), reply.message()));
+				CurrentActor.resolve(reply.requesterId()), reply.message(), reply.documentId()));
 	}
 
 	@PostMapping("/{id}/mentor-messages")
@@ -124,7 +124,7 @@ public class MentorshipRequestController {
 			@PathVariable UUID id,
 			@Valid @RequestBody PostMentorMessageRequest request) {
 		return mentorshipRequestService.postMentorMessage(id, new PostMentorMessageRequest(
-				CurrentActor.resolve(request.mentorId()), request.message()));
+				CurrentActor.resolve(request.mentorId()), request.message(), request.documentId()));
 	}
 
 	@PatchMapping("/{id}/planned-sessions")

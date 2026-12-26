@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dps.teknokent.domain.DocumentKind;
 import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestMessageType;
@@ -27,6 +29,7 @@ import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.MentorshipRequestMessage;
 import com.dps.teknokent.entity.MentorshipRequestRecommendationRun;
 import com.dps.teknokent.entity.Organization;
+import com.dps.teknokent.entity.StoredDocument;
 
 import jakarta.persistence.EntityManager;
 
@@ -76,13 +79,16 @@ class MentorshipRequestListBatchLoadTest {
 			int index = requests.stream().map(MentorshipRequest::getId).toList().indexOf(response.id());
 			assertThat(response.messages()).extracting(MentorshipRequestMessageResponse::body)
 					.containsExactly("first " + index, "second " + index);
+			assertThat(response.messages()).extracting(MentorshipRequestMessageResponse::fileName)
+					.containsExactly("first " + index + ".pdf", "second " + index + ".pdf");
 			if (index == 0) {
 				assertThat(response.recommendationSnapshot().startupSector()).isEqualTo("Fintech");
 			} else {
 				assertThat(response.recommendationSnapshot()).isNull();
 			}
 		}
-		// List, messages, runs, two users, organization, and the one run's two collections: the same for any size.
+		// List, messages with their files, runs, two users, organization, and the one run's two collections: the same
+		// for any size.
 		assertThat(statistics.getPrepareStatementCount()).isLessThanOrEqualTo(8);
 	}
 
@@ -119,7 +125,20 @@ class MentorshipRequestListBatchLoadTest {
 		MentorshipRequestMessage message = MentorshipRequestMessage.create(
 				request, author, MentorshipRequestMessageType.MENTEE_MESSAGE, body);
 		message.setCreatedAt(createdAt);
+		message.setDocument(persistDocument(body + ".pdf"));
 		entityManager.persist(message);
+	}
+
+	private StoredDocument persistDocument(String filename) {
+		StoredDocument document = new StoredDocument();
+		document.setId(UUID.randomUUID());
+		document.setKind(DocumentKind.OTHER);
+		document.setOriginalFilename(filename);
+		document.setContentType("application/pdf");
+		document.setS3Key("documents/" + document.getId());
+		document.setCreatedAt(Instant.parse("2026-10-20T10:00:00Z"));
+		entityManager.persist(document);
+		return document;
 	}
 
 	private void persistRun(MentorshipRequest request, String sector) {

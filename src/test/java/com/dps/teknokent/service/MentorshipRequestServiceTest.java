@@ -86,6 +86,7 @@ import com.dps.teknokent.repository.MentorshipRequestRecommendationRunRepository
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.MentorshipRequestWorkspaceQuery;
 import com.dps.teknokent.repository.ProgramRepository;
+import com.dps.teknokent.repository.StoredDocumentRepository;
 import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.Texts;
 
@@ -105,6 +106,9 @@ class MentorshipRequestServiceTest {
 
 	@Mock
 	private MentorshipRequestMessageRepository mentorshipRequestMessageRepository;
+
+	@Mock
+	private StoredDocumentRepository storedDocumentRepository;
 
 	@Mock
 	private MentorAvailabilitySlotRepository mentorAvailabilitySlotRepository;
@@ -525,7 +529,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Bütçemiz 50.000 TL"));
+				new ReplyToMentorshipRequest(requesterId, "Bütçemiz 50.000 TL", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.PENDING);
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
@@ -561,7 +565,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Salı uygun mu?"));
+				new ReplyToMentorshipRequest(requesterId, "Salı uygun mu?", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
@@ -597,7 +601,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Merhaba"));
+				new ReplyToMentorshipRequest(requesterId, "Merhaba", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.PENDING);
 		verify(mentorshipRequestMessageRepository).saveAndFlush(
@@ -625,7 +629,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.postMentorMessage(requestId,
-				new PostMentorMessageRequest(mentorId, "Yarın 14:00 uygun mu?"));
+				new PostMentorMessageRequest(mentorId, "Yarın 14:00 uygun mu?", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
 		verify(mentorshipRequestMessageRepository).saveAndFlush(
@@ -658,7 +662,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
 
 		assertThatThrownBy(() -> mentorshipRequestService.postMentorMessage(requestId,
-				new PostMentorMessageRequest(otherMentorId, "Merhaba")))
+				new PostMentorMessageRequest(otherMentorId, "Merhaba", null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("assigned mentor");
 	}
@@ -749,7 +753,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.postMentorMessage(requestId,
-				new PostMentorMessageRequest(mentorId, "Merhaba"));
+				new PostMentorMessageRequest(mentorId, "Merhaba", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.PENDING);
 		verify(mentorshipRequestMessageRepository).saveAndFlush(
@@ -774,7 +778,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
 
 		assertThatThrownBy(() -> mentorshipRequestService.postMentorMessage(requestId,
-				new PostMentorMessageRequest(mentorId, "Merhaba")))
+				new PostMentorMessageRequest(mentorId, "Merhaba", null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("open mentorship request");
 	}
@@ -1918,9 +1922,10 @@ class MentorshipRequestServiceTest {
 	void everythingThatSavesARequestLocksItBeforeReadingIt() {
 		UUID stranger = UUID.randomUUID();
 		List<Runnable> writes = List.of(
-				() -> mentorshipRequestService.reply(REQUEST_ID, new ReplyToMentorshipRequest(stranger, "Merhaba")),
+				() -> mentorshipRequestService.reply(REQUEST_ID,
+						new ReplyToMentorshipRequest(stranger, "Merhaba", null)),
 				() -> mentorshipRequestService.postMentorMessage(REQUEST_ID,
-						new PostMentorMessageRequest(stranger, "Merhaba")),
+						new PostMentorMessageRequest(stranger, "Merhaba", null)),
 				() -> mentorshipRequestService.updatePlannedSessions(REQUEST_ID,
 						new UpdatePlannedSessionsRequest(stranger, 4)),
 				() -> mentorshipRequestService.markRead(REQUEST_ID, stranger),
@@ -2257,7 +2262,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 
 		assertThatThrownBy(() -> mentorshipRequestService.reply(REQUEST_ID,
-				new ReplyToMentorshipRequest(MENTOR_ID, "Merhaba")))
+				new ReplyToMentorshipRequest(MENTOR_ID, "Merhaba", null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("Only the requester");
 		verify(mentorshipRequestMessageRepository, never()).saveAndFlush(any());
@@ -2270,7 +2275,7 @@ class MentorshipRequestServiceTest {
 			when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(requestIn(closed)));
 
 			assertThatThrownBy(() -> mentorshipRequestService.reply(REQUEST_ID,
-					new ReplyToMentorshipRequest(REQUESTER_ID, "Merhaba")))
+					new ReplyToMentorshipRequest(REQUESTER_ID, "Merhaba", null)))
 					.isInstanceOf(InvalidRequestException.class)
 					.hasMessageContaining("open mentorship request");
 		}
@@ -2286,7 +2291,7 @@ class MentorshipRequestServiceTest {
 		stubResponseLookups();
 
 		var result = mentorshipRequestService.reply(REQUEST_ID,
-				new ReplyToMentorshipRequest(REQUESTER_ID, "Cuma olabilir mi?"));
+				new ReplyToMentorshipRequest(REQUESTER_ID, "Cuma olabilir mi?", null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.COUNTER_PROPOSED);
 		assertThat(result.menteeReadAt()).isNotNull();
