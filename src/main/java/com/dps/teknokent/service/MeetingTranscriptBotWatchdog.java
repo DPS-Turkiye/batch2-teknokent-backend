@@ -49,16 +49,19 @@ public class MeetingTranscriptBotWatchdog {
 	private final MeetingService meetingService;
 	private final AssistantService assistantService;
 	private final MeetingRecordingFinisher finisher;
+	private final RecordingConsentService consentService;
 	private final ConcurrentHashMap<String, Instant> emptySince = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Boolean> sawHumans = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Integer> resends = new ConcurrentHashMap<>();
 
 	public MeetingTranscriptBotWatchdog(MeetingRepository meetingRepository, MeetingService meetingService,
-			AssistantService assistantService, MeetingRecordingFinisher finisher) {
+			AssistantService assistantService, MeetingRecordingFinisher finisher,
+			RecordingConsentService consentService) {
 		this.meetingRepository = meetingRepository;
 		this.meetingService = meetingService;
 		this.assistantService = assistantService;
 		this.finisher = finisher;
+		this.consentService = consentService;
 	}
 
 	public int closeFinishedMeetings(Instant now) {
@@ -216,6 +219,11 @@ public class MeetingTranscriptBotWatchdog {
 
 	/** Every attempt counts, sent or not, so a room the provider keeps refusing is closed after a few ticks. */
 	private void sendAgain(Candidate candidate, Instant now) {
+		if (!consentService.blockedMeetings(candidate.nativeMeetingId, now).isEmpty()) {
+			// The dispatcher sends it once everyone agrees; until then there is no bot to watch.
+			meetingRepository.clearBotDispatched(candidate.meetingIds, now);
+			return;
+		}
 		String key = AssistantService.botKey(candidate.platform, candidate.nativeMeetingId);
 		int attempt = resends.merge(key, 1, Integer::sum);
 		log.info("The bot left {} before anyone spoke; sending it again ({}/{})", candidate.nativeMeetingId, attempt,
@@ -303,6 +311,11 @@ public class MeetingTranscriptBotWatchdog {
 			}
 			String meetLink = meeting.getMeetLink();
 			if (meetLink == null || meetLink.isBlank()) {
+				continue;
+			}
+			// Never closed for its bot, so it would go on ending later bots in its room; the consent step recalls its
+			// own.
+			if (consentService.isHidden(meeting)) {
 				continue;
 			}
 			try {

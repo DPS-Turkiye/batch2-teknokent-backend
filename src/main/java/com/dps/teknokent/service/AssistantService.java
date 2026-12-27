@@ -55,6 +55,7 @@ public class AssistantService {
 	private final AssistantMeetingAccessService accessService;
 	private final AiFeatures aiFeatures;
 	private final MeetingService meetingService;
+	private final RecordingConsentService consentService;
 
 	/**
 	 * A bot asked for from the assistant, outside a booked meeting. It counts the bots running right now plus the
@@ -69,6 +70,7 @@ public class AssistantService {
 			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkUnsupported"));
 		}
 		var parsed = accessService.requireAccess(callerId, link.platform(), link.nativeMeetingId());
+		consentService.requireConsent(parsed);
 		Set<String> running = fromProvider("Could not read the running bots", this::runningBotKeys)
 				.orElseThrow(() -> new MeetingProviderException("The running bots are unknown"));
 		boolean alreadyThere = running.contains(botKey(parsed.platform(), parsed.nativeMeetingId()));
@@ -151,9 +153,13 @@ public class AssistantService {
 				latest.createdAt());
 	}
 
-	/** Unchecked: for the dispatcher's booked meetings. Callers acting for a user go through addAdHocBot. */
+	/**
+	 * For the dispatcher's booked meetings: checks only that everyone in the room agreed to the recording. Callers
+	 * acting for a user go through addAdHocBot.
+	 */
 	AddBotResponse addBot(AddBotRequest request) {
 		var parsed = MeetingUrlParser.parse(request.meetingUrl());
+		consentService.requireConsent(parsed);
 		ProviderBotResponse body = providerClient.sendBot(
 				parsed.platform(),
 				parsed.nativeMeetingId(),
@@ -173,6 +179,9 @@ public class AssistantService {
 
 	public TranscriptResponse getTranscript(UUID callerId, String platform, String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
+		if (consentService.hidesCurrentSession(parsed)) {
+			return new TranscriptResponse(List.of());
+		}
 		RecordingPart part = accessService.currentPart(parsed);
 		return fromProvider("Could not fetch the transcript",
 				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId(), part));
@@ -285,6 +294,10 @@ public class AssistantService {
 			String nativeMeetingId) {
 		var parsed = accessService.requireAccess(callerId, platform, nativeMeetingId);
 		aiFeatures.require(AiFeature.MEETING_REPORT);
+		if (consentService.hidesCurrentSession(parsed)) {
+			throw new ConflictException(Texts.forRequest("error.recordingConsentMissing"),
+					RecordingConsentService.CONSENT_MISSING);
+		}
 		RecordingPart part = accessService.currentPart(parsed);
 		TranscriptResponse transcript = fromProvider("Could not fetch the transcript for a report",
 				() -> getTranscript(parsed.platform(), parsed.nativeMeetingId(), part));

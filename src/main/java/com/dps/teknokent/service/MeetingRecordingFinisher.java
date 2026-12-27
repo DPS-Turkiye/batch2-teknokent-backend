@@ -56,6 +56,7 @@ public class MeetingRecordingFinisher {
 	private final MeetingRepository meetingRepository;
 	private final AppUserRepository appUserRepository;
 	private final NotificationService notificationService;
+	private final RecordingConsentService consentService;
 	private final Executor reportExecutor;
 	private final TransactionTemplate reading;
 	private final TransactionTemplate writing;
@@ -63,7 +64,8 @@ public class MeetingRecordingFinisher {
 	public MeetingRecordingFinisher(AssistantService assistantService, MeetingAssistantShareService shareService,
 			TranscriptCleanupService transcriptCleanupService, AiFeatures aiFeatures,
 			MeetingRepository meetingRepository, AppUserRepository appUserRepository,
-			NotificationService notificationService, @Qualifier("aiTaskExecutor") Executor reportExecutor,
+			NotificationService notificationService, RecordingConsentService consentService,
+			@Qualifier("aiTaskExecutor") Executor reportExecutor,
 			PlatformTransactionManager transactionManager) {
 		this.assistantService = assistantService;
 		this.shareService = shareService;
@@ -72,6 +74,7 @@ public class MeetingRecordingFinisher {
 		this.meetingRepository = meetingRepository;
 		this.appUserRepository = appUserRepository;
 		this.notificationService = notificationService;
+		this.consentService = consentService;
 		this.reportExecutor = reportExecutor;
 		this.reading = new TransactionTemplate(transactionManager);
 		this.reading.setReadOnly(true);
@@ -88,7 +91,7 @@ public class MeetingRecordingFinisher {
 			return;
 		}
 		reportExecutor.execute(() -> {
-			List<UUID> entitled = withoutMeetingsInAnotherTeamsRoom(meetingIds);
+			List<UUID> entitled = notHidden(withoutMeetingsInAnotherTeamsRoom(meetingIds));
 			if (!entitled.isEmpty()) {
 				finish(entitled, platform, nativeMeetingId, flushWait);
 			}
@@ -112,12 +115,17 @@ public class MeetingRecordingFinisher {
 		});
 	}
 
-	private void finishSession(List<UUID> meetingIds, String nativeMeetingId, Duration flushWait,
+	private void finishSession(List<UUID> sessionIds, String nativeMeetingId, Duration flushWait,
 			Supplier<TranscriptResponse> recording) {
 		List<TranscriptSegmentResponse> raw = flushWait.isZero() || flushWait.isNegative()
 				? readTranscript(recording, nativeMeetingId)
 				: settledTranscript(recording, nativeMeetingId, flushWait);
 		if (raw == null || raw.isEmpty()) {
+			return;
+		}
+		// Someone may have withdrawn while the transcript was settling; then the AI does not get it either.
+		List<UUID> meetingIds = notHidden(sessionIds);
+		if (meetingIds.isEmpty()) {
 			return;
 		}
 		List<TranscriptSegmentResponse> segments = transcriptCleanupService.clean(raw);
@@ -130,7 +138,8 @@ public class MeetingRecordingFinisher {
 				log.warn("Could not store the transcript of meeting {}: {}", meetingId, error.getMessage());
 			}
 		}
-		if (segments.isEmpty()) {
+		// Asked again before the second AI call: the cleanup takes long enough for a withdrawal.
+		if (segments.isEmpty() || notHidden(meetingIds).isEmpty()) {
 			return;
 		}
 		if (aiFeatures.isEnabled(AiFeature.MEETING_REPORT)) {
@@ -153,6 +162,10 @@ public class MeetingRecordingFinisher {
 		if (stored) {
 			notifyNotesReady(meetingIds);
 		}
+	}
+
+	private List<UUID> notHidden(List<UUID> meetingIds) {
+		return meetingIds.stream().filter(id -> !consentService.isHidden(id)).toList();
 	}
 
 	/** The provider's segments, or null when it could not be read. */
