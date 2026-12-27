@@ -39,12 +39,14 @@ class MeetingTranscriptBotDispatcherTest {
 	private MeetingRepository meetingRepository;
 	@Mock
 	private AssistantService assistantService;
+	@Mock
+	private RecordingConsentService consentService;
 
 	private MeetingTranscriptBotDispatcher dispatcher;
 
 	@BeforeEach
 	void setUp() {
-		dispatcher = new MeetingTranscriptBotDispatcher(meetingRepository, assistantService);
+		dispatcher = new MeetingTranscriptBotDispatcher(meetingRepository, assistantService, consentService);
 	}
 
 	@Test

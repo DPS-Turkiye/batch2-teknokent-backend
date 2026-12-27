@@ -371,6 +371,7 @@ class UserDataEraser {
 		}
 		// The consent records name the person, so they go with the account, like the profile they were given for.
 		update("delete from DataProcessingConsent c where c.consenterUserId = :id or c.subjectUserId = :id", "id", id);
+		update("delete from RecordingConsent c where c.userId = :id", "id", id);
 
 		update("delete from MentorAvailabilitySlot s where s.mentor.id = :id", "id", id);
 		update("delete from MentorAvailabilityException e where e.mentor.id = :id", "id", id);

@@ -50,6 +50,8 @@ class MeetingNoteServiceTest {
 	private MeetingTodoRepository meetingTodoRepository;
 	@Mock
 	private MeetingRealtimePublisher realtimePublisher;
+	@Mock
+	private RecordingConsentService consentService;
 
 	private final UUID meetingId = UUID.fromString("00000000-0000-0000-0000-000000000301");
 	private final UUID organizationId = UUID.fromString("00000000-0000-0000-0000-000000000101");
@@ -60,7 +62,8 @@ class MeetingNoteServiceTest {
 				domainLookupService,
 				meetingNoteRepository,
 				meetingTodoRepository,
-				realtimePublisher);
+				realtimePublisher,
+				consentService);
 	}
 
 	@Test

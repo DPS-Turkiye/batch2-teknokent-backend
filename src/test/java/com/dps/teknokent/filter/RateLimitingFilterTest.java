@@ -132,6 +132,20 @@ class RateLimitingFilterTest {
 
 	// During onboarding there is a Firebase login but no account yet; the budget still follows the person.
 	@Test
+	void answeringTheRecordingQuestionBackAndForthIsLimitedPerAccount() throws Exception {
+		signIn(new AppUserPrincipal(UUID.randomUUID(), "founder@dongu.co", UserRole.MENTEE,
+				UserAccountStatus.APPROVED, "uid-1"));
+		for (int call = 0; call < 30; call++) {
+			assertThat(call(from("POST", "/api/meetings/" + call + "/recording-consent", "198.51.100.20")).getStatus())
+					.isEqualTo(200);
+		}
+
+		assertThat(call(from("POST", "/api/meetings/31/recording-consent", "198.51.100.20")).getStatus())
+				.isEqualTo(429);
+		assertThat(call(from("GET", "/api/meetings/31/recording-consent", "198.51.100.20")).getStatus()).isEqualTo(200);
+	}
+
+	@Test
 	void aFirebaseLoginWithoutAnAccountHasItsOwnCvBudget() throws Exception {
 		signIn(new FirebaseIdentity("uid-new", "yeni@dongu.co", true));
 		for (int i = 0; i < 10; i++) {

@@ -232,6 +232,8 @@ meeting:
     enabled: ${MEETING_TRANSCRIPT_BOT_ENABLED:true}
     interval-ms: ${MEETING_TRANSCRIPT_BOT_INTERVAL_MS:30000}
     max-concurrent: ${MEETING_TRANSCRIPT_BOT_MAX_CONCURRENT:3}
+    # Version of the approved consent text. Empty: nobody is asked and the bot joins as before.
+    consent-text-version: ${MEETING_CONSENT_TEXT_VERSION:}
 
 ---
 # Local development: the frontend on localhost. Only localhost: a page opened on 127.0.0.1 is another site than
