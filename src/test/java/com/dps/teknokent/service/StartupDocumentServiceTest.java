@@ -46,6 +46,7 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.DocumentRequestUploadRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.MentorshipRequestMessageRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.StoredDocumentRepository;
@@ -75,6 +76,12 @@ class StartupDocumentServiceTest {
 
 	@Mock
 	private MentorshipRequestRepository mentorshipRequestRepository;
+
+	@Mock
+	private MentorshipRequestMessageRepository mentorshipRequestMessageRepository;
+
+	@Mock
+	private MentorshipRequestService mentorshipRequestService;
 
 	@Mock
 	private MentorshipRepository mentorshipRepository;

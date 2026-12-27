@@ -35,6 +35,7 @@ import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.DocumentRequestUploadRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorshipRepository;
+import com.dps.teknokent.repository.MentorshipRequestMessageRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.ProgramMentorRepository;
 import com.dps.teknokent.repository.StoredDocumentRepository;
@@ -57,6 +58,8 @@ public class StartupDocumentService {
 	private final AppUserRepository appUserRepository;
 	private final MeetingRepository meetingRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
+	private final MentorshipRequestMessageRepository mentorshipRequestMessageRepository;
+	private final MentorshipRequestService mentorshipRequestService;
 	private final MentorshipRepository mentorshipRepository;
 	private final ProgramMentorRepository programMentorRepository;
 	private final DocumentRequestUploadRepository documentRequestUploadRepository;
@@ -82,7 +85,7 @@ public class StartupDocumentService {
 	public DocumentDownloadResponse downloadUrl(UUID documentId, UUID actorId) {
 		StoredDocument document = requireDocument(documentId);
 		AppUser actor = domainLookupService.requireUser(actorId);
-		if (!canRead(document, actor)) {
+		if (!canRead(document, actor) && !isInReadableChat(document, actor)) {
 			throw new InvalidRequestException("You cannot open this document");
 		}
 		return new DocumentDownloadResponse(
@@ -208,6 +211,12 @@ public class StartupDocumentService {
 		return document.getMeetingId() != null && meetingRepository.findById(document.getMeetingId())
 				.map(meeting -> meeting.getMentor() != null && actor.getId().equals(meeting.getMentor().getId()))
 				.orElse(false);
+	}
+
+	/** Sent in a request's chat the actor can read. Opens the file only: it gives no say over it, such as a review. */
+	private boolean isInReadableChat(StoredDocument document, AppUser actor) {
+		return mentorshipRequestMessageRepository.findByDocumentId(document.getId()).stream()
+				.anyMatch(message -> mentorshipRequestService.isReadableBy(message.getRequest(), actor));
 	}
 
 	private void requireTeamMember(AppUser actor, StoredDocument document) {

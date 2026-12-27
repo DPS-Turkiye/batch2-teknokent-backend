@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import com.dps.teknokent.domain.MentorshipRequestMessageType;
 
@@ -56,6 +58,12 @@ public class MentorshipRequestMessage {
 
 	@Column(nullable = false, columnDefinition = "TEXT")
 	private String body;
+
+	/** The file sent with the message; empty again once the file is deleted. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "document_id")
+	@OnDelete(action = OnDeleteAction.SET_NULL)
+	private StoredDocument document;
 
 	@CreationTimestamp
 	@Column(name = "created_at", nullable = false, updatable = false)

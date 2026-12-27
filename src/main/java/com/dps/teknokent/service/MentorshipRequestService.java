@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.DocumentKind;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestMessageType;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
@@ -57,6 +58,7 @@ import com.dps.teknokent.entity.MentorshipRequestRecommendationItem;
 import com.dps.teknokent.entity.MentorshipRequestRecommendationRun;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.RecommendationEvidenceSnapshot;
+import com.dps.teknokent.entity.StoredDocument;
 import com.dps.teknokent.exception.ConflictException;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
@@ -67,6 +69,7 @@ import com.dps.teknokent.repository.MentorshipRequestRecommendationRunRepository
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.MentorshipRequestWorkspaceQuery;
 import com.dps.teknokent.repository.ProgramRepository;
+import com.dps.teknokent.repository.StoredDocumentRepository;
 import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.ProposedSlots;
 import com.dps.teknokent.util.TextUtils;
@@ -85,6 +88,7 @@ public class MentorshipRequestService {
 	private final MentorshipRequestWorkspaceQuery mentorshipRequestWorkspaceQuery;
 	private final MentorshipRequestRecommendationRunRepository recommendationRunRepository;
 	private final MentorshipRequestMessageRepository mentorshipRequestMessageRepository;
+	private final StoredDocumentRepository storedDocumentRepository;
 	private final MentorAvailabilitySlotRepository mentorAvailabilitySlotRepository;
 	private final MeetingRepository meetingRepository;
 	private final DomainLookupService domainLookupService;
@@ -296,9 +300,9 @@ public class MentorshipRequestService {
 		String message = TextUtils.trim(decision.message());
 		request.recordDecision(decision.status(), message);
 		if (decision.status() == MentorshipRequestStatus.MORE_INFO_REQUESTED) {
-			saveMessage(request, mentor, MentorshipRequestMessageType.MENTOR_QUESTION, message);
+			saveMessage(request, mentor, MentorshipRequestMessageType.MENTOR_QUESTION, message, null);
 		} else if (decision.status() == MentorshipRequestStatus.COUNTER_PROPOSED) {
-			saveMessage(request, mentor, MentorshipRequestMessageType.MENTOR_MESSAGE, message);
+			saveMessage(request, mentor, MentorshipRequestMessageType.MENTOR_MESSAGE, message, null);
 		}
 		MentorshipRequest savedRequest = mentorshipRequestRepository.saveAndFlush(request);
 		if (decision.status() == MentorshipRequestStatus.MORE_INFO_REQUESTED
@@ -439,7 +443,7 @@ public class MentorshipRequestService {
 		saveMessage(request, request.getRequester(),
 				isReplyingToInfoRequest ? MentorshipRequestMessageType.MENTEE_REPLY
 						: MentorshipRequestMessageType.MENTEE_MESSAGE,
-				TextUtils.trim(reply.message()));
+				TextUtils.trim(reply.message()), reply.documentId());
 		if (isReplyingToInfoRequest) {
 			request.markReplied();
 		}
@@ -465,7 +469,7 @@ public class MentorshipRequestService {
 			throw new InvalidRequestException("Messages can only be sent on an open mentorship request");
 		}
 		saveMessage(request, request.getMentor(), MentorshipRequestMessageType.MENTOR_MESSAGE,
-				TextUtils.trim(postMessage.message()));
+				TextUtils.trim(postMessage.message()), postMessage.documentId());
 		notificationService.create(
 				request.getRequester(),
 				NotificationCategory.MESSAGE,
@@ -696,11 +700,26 @@ public class MentorshipRequestService {
 			MentorshipRequest request,
 			AppUser author,
 			MentorshipRequestMessageType messageType,
-			String body) {
-		mentorshipRequestMessageRepository.saveAndFlush(
-				MentorshipRequestMessage.create(request, author, messageType, body));
+			String body,
+			@Nullable UUID documentId) {
+		MentorshipRequestMessage message = MentorshipRequestMessage.create(request, author, messageType, body);
+		if (documentId != null) {
+			message.setDocument(requireOwnSharedFile(documentId, author));
+		}
+		mentorshipRequestMessageRepository.saveAndFlush(message);
 		// Writing a message means the author has read everything before it.
 		request.markReadBy(author, Instant.now());
+	}
+
+	/**
+	 * Sending a file opens it to everyone in the chat, so it must be the author's own upload and of the kind the chat
+	 * uploads. Anything else reads as missing, so an id reveals nothing.
+	 */
+	private StoredDocument requireOwnSharedFile(UUID documentId, AppUser author) {
+		return storedDocumentRepository.findById(documentId)
+				.filter(document -> author.getId().equals(document.getUserId())
+						&& document.getKind() == DocumentKind.OTHER)
+				.orElseThrow(() -> new ResourceNotFoundException("Document not found: " + documentId));
 	}
 
 	// The mentor, or anyone on the startup's team: the team shares one read mark.
