@@ -88,6 +88,8 @@ public class ProgramReportService {
 		return summarize(
 				program.getId(),
 				held.size(),
+				unconfirmed.size(),
+				idsOf(started, MeetingListStatus.NO_SHOW, now).size(),
 				held.isEmpty() ? List.of() : meetingFeedbackRepository.findByMeetingIdIn(held),
 				unconfirmed.isEmpty() ? 0 : meetingFeedbackRepository.countByMeetingIdIn(unconfirmed));
 	}
@@ -292,7 +294,8 @@ public class ProgramReportService {
 
 	/** {@code feedback} is both sides' forms on the held meetings; only the mentees' are averaged. */
 	static ProgramMeetingRatingsResponse summarize(
-			UUID programId, int heldMeetings, List<MeetingFeedback> feedback, int unconfirmedFeedback) {
+			UUID programId, int heldMeetings, int unconfirmedMeetings, int noShowMeetings,
+			List<MeetingFeedback> feedback, int unconfirmedFeedback) {
 		List<MeetingFeedback> fromMentees = feedback.stream()
 				.filter(item -> item.side() == MeetingFeedbackSide.MENTEE)
 				.toList();
@@ -329,6 +332,8 @@ public class ProgramReportService {
 		return new ProgramMeetingRatingsResponse(
 				programId,
 				heldMeetings,
+				unconfirmedMeetings,
+				noShowMeetings,
 				ratedMeetings.size(),
 				fromMentees.size(),
 				feedback.size() - fromMentees.size(),
