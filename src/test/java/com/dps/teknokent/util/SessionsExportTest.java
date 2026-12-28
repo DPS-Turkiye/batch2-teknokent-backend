@@ -24,16 +24,17 @@ class SessionsExportTest {
 			UUID.randomUUID(),
 			LocalDate.of(2026, 11, 1),
 			LocalDate.of(2026, 11, 30),
-			List.of(new Row(UUID.randomUUID(), "Zeynep Şahin", "zeynep@example.edu.tr", 3, 90, 2)),
-			List.of(new Row(UUID.randomUUID(), "=HYPERLINK(\"x\")", "a@x.tr, b@x.tr", 1, 50, 1)));
+			List.of(new Row(UUID.randomUUID(), "Zeynep Şahin", "zeynep@example.edu.tr", 3, 90, 2, 1)),
+			List.of(new Row(UUID.randomUUID(), "=HYPERLINK(\"x\")", "a@x.tr, b@x.tr", 1, 50, 1, 0)));
 
 	@Test
 	void csvHasABomOneRowPerPersonAndNoLiveFormulas() {
 		String csv = new String(SessionsExport.write(report, SessionsExport.Format.CSV), StandardCharsets.UTF_8);
 
-		assertThat(csv).startsWith("﻿Rol,Ad Soyad,E-posta,Görüşme sayısı,Toplam saat,Görüşme yapılan gün\r\n");
-		assertThat(csv).contains("Mentor,Zeynep Şahin,zeynep@example.edu.tr,3,1.5,2\r\n");
-		assertThat(csv).contains("Mentee,\"'=HYPERLINK(\"\"x\"\")\",\"a@x.tr, b@x.tr\",1,0.83,1\r\n");
+		assertThat(csv).startsWith(
+				"﻿Rol,Ad Soyad,E-posta,Görüşme sayısı,Toplam saat,Görüşme yapılan gün,Onay bekleyen görüşme\r\n");
+		assertThat(csv).contains("Mentor,Zeynep Şahin,zeynep@example.edu.tr,3,1.5,2,1\r\n");
+		assertThat(csv).contains("Mentee,\"'=HYPERLINK(\"\"x\"\")\",\"a@x.tr, b@x.tr\",1,0.83,1,0\r\n");
 		assertThat(SessionsExport.filename(report, SessionsExport.Format.CSV))
 				.isEqualTo("gorusmeler-2026-11-01-2026-11-30.csv");
 	}
@@ -45,7 +46,8 @@ class SessionsExportTest {
 		assertThat(parts).containsKeys("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
 				"xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml");
 		String sheet = parts.get("xl/worksheets/sheet1.xml");
-		assertThat(sheet).contains("<t>Zeynep Şahin</t>", "<c><v>3</v></c><c><v>1.5</v></c><c><v>2</v></c>");
+		assertThat(sheet).contains("<t>Zeynep Şahin</t>",
+				"<c><v>3</v></c><c><v>1.5</v></c><c><v>2</v></c><c><v>1</v></c>");
 		assertThat(sheet).contains("<t>=HYPERLINK(&quot;x&quot;)</t>").doesNotContain("<f>");
 	}
 

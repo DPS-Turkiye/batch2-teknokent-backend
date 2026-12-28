@@ -7,6 +7,8 @@ import java.util.UUID;
 
 import org.hibernate.annotations.BatchSize;
 
+import com.dps.teknokent.domain.MeetingFeedbackSide;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -58,4 +60,15 @@ public class MeetingFeedback {
 	@Column(name = "benefit", nullable = false)
 	@BatchSize(size = 50)
 	private List<String> benefits = new ArrayList<>();
+
+	/**
+	 * Which side of the meeting wrote it. It follows the meeting, not the account: one person can mentor in one
+	 * program and be mentored in another.
+	 */
+	public MeetingFeedbackSide side() {
+		AppUser mentor = meeting.getMentor();
+		return mentor != null && mentor.getId().equals(author.getId())
+				? MeetingFeedbackSide.MENTOR
+				: MeetingFeedbackSide.MENTEE;
+	}
 }

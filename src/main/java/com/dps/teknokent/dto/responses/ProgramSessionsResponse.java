@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Sessions the mentors confirmed as held in one program between {@code from} and {@code to} (both inclusive),
- * one row per mentor and one per team; in an individual program each team is one student.
+ * Sessions held in one program between {@code from} and {@code to} (both inclusive), one row per mentor and one per
+ * team; in an individual program each team is one student.
  */
 public record ProgramSessionsResponse(
 		UUID programId,
@@ -15,7 +15,10 @@ public record ProgramSessionsResponse(
 		List<Row> mentors,
 		List<Row> students) {
 
-	/** {@code email} lists every member of a team, comma-separated. */
-	public record Row(UUID id, String name, String email, int sessions, int minutes, int days) {
+	/**
+	 * {@code email} lists every member of a team, comma-separated. {@code unconfirmed} is the past sessions nobody
+	 * confirmed, which are in none of the other numbers.
+	 */
+	public record Row(UUID id, String name, String email, int sessions, int minutes, int days, int unconfirmed) {
 	}
 }

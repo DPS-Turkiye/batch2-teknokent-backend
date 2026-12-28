@@ -73,7 +73,7 @@ class ProgramReportServiceTest {
 
 		var summary = ProgramReportService.summarize(UUID.randomUUID(), 3, List.of(
 				feedback(first, 5, 4, 3, 5),
-				feedback(second, 4, 4, 0, 2)));
+				feedback(second, 4, 4, 0, 2)), 0);
 
 		assertThat(summary.heldMeetingCount()).isEqualTo(3);
 		assertThat(summary.ratedMeetingCount()).isEqualTo(2);
@@ -98,7 +98,7 @@ class ProgramReportServiceTest {
 
 	@Test
 	void hasNoAveragesBeforeAnyoneRates() {
-		var summary = ProgramReportService.summarize(UUID.randomUUID(), 4, List.of());
+		var summary = ProgramReportService.summarize(UUID.randomUUID(), 4, List.of(), 0);
 
 		assertThat(summary.average()).isNull();
 		assertThat(summary.questionAverages()).isEmpty();
@@ -106,7 +106,7 @@ class ProgramReportServiceTest {
 	}
 
 	@Test
-	void countsTheProgramsHeldMeetingsInTheWindowAndAsksForMenteeFeedback() {
+	void countsTheProgramsHeldMeetingsInTheWindow() {
 		UUID actorId = UUID.randomUUID();
 		Program program = new Program();
 		program.setId(UUID.randomUUID());
@@ -125,7 +125,7 @@ class ProgramReportServiceTest {
 		missed.markNoShow(Instant.now(), null);
 		when(meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(Set.of(team.getId())))
 				.thenReturn(List.of(notYet, cancelled, held, missed, beforeTheWindow));
-		when(meetingFeedbackRepository.findByMeetingIdInAndAuthorRole(List.of(held.getId()), UserRole.MENTEE))
+		when(meetingFeedbackRepository.findByMeetingIdIn(List.of(held.getId())))
 				.thenReturn(List.of(feedback(held, 4, 4, 4, 4)));
 
 		var ratings = service.meetingRatings(actorId, program.getId(), from);
@@ -133,6 +133,41 @@ class ProgramReportServiceTest {
 		assertThat(ratings.heldMeetingCount()).isEqualTo(1);
 		assertThat(ratings.ratedMeetingCount()).isEqualTo(1);
 		assertThat(ratings.average()).isEqualTo(4.0);
+	}
+
+	// The averages are the mentees', whatever the author's account role: here the mentored founder is a mentor
+	// elsewhere.
+	@Test
+	void ratingsCountEverySidesFormsAndTheOnesOnMeetingsNobodyConfirmed() {
+		UUID actorId = UUID.randomUUID();
+		Program program = new Program();
+		program.setId(UUID.randomUUID());
+		Organization team = team(UUID.randomUUID());
+		AppUser mentor = mentor();
+		AppUser founder = mentor();
+		founder.setRole(UserRole.MENTOR);
+		Meeting confirmed = meeting(MeetingStatus.SCHEDULED, Instant.now().minus(Duration.ofDays(2)), team);
+		confirmed.setMentor(mentor);
+		confirmed.setHeldConfirmedAt(Instant.now());
+		Meeting unconfirmed = meeting(MeetingStatus.SCHEDULED, Instant.now().minus(Duration.ofDays(3)), team);
+		Meeting stillOn = meeting(MeetingStatus.SCHEDULED, Instant.now().minus(Duration.ofMinutes(5)), team);
+		when(programService.requireManagedProgram(actorId, program.getId())).thenReturn(program);
+		when(programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId()))
+				.thenReturn(List.of(startup(program, team)));
+		when(meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(Set.of(team.getId())))
+				.thenReturn(List.of(stillOn, confirmed, unconfirmed));
+		when(meetingFeedbackRepository.findByMeetingIdIn(List.of(confirmed.getId()))).thenReturn(List.of(
+				feedbackBy(founder, confirmed, 5, 5, 4, 4),
+				feedbackBy(mentor, confirmed, 1, 1)));
+		when(meetingFeedbackRepository.countByMeetingIdIn(List.of(unconfirmed.getId()))).thenReturn(2);
+
+		var ratings = service.meetingRatings(actorId, program.getId(), null);
+
+		assertThat(ratings.heldMeetingCount()).isEqualTo(1);
+		assertThat(ratings.average()).isEqualTo(4.5);
+		assertThat(ratings.feedbackCount()).isEqualTo(1);
+		assertThat(ratings.mentorFeedbackCount()).isEqualTo(1);
+		assertThat(ratings.unconfirmedFeedbackCount()).isEqualTo(2);
 	}
 
 	// An admin moved the team to another program: its meetings with this program's mentor still count here, and
@@ -170,7 +205,7 @@ class ProgramReportServiceTest {
 		when(mentorshipRepository.findByOrganizationIdIn(Set.of(moved.getId()))).thenReturn(List.of(here, there));
 		when(meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(Set.of(moved.getId())))
 				.thenReturn(List.of(withNewMentor, withOldMentor));
-		when(meetingFeedbackRepository.findByMeetingIdInAndAuthorRole(List.of(withOldMentor.getId()), UserRole.MENTEE))
+		when(meetingFeedbackRepository.findByMeetingIdIn(List.of(withOldMentor.getId())))
 				.thenReturn(List.of());
 
 		var ratings = service.meetingRatings(actorId, program.getId(), null);
@@ -204,7 +239,7 @@ class ProgramReportServiceTest {
 	}
 
 	@Test
-	void whoRatedWhomCapsThePageSizeAndAsksNewestMeetingFirst() {
+	void whoRatedWhomListsHeldMeetingsOnlyCapsThePageSizeAndAsksNewestMeetingFirst() {
 		UUID actorId = UUID.randomUUID();
 		Program program = new Program();
 		program.setId(UUID.randomUUID());
@@ -213,10 +248,12 @@ class ProgramReportServiceTest {
 		startup.setOrganizationId(UUID.randomUUID());
 		Meeting held = meeting(
 				MeetingStatus.COMPLETED, Instant.now().minus(Duration.ofDays(1)), team(startup.getOrganizationId()));
+		Meeting unconfirmed = meeting(
+				MeetingStatus.SCHEDULED, Instant.now().minus(Duration.ofDays(2)), team(startup.getOrganizationId()));
 		when(programService.requireManagedProgram(actorId, program.getId())).thenReturn(program);
 		when(programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId())).thenReturn(List.of(startup));
 		when(meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(Set.of(startup.getOrganizationId())))
-				.thenReturn(List.of(held));
+				.thenReturn(List.of(held, unconfirmed));
 		when(meetingFeedbackRepository.findByMeetingIdIn(any(), any())).thenReturn(Page.empty());
 
 		service.meetingFeedback(actorId, program.getId(), null, -3, 500);
@@ -250,7 +287,7 @@ class ProgramReportServiceTest {
 		when(programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId()))
 				.thenReturn(List.of(startup(program, ayse), startup(program, can)));
 		when(meetingRepository
-				.findByOrganizationIdInAndHeldConfirmedAtIsNotNullAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+				.findByOrganizationIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
 						any(),
 						eq(from.atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant()),
 						eq(LocalDate.of(2026, 12, 1).atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant())))
@@ -262,10 +299,10 @@ class ProgramReportServiceTest {
 		var report = service.sessions(actorId, program.getId(), from, to);
 
 		assertThat(report.mentors()).containsExactly(new ProgramSessionsResponse.Row(
-				mentor.getId(), "Zeynep Mentor", "zeynep@example.edu.tr", 2, 90, 2));
+				mentor.getId(), "Zeynep Mentor", "zeynep@example.edu.tr", 2, 90, 2, 0));
 		assertThat(report.students()).containsExactly(
-				new ProgramSessionsResponse.Row(ayse.getId(), "Ayşe Yılmaz", "ayse@example.edu.tr", 2, 90, 2),
-				new ProgramSessionsResponse.Row(can.getId(), "Can Demir", "can@example.edu.tr", 1, 60, 1));
+				new ProgramSessionsResponse.Row(ayse.getId(), "Ayşe Yılmaz", "ayse@example.edu.tr", 2, 90, 2, 0),
+				new ProgramSessionsResponse.Row(can.getId(), "Can Demir", "can@example.edu.tr", 1, 60, 1, 0));
 	}
 
 	@Test
@@ -286,7 +323,7 @@ class ProgramReportServiceTest {
 		when(programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId())).thenReturn(List.of());
 		when(appUserRepository.findPersonalTeamStudentsOfProgram(program.getId())).thenReturn(List.of(student));
 		when(meetingRepository
-				.findByOrganizationIdInAndHeldConfirmedAtIsNotNullAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+				.findByOrganizationIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
 						eq(java.util.Set.of(personal.getId())), any(), any()))
 				.thenReturn(List.of(session));
 		when(appUserRepository.findByOrganizationIdInOrderByFullNameAsc(any())).thenReturn(List.of(student));
@@ -294,9 +331,48 @@ class ProgramReportServiceTest {
 		var report = service.sessions(actorId, program.getId(), from, to);
 
 		assertThat(report.mentors()).containsExactly(new ProgramSessionsResponse.Row(
-				peerMentor.getId(), "Zeynep Demir", "zeynep@odtu-dev.invalid", 1, 45, 1));
+				peerMentor.getId(), "Zeynep Demir", "zeynep@odtu-dev.invalid", 1, 45, 1, 0));
 		assertThat(report.students()).containsExactly(new ProgramSessionsResponse.Row(
-				personal.getId(), "Mehmet Kaya", "mehmet@odtu-dev.invalid", 1, 45, 1));
+				personal.getId(), "Mehmet Kaya", "mehmet@odtu-dev.invalid", 1, 45, 1, 0));
+	}
+
+	@Test
+	void sessionsCountCompletedMeetingsAsHeldAndPastOnesNobodyConfirmedApart() {
+		UUID actorId = UUID.randomUUID();
+		Program program = new Program();
+		program.setId(UUID.randomUUID());
+		Organization vega = organization("Vega");
+		Organization orion = organization("Orion");
+		AppUser kemal = user("Kemal Arslan", "kemal@example.edu.tr", null);
+		AppUser deniz = user("Deniz Kaya", "deniz@example.edu.tr", null);
+		LocalDate day = LocalDate.of(2026, 11, 2);
+		Instant first = day.atTime(10, 0).atZone(MeetingSlotTimes.APP_ZONE).toInstant();
+		Instant second = first.plus(Duration.ofDays(1));
+		Meeting completed = held(kemal, vega, first, 60, MeetingStatus.COMPLETED);
+		completed.setHeldConfirmedAt(null);
+		Meeting groupVega = held(kemal, vega, second, 30, MeetingStatus.SCHEDULED);
+		groupVega.setHeldConfirmedAt(null);
+		Meeting groupOrion = held(kemal, orion, second, 30, MeetingStatus.SCHEDULED);
+		groupOrion.setHeldConfirmedAt(null);
+		Meeting onlyUnconfirmed = held(deniz, orion, first, 45, MeetingStatus.SCHEDULED);
+		onlyUnconfirmed.setHeldConfirmedAt(null);
+		Meeting missed = held(kemal, orion, first, 45, MeetingStatus.SCHEDULED);
+		missed.markNoShow(first, null);
+		when(programService.requireManagedProgram(actorId, program.getId())).thenReturn(program);
+		when(programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId()))
+				.thenReturn(List.of(startup(program, vega), startup(program, orion)));
+		when(meetingRepository.findByOrganizationIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+				any(), any(), any()))
+				.thenReturn(List.of(completed, groupVega, groupOrion, onlyUnconfirmed, missed));
+
+		var report = service.sessions(actorId, program.getId(), day, day.plusDays(7));
+
+		assertThat(report.mentors()).containsExactly(
+				new ProgramSessionsResponse.Row(deniz.getId(), "Deniz Kaya", "deniz@example.edu.tr", 0, 0, 0, 1),
+				new ProgramSessionsResponse.Row(kemal.getId(), "Kemal Arslan", "kemal@example.edu.tr", 1, 60, 1, 1));
+		assertThat(report.students()).containsExactly(
+				new ProgramSessionsResponse.Row(orion.getId(), "Orion", null, 0, 0, 0, 2),
+				new ProgramSessionsResponse.Row(vega.getId(), "Vega", null, 1, 60, 1, 1));
 	}
 
 	@Test
@@ -348,6 +424,7 @@ class ProgramReportServiceTest {
 		meeting.setId(UUID.randomUUID());
 		meeting.setStatus(status);
 		meeting.setScheduledAt(scheduledAt);
+		meeting.setDurationMinutes(45);
 		return meeting;
 	}
 
@@ -377,6 +454,12 @@ class ProgramReportServiceTest {
 		mentorship.setProgram(program);
 		mentorship.setCreatedAt(Instant.now().minus(Duration.ofDays(20)));
 		return mentorship;
+	}
+
+	private static MeetingFeedback feedbackBy(AppUser author, Meeting meeting, Integer... ratings) {
+		MeetingFeedback feedback = feedback(meeting, ratings);
+		feedback.setAuthor(author);
+		return feedback;
 	}
 
 	private static MeetingFeedback feedback(Meeting meeting, Integer... ratings) {
