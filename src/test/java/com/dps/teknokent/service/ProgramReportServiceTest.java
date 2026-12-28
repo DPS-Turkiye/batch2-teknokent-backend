@@ -71,7 +71,7 @@ class ProgramReportServiceTest {
 		Meeting first = meeting(MeetingStatus.COMPLETED, Instant.now());
 		Meeting second = meeting(MeetingStatus.COMPLETED, Instant.now());
 
-		var summary = ProgramReportService.summarize(UUID.randomUUID(), 3, List.of(
+		var summary = ProgramReportService.summarize(UUID.randomUUID(), 3, 0, 0, List.of(
 				feedback(first, 5, 4, 3, 5),
 				feedback(second, 4, 4, 0, 2)), 0);
 
@@ -98,7 +98,7 @@ class ProgramReportServiceTest {
 
 	@Test
 	void hasNoAveragesBeforeAnyoneRates() {
-		var summary = ProgramReportService.summarize(UUID.randomUUID(), 4, List.of(), 0);
+		var summary = ProgramReportService.summarize(UUID.randomUUID(), 4, 0, 0, List.of(), 0);
 
 		assertThat(summary.average()).isNull();
 		assertThat(summary.questionAverages()).isEmpty();
@@ -131,6 +131,8 @@ class ProgramReportServiceTest {
 		var ratings = service.meetingRatings(actorId, program.getId(), from);
 
 		assertThat(ratings.heldMeetingCount()).isEqualTo(1);
+		assertThat(ratings.noShowMeetingCount()).isEqualTo(1);
+		assertThat(ratings.unconfirmedMeetingCount()).isZero();
 		assertThat(ratings.ratedMeetingCount()).isEqualTo(1);
 		assertThat(ratings.average()).isEqualTo(4.0);
 	}
@@ -164,6 +166,8 @@ class ProgramReportServiceTest {
 		var ratings = service.meetingRatings(actorId, program.getId(), null);
 
 		assertThat(ratings.heldMeetingCount()).isEqualTo(1);
+		assertThat(ratings.unconfirmedMeetingCount()).isEqualTo(1);
+		assertThat(ratings.noShowMeetingCount()).isZero();
 		assertThat(ratings.average()).isEqualTo(4.5);
 		assertThat(ratings.feedbackCount()).isEqualTo(1);
 		assertThat(ratings.mentorFeedbackCount()).isEqualTo(1);
