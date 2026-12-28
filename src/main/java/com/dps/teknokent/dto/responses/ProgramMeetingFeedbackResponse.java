@@ -35,11 +35,7 @@ public record ProgramMeetingFeedbackResponse(
 		Meeting meeting = feedback.getMeeting();
 		AppUser mentor = meeting.getMentor();
 		AppUser author = feedback.getAuthor();
-		// The side follows the meeting, not the account: one person can mentor in one program and be mentored in
-		// another.
-		MeetingFeedbackSide side = mentor != null && mentor.getId().equals(author.getId())
-				? MeetingFeedbackSide.MENTOR
-				: MeetingFeedbackSide.MENTEE;
+		MeetingFeedbackSide side = feedback.side();
 		MeetingFeedbackAnswers.Split answers = MeetingFeedbackAnswers.split(feedback.getBenefits(), side);
 		return new ProgramMeetingFeedbackResponse(
 				feedback.getId(),

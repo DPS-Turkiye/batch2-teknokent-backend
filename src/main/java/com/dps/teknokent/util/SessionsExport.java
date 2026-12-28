@@ -18,7 +18,8 @@ public final class SessionsExport {
 	}
 
 	private static final List<String> HEADERS = List.of(
-			"Rol", "Ad Soyad", "E-posta", "Görüşme sayısı", "Toplam saat", "Görüşme yapılan gün");
+			"Rol", "Ad Soyad", "E-posta", "Görüşme sayısı", "Toplam saat", "Görüşme yapılan gün",
+			"Onay bekleyen görüşme");
 
 	private SessionsExport() {
 	}
@@ -43,7 +44,8 @@ public final class SessionsExport {
 	private static List<Object> line(String role, ProgramSessionsResponse.Row row) {
 		BigDecimal hours = BigDecimal.valueOf(row.minutes()).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP)
 				.stripTrailingZeros();
-		return List.of(role, text(row.name()), text(row.email()), row.sessions(), hours, row.days());
+		return List.of(role, text(row.name()), text(row.email()), row.sessions(), hours, row.days(),
+				row.unconfirmed());
 	}
 
 	private static String text(@Nullable String value) {

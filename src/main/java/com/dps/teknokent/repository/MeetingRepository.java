@@ -227,9 +227,9 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	@EntityGraph(attributePaths = { "mentorshipRequest", "mentor" })
 	List<Meeting> findByOrganizationIdInOrderByScheduledAtDesc(Collection<UUID> organizationIds);
 
-	/** Meetings the mentor confirmed as held, starting in [from, until). */
-	@EntityGraph(attributePaths = "mentorshipRequest")
-	List<Meeting> findByOrganizationIdInAndHeldConfirmedAtIsNotNullAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+	/** Meetings of any status starting in [from, until). */
+	@EntityGraph(attributePaths = { "mentorshipRequest", "mentor" })
+	List<Meeting> findByOrganizationIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
 			Collection<UUID> organizationIds, Instant from, Instant until);
 
 	List<Meeting> findByStatusAndReminderSentAtIsNullAndScheduledAtBetween(

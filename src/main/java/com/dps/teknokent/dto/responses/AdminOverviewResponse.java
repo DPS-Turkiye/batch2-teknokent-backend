@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.dps.teknokent.domain.BottleneckSeverity;
 import com.dps.teknokent.domain.BottleneckStatus;
+import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
@@ -113,8 +114,11 @@ public record AdminOverviewResponse(
 			UUID mentorId,
 			UUID organizationId,
 			Instant scheduledAt,
+			/* Where the meeting stands, by the same rule as the meetings list and the official report. */
+			MeetingListStatus state,
+			/* For web versions that do not read {@code state} yet: a missed meeting is CANCELLED here. */
 			MeetingStatus status,
-			/* Set once the mentor confirmed it was held, which leaves the status SCHEDULED; it counts as held then. */
+			/* For the same versions: set once the mentor confirmed it was held, which leaves the status SCHEDULED. */
 			@Nullable Instant heldConfirmedAt) {
 	}
 

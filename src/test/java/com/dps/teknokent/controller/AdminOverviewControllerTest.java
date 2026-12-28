@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.dps.teknokent.config.SecurityConfig;
 import com.dps.teknokent.domain.BottleneckSeverity;
 import com.dps.teknokent.domain.BottleneckStatus;
+import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
@@ -70,8 +71,8 @@ class AdminOverviewControllerTest {
 				List.of(new AdminOverviewResponse.BottleneckRow(UUID.randomUUID(), "Hukuk", BottleneckSeverity.HIGH,
 						BottleneckStatus.IN_PROGRESS, ORG_ID, "Vega", AT)),
 				1,
-				List.of(new AdminOverviewResponse.MeetingMark(MENTOR_ID, ORG_ID, AT, MeetingStatus.SCHEDULED,
-						AT)),
+				List.of(new AdminOverviewResponse.MeetingMark(MENTOR_ID, ORG_ID, AT, MeetingListStatus.HELD,
+						MeetingStatus.SCHEDULED, AT)),
 				List.of(new AdminOverviewResponse.MentorshipRow(UUID.randomUUID(), MENTOR_ID, "Kemal Arslan", ORG_ID,
 						"Vega", MentorshipStatus.ACTIVE, LocalDate.parse("2026-09-10"), null, 0, null, 0, 0,
 						PROGRAM_ID, MentorshipSource.ACCEPTED_REQUEST))));
@@ -87,6 +88,7 @@ class AdminOverviewControllerTest {
 				.andExpect(jsonPath("$.requests[0].status").value("MORE_INFO_REQUESTED"))
 				.andExpect(jsonPath("$.bottlenecks[0].severity").value("HIGH"))
 				.andExpect(jsonPath("$.bottlenecks[0].status").value("IN_PROGRESS"))
+				.andExpect(jsonPath("$.meetings[0].state").value("HELD"))
 				.andExpect(jsonPath("$.meetings[0].status").value("SCHEDULED"))
 				.andExpect(jsonPath("$.meetings[0].heldConfirmedAt").value(AT.toString()))
 				.andExpect(jsonPath("$.mentorships[0].source").value("MENTORSHIP"))

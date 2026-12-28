@@ -25,8 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.dps.teknokent.domain.MeetingStatus;
-import com.dps.teknokent.domain.UserRole;
+import com.dps.teknokent.domain.MeetingFeedbackSide;
+import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.dto.responses.AdminOverviewResponse;
 import com.dps.teknokent.dto.responses.PageResponse;
 import com.dps.teknokent.dto.responses.ProgramMeetingFeedbackResponse;
@@ -75,16 +75,21 @@ public class ProgramReportService {
 
 	/**
 	 * The mentees' post-meeting ratings for the program's meetings held since {@code from} (all of them when null).
-	 * Numbers only: the free-text note a mentee may leave is never read here.
+	 * Numbers only: the free-text note a mentee may leave is never read here. The forms left out of the averages are
+	 * counted, so the numbers add up with {@link #meetingFeedback}.
 	 */
 	@Transactional(readOnly = true)
 	public ProgramMeetingRatingsResponse meetingRatings(UUID actorId, UUID programId, LocalDate from) {
 		Program program = programService.requireManagedProgram(actorId, programId);
-		List<UUID> held = heldMeetingIds(program, from);
-		List<MeetingFeedback> feedback = held.isEmpty()
-				? List.of()
-				: meetingFeedbackRepository.findByMeetingIdInAndAuthorRole(held, UserRole.MENTEE);
-		return summarize(program.getId(), held.size(), feedback);
+		Instant now = Instant.now();
+		List<Meeting> started = startedMeetings(program, from, now);
+		List<UUID> held = idsOf(started, MeetingListStatus.HELD, now);
+		List<UUID> unconfirmed = idsOf(started, MeetingListStatus.UNCONFIRMED, now);
+		return summarize(
+				program.getId(),
+				held.size(),
+				held.isEmpty() ? List.of() : meetingFeedbackRepository.findByMeetingIdIn(held),
+				unconfirmed.isEmpty() ? 0 : meetingFeedbackRepository.countByMeetingIdIn(unconfirmed));
 	}
 
 	/**
@@ -98,7 +103,8 @@ public class ProgramReportService {
 		Program program = requireFeedbackReader(actorId, programId);
 		int safePage = Math.clamp(page, 0, MAX_FEEDBACK_PAGE);
 		int safeSize = Math.clamp(size, 1, MAX_FEEDBACK_PAGE_SIZE);
-		List<UUID> held = heldMeetingIds(program, from);
+		Instant now = Instant.now();
+		List<UUID> held = idsOf(startedMeetings(program, from, now), MeetingListStatus.HELD, now);
 		if (held.isEmpty()) {
 			return PageResponse.of(List.of(), safePage, safeSize, 0);
 		}
@@ -117,25 +123,31 @@ public class ProgramReportService {
 		}
 	}
 
-	/**
-	 * The program's meetings that took place: not cancelled, not missed by the team, already started, and on or after
-	 * {@code from}.
-	 */
-	private List<UUID> heldMeetingIds(Program program, LocalDate from) {
+	/** The program's meetings, whatever their status, that started on or after {@code from} and by {@code now}. */
+	private List<Meeting> startedMeetings(Program program, LocalDate from, Instant now) {
 		Set<UUID> teams = teamsOf(program);
 		Set<UUID> everTeams = withFormerTeams(program, teams);
 		if (everTeams.isEmpty()) {
 			return List.of();
 		}
 		Instant since = from == null ? Instant.EPOCH : from.atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant();
-		Instant now = Instant.now();
 		List<Meeting> started = meetingRepository.findByOrganizationIdInOrderByScheduledAtDesc(everTeams).stream()
-				.filter(meeting -> !meeting.didNotTakePlace()
-						&& meeting.getScheduledAt() != null
+				.filter(meeting -> meeting.getScheduledAt() != null
 						&& !meeting.getScheduledAt().isBefore(since)
 						&& !meeting.getScheduledAt().isAfter(now))
 				.toList();
-		return heldHere(program, teams, everTeams, started).stream().map(Meeting::getId).toList();
+		return heldHere(program, teams, everTeams, started);
+	}
+
+	private static List<UUID> idsOf(List<Meeting> meetings, MeetingListStatus status, Instant now) {
+		return withStatus(meetings, status, now).stream().map(Meeting::getId).toList();
+	}
+
+	/** The one rule for what counts as held, shared with the meetings list and the official report. */
+	private static List<Meeting> withStatus(List<Meeting> meetings, MeetingListStatus status, Instant now) {
+		return meetings.stream()
+				.filter(meeting -> CoordinatorMeetingService.statusOf(meeting, now) == status)
+				.toList();
 	}
 
 	/**
@@ -178,8 +190,8 @@ public class ProgramReportService {
 
 	/**
 	 * Sessions per mentor and per team between {@code from} and {@code to}: inclusive days in the app's time zone,
-	 * the current month when left out. Only meetings the mentor confirmed as held count, and a group session (one
-	 * meeting row per team at the same start) counts once for its mentor.
+	 * the current month when left out. Held meetings count, and past ones nobody confirmed are counted apart. A group
+	 * session (one meeting row per team at the same start) counts once for its mentor.
 	 */
 	@Transactional(readOnly = true)
 	public ProgramSessionsResponse sessions(UUID actorId, UUID programId, LocalDate from, LocalDate to) {
@@ -192,21 +204,22 @@ public class ProgramReportService {
 		}
 		Set<UUID> teams = teamsOf(program);
 		Set<UUID> everTeams = withFormerTeams(program, teams);
-		List<Meeting> held = everTeams.isEmpty()
+		List<Meeting> inRange = everTeams.isEmpty()
 				? List.of()
 				: heldHere(program, teams, everTeams, meetingRepository
-						.findByOrganizationIdInAndHeldConfirmedAtIsNotNullAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+						.findByOrganizationIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
 								everTeams,
 								first.atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant(),
-								last.plusDays(1).atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant())
-						.stream()
-						.filter(meeting -> meeting.getStatus() != MeetingStatus.CANCELLED)
-						.toList());
-		Set<UUID> heldTeams = new HashSet<>();
-		held.forEach(meeting -> heldTeams.add(meeting.getOrganization().getId()));
-		Map<UUID, String> teamEmails = heldTeams.isEmpty()
+								last.plusDays(1).atStartOfDay(MeetingSlotTimes.APP_ZONE).toInstant()));
+		Instant now = Instant.now();
+		List<Meeting> held = withStatus(inRange, MeetingListStatus.HELD, now);
+		List<Meeting> unconfirmed = withStatus(inRange, MeetingListStatus.UNCONFIRMED, now);
+		Set<UUID> listedTeams = new HashSet<>();
+		held.forEach(meeting -> listedTeams.add(meeting.getOrganization().getId()));
+		unconfirmed.forEach(meeting -> listedTeams.add(meeting.getOrganization().getId()));
+		Map<UUID, String> teamEmails = listedTeams.isEmpty()
 				? Map.of()
-				: appUserRepository.findByOrganizationIdInOrderByFullNameAsc(heldTeams).stream()
+				: appUserRepository.findByOrganizationIdInOrderByFullNameAsc(listedTeams).stream()
 						.collect(Collectors.groupingBy(
 								user -> user.getOrganization().getId(),
 								Collectors.mapping(AppUser::getEmail, Collectors.joining(", "))));
@@ -215,28 +228,32 @@ public class ProgramReportService {
 				first,
 				last,
 				rows(held.stream().filter(meeting -> meeting.getMentor() != null).toList(),
+						unconfirmed.stream().filter(meeting -> meeting.getMentor() != null).toList(),
 						meeting -> meeting.getMentor().getId(),
 						meeting -> meeting.getMentor().getFullName(),
 						meeting -> meeting.getMentor().getEmail()),
 				rows(held,
+						unconfirmed,
 						meeting -> meeting.getOrganization().getId(),
 						meeting -> meeting.getOrganization().getName(),
 						meeting -> teamEmails.get(meeting.getOrganization().getId())));
 	}
 
-	static List<ProgramSessionsResponse.Row> rows(
-			List<Meeting> meetings,
+	private static List<ProgramSessionsResponse.Row> rows(
+			List<Meeting> held,
+			List<Meeting> unconfirmed,
 			Function<Meeting, UUID> key,
 			Function<Meeting, String> name,
 			Function<Meeting, String> email) {
-		Map<UUID, List<Meeting>> groups = new LinkedHashMap<>();
-		for (Meeting meeting : meetings) {
-			groups.computeIfAbsent(key.apply(meeting), id -> new ArrayList<>()).add(meeting);
-		}
+		Map<UUID, List<Meeting>> heldBy = held.stream().collect(Collectors.groupingBy(key));
+		Map<UUID, List<Meeting>> unconfirmedBy = unconfirmed.stream().collect(Collectors.groupingBy(key));
+		Map<UUID, Meeting> anyOf = new LinkedHashMap<>();
+		held.forEach(meeting -> anyOf.put(key.apply(meeting), meeting));
+		unconfirmed.forEach(meeting -> anyOf.putIfAbsent(key.apply(meeting), meeting));
 		List<ProgramSessionsResponse.Row> rows = new ArrayList<>();
-		groups.forEach((id, group) -> {
+		anyOf.forEach((id, any) -> {
 			Map<Instant, Integer> slots = new HashMap<>();
-			for (Meeting meeting : group) {
+			for (Meeting meeting : heldBy.getOrDefault(id, List.of())) {
 				int minutes = meeting.getDurationMinutes() == null ? 0 : meeting.getDurationMinutes();
 				slots.merge(meeting.getScheduledAt(), minutes, Math::max);
 			}
@@ -245,9 +262,14 @@ public class ProgramReportService {
 					.distinct()
 					.count();
 			int minutes = slots.values().stream().mapToInt(Integer::intValue).sum();
-			Meeting any = group.get(0);
+			// A group session one of whose teams is confirmed was held, so its other copies are not waiting.
+			long waiting = unconfirmedBy.getOrDefault(id, List.of()).stream()
+					.map(Meeting::getScheduledAt)
+					.filter(start -> !slots.containsKey(start))
+					.distinct()
+					.count();
 			rows.add(new ProgramSessionsResponse.Row(id, name.apply(any), email.apply(any), slots.size(), minutes,
-					(int) days));
+					(int) days, (int) waiting));
 		});
 		rows.sort(Comparator.comparing(ProgramSessionsResponse.Row::name, Comparator.nullsLast(TURKISH)));
 		return rows;
@@ -268,14 +290,19 @@ public class ProgramReportService {
 		return teams;
 	}
 
-	static ProgramMeetingRatingsResponse summarize(UUID programId, int heldMeetings, List<MeetingFeedback> feedback) {
+	/** {@code feedback} is both sides' forms on the held meetings; only the mentees' are averaged. */
+	static ProgramMeetingRatingsResponse summarize(
+			UUID programId, int heldMeetings, List<MeetingFeedback> feedback, int unconfirmedFeedback) {
+		List<MeetingFeedback> fromMentees = feedback.stream()
+				.filter(item -> item.side() == MeetingFeedbackSide.MENTEE)
+				.toList();
 		List<Integer> sums = new ArrayList<>();
 		List<Integer> counts = new ArrayList<>();
 		List<Integer> distribution = new ArrayList<>(List.of(0, 0, 0, 0, 0));
 		Set<UUID> ratedMeetings = new HashSet<>();
 		int total = 0;
 		int answers = 0;
-		for (MeetingFeedback item : feedback) {
+		for (MeetingFeedback item : fromMentees) {
 			ratedMeetings.add(item.getMeeting().getId());
 			List<Integer> ratings = item.getRatings();
 			for (int question = 0; question < ratings.size(); question++) {
@@ -303,7 +330,9 @@ public class ProgramReportService {
 				programId,
 				heldMeetings,
 				ratedMeetings.size(),
-				feedback.size(),
+				fromMentees.size(),
+				feedback.size() - fromMentees.size(),
+				unconfirmedFeedback,
 				answers == 0 ? null : round((double) total / answers),
 				questionAverages,
 				distribution);

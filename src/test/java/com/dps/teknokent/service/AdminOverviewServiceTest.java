@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.dps.teknokent.domain.BottleneckSeverity;
 import com.dps.teknokent.domain.BottleneckStatus;
+import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
@@ -519,7 +520,7 @@ class AdminOverviewServiceTest {
 	}
 
 	@Test
-	void aMeetingMarkCarriesWhenTheMentorConfirmedItWasHeldUnlessItDidNotTakePlace() {
+	void aMeetingMarkSaysWhereTheMeetingStandsAndTellsAMissedOneFromACancelledOne() {
 		AppUser admin = person("Platform Yöneticisi", UserRole.ADMIN);
 		AppUser kemal = person("Kemal Arslan", UserRole.MENTOR);
 		Organization vega = organization("Vega");
@@ -540,13 +541,14 @@ class AdminOverviewServiceTest {
 		var overview = service.overview(admin.getId());
 
 		assertThat(overview.meetings())
-				.extracting(AdminOverviewResponse.MeetingMark::status,
+				.extracting(AdminOverviewResponse.MeetingMark::state, AdminOverviewResponse.MeetingMark::status,
 						AdminOverviewResponse.MeetingMark::heldConfirmedAt)
 				.containsExactly(
-						tuple(MeetingStatus.SCHEDULED, confirmedAt),
-						tuple(MeetingStatus.SCHEDULED, null),
-						tuple(MeetingStatus.CANCELLED, null),
-						tuple(MeetingStatus.CANCELLED, null));
+						tuple(MeetingListStatus.HELD, MeetingStatus.SCHEDULED, confirmedAt),
+						tuple(MeetingListStatus.UNCONFIRMED, MeetingStatus.SCHEDULED, null),
+						tuple(MeetingListStatus.CANCELLED, MeetingStatus.CANCELLED, null),
+						tuple(MeetingListStatus.NO_SHOW, MeetingStatus.CANCELLED, null));
+		assertThat(overview.meetingsLast8Weeks()).isEqualTo(1);
 	}
 
 	@Test
@@ -738,6 +740,7 @@ class AdminOverviewServiceTest {
 		meeting.setMentor(mentor);
 		meeting.setOrganization(organization);
 		meeting.setScheduledAt(Instant.now().minus(ago));
+		meeting.setDurationMinutes(45);
 		meeting.setStatus(status);
 		return meeting;
 	}

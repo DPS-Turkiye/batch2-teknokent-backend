@@ -461,7 +461,7 @@ class AdminReportBuilder {
 	private static Map<UUID, List<Integer>> menteeRatings(List<MeetingFeedback> feedback) {
 		Map<UUID, List<Integer>> ratings = new HashMap<>();
 		for (MeetingFeedback item : feedback) {
-			if (sideOf(item) == MeetingFeedbackSide.MENTEE) {
+			if (item.side() == MeetingFeedbackSide.MENTEE) {
 				item.getRatings().stream()
 						.filter(rating -> rating != null && rating >= 1 && rating <= SCALE)
 						.forEach(rating -> ratings.computeIfAbsent(item.getMeeting().getId(), id -> new ArrayList<>())
@@ -480,13 +480,6 @@ class AdminReportBuilder {
 				.toList();
 	}
 
-	static MeetingFeedbackSide sideOf(MeetingFeedback item) {
-		AppUser mentor = item.getMeeting().getMentor();
-		return mentor != null && mentor.getId().equals(item.getAuthor().getId())
-				? MeetingFeedbackSide.MENTOR
-				: MeetingFeedbackSide.MENTEE;
-	}
-
 	/** Per mentor: held meetings (a group session once, at its longest length), minutes, teams and ratings. */
 	private static List<MentorRow> mentors(Iterable<Meeting> held, List<MeetingFeedback> feedback, boolean scores) {
 		Map<UUID, List<Meeting>> byMentor = new LinkedHashMap<>();
@@ -498,7 +491,7 @@ class AdminReportBuilder {
 		Map<UUID, List<Integer>> ratingsByMentor = new HashMap<>();
 		for (MeetingFeedback item : feedback) {
 			AppUser mentor = item.getMeeting().getMentor();
-			if (mentor != null && sideOf(item) == MeetingFeedbackSide.MENTEE) {
+			if (mentor != null && item.side() == MeetingFeedbackSide.MENTEE) {
 				item.getRatings().stream()
 						.filter(rating -> rating != null && rating >= 1 && rating <= SCALE)
 						.forEach(rating -> ratingsByMentor.computeIfAbsent(mentor.getId(), id -> new ArrayList<>())
@@ -533,7 +526,7 @@ class AdminReportBuilder {
 		int menteeHigh = 0;
 		Map<String, Integer> qualities = new HashMap<>();
 		for (MeetingFeedback item : feedback) {
-			MeetingFeedbackSide side = sideOf(item);
+			MeetingFeedbackSide side = item.side();
 			boolean mentee = side == MeetingFeedbackSide.MENTEE;
 			if (mentee) {
 				menteeForms++;
@@ -584,7 +577,7 @@ class AdminReportBuilder {
 	private static List<Comment> comments(List<MeetingFeedback> feedback) {
 		List<Comment> comments = new ArrayList<>();
 		for (MeetingFeedback item : feedback) {
-			MeetingFeedbackSide side = sideOf(item);
+			MeetingFeedbackSide side = item.side();
 			String note = MeetingFeedbackAnswers.split(item.getBenefits(), side).note();
 			if (note != null) {
 				comments.add(new Comment(side,

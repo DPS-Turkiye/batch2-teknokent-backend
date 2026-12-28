@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.BottleneckStatus;
+import com.dps.teknokent.domain.MeetingListStatus;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
@@ -223,10 +224,10 @@ public class AdminOverviewService {
 				? ofTheseTeams
 				: ProgramActivity.heldIn(programId, ofTheseTeams, teams, mentorshipsByTeam(teams, formerTeams));
 		long meetingsLast8Weeks = meetingEntities.stream()
-				.filter(meeting -> !meeting.didNotTakePlace())
 				.filter(meeting -> meeting.getScheduledAt() != null
 						&& !meeting.getScheduledAt().isBefore(now.minus(56, ChronoUnit.DAYS))
 						&& !meeting.getScheduledAt().isAfter(now))
+				.filter(meeting -> CoordinatorMeetingService.statusOf(meeting, now) == MeetingListStatus.HELD)
 				.count();
 		List<MeetingMark> meetings = meetingEntities.stream()
 				.filter(meeting -> meeting.getScheduledAt() != null && meeting.getMentor() != null)
@@ -234,7 +235,7 @@ public class AdminOverviewService {
 						meeting.getMentor().getId(),
 						meeting.getOrganization().getId(),
 						meeting.getScheduledAt(),
-						// The report only tells held from not held, so a missed meeting reads like a cancelled one.
+						CoordinatorMeetingService.statusOf(meeting, now),
 						meeting.didNotTakePlace() ? MeetingStatus.CANCELLED : meeting.getStatus(),
 						meeting.didNotTakePlace() ? null : meeting.getHeldConfirmedAt()))
 				.toList();
