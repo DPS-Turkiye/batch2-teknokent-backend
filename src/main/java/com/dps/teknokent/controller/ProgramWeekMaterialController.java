@@ -60,7 +60,7 @@ public class ProgramWeekMaterialController {
 		return Downloads.attachment(content.bytes(), content.filename(), content.contentType());
 	}
 
-	/** {@code programId} picks one of a mentor's programs; a mentee's own program is used when it is left out. */
+	/** {@code programId} picks one of the caller's programs; a mentee's chosen program is used when it is left out. */
 	@GetMapping(PARTICIPANT_PATH)
 	public List<ProgramWeekMaterialResponse> forParticipant(@RequestParam(required = false) UUID programId) {
 		return programWeekMaterialService.forParticipant(CurrentActor.resolve(null), programId);
