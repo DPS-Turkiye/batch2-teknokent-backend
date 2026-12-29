@@ -475,6 +475,11 @@ class ProgramAttendanceIntegrationTest {
 				.andExpect(jsonPath("$.participants[?(@.name == 'Ayşe Yılmaz')].teamName")
 						.value(Matchers.contains(Matchers.nullValue())))
 				.andExpect(jsonPath("$.participants[?(@.name == 'Takımsız Kişi')]").isEmpty());
+
+		joins(personal, otherProgram);
+		asUser(get(REPORT, otherProgram.getId()), otherCoordinator)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.participants[?(@.name == 'Ayşe Yılmaz')]").isEmpty());
 	}
 
 	// The startup chose the other program; this one still takes its attendance, and neither counts in the other.

@@ -320,12 +320,12 @@ public class ProgramAttendanceService {
 				.toList();
 		if (!teamsHere.isEmpty()) {
 			appUserRepository.findByOrganizationIdInOrderByFullNameAsc(teamsHere).stream()
-					.filter(ProgramAttendanceService::isActiveMentee)
+					.filter(person -> isActiveMentee(person) && !onPersonalTeam(person))
 					.forEach(person -> people.put(person.getId(), new Person(person, true)));
 		}
 		appUserRepository.findByProgramIdAndPermissionAndStatusOrderByCreatedAtAsc(
 				program.getId(), UserRole.MENTEE, UserAccountStatus.APPROVED).stream()
-				.filter(person -> person.getOrganization() != null && person.getOrganization().isPersonal())
+				.filter(ProgramAttendanceService::onPersonalTeam)
 				.forEach(person -> people.putIfAbsent(person.getId(), new Person(person, true)));
 		Set<UUID> earlier = new HashSet<>();
 		attendanceRepository.findByProgramId(program.getId()).forEach(row -> earlier.add(row.getUserId()));
@@ -346,6 +346,10 @@ public class ProgramAttendanceService {
 	private static String teamName(AppUser person) {
 		Organization team = person.getOrganization();
 		return team == null || team.isPersonal() || team.getName() == null ? "" : team.getName();
+	}
+
+	private static boolean onPersonalTeam(AppUser person) {
+		return person.getOrganization() != null && person.getOrganization().isPersonal();
 	}
 
 	private static boolean isActiveMentee(AppUser person) {
