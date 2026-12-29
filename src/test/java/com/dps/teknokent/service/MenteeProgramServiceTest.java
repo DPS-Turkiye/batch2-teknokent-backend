@@ -93,6 +93,28 @@ class MenteeProgramServiceTest {
 	}
 
 	@Test
+	void participatesIn_everyProgramTheStartupIsInNotOnlyTheChosenOne() {
+		Organization startup = startup();
+		startup.setActiveProgramId(FIRST_PROGRAM);
+		AppUser mentee = mentee(startup);
+		when(programStartupRepository.findByProgramIdAndOrganizationId(SECOND_PROGRAM, ORGANIZATION_ID))
+				.thenReturn(Optional.of(joined(SECOND_PROGRAM, "2026-09-01")));
+
+		assertThat(service.participatesIn(mentee, FIRST_PROGRAM)).isTrue();
+		assertThat(service.participatesIn(mentee, SECOND_PROGRAM)).isTrue();
+		assertThat(service.participatesIn(mentee, UUID.randomUUID())).isFalse();
+	}
+
+	@Test
+	void participatesIn_onlyTheirOwnProgramForAMenteeWithoutAStartup() {
+		AppUser mentee = user(UserRole.MENTEE);
+		mentee.setProgramId(FIRST_PROGRAM);
+
+		assertThat(service.participatesIn(mentee, FIRST_PROGRAM)).isTrue();
+		assertThat(service.participatesIn(mentee, SECOND_PROGRAM)).isFalse();
+	}
+
+	@Test
 	void reachableMentorIds_areTheAcceptedMentorsOfTheMenteesProgram() {
 		AppUser mentee = user(UserRole.MENTEE);
 		Organization startup = startup();

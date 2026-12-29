@@ -505,7 +505,7 @@ public class ProgramService {
 	private OrganizationProgramResponse toOrganizationProgram(Program program) {
 		AppUser coordinator = leadOf(program);
 		return new OrganizationProgramResponse(program.getId(), program.getName(), coordinator.getFullName(),
-				program.isIndividualMentees());
+				program.isIndividualMentees(), program.getStatus());
 	}
 
 	/** For the people running the program: the whole mentor roster. */

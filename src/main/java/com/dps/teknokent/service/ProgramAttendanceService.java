@@ -40,7 +40,6 @@ import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.entity.ProgramWeek;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.repository.AppUserRepository;
-import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.repository.ProgramAttendanceRepository;
 import com.dps.teknokent.repository.ProgramRepository;
 import com.dps.teknokent.repository.ProgramStartupRepository;
@@ -69,7 +68,6 @@ public class ProgramAttendanceService {
 	private final CoordinatorProgramService coordinatorProgramService;
 	private final ProgramRepository programRepository;
 	private final ProgramStartupRepository programStartupRepository;
-	private final OrganizationRepository organizationRepository;
 	private final AppUserRepository appUserRepository;
 	private final ProgramAttendanceRepository attendanceRepository;
 	private final ProgramWeekRepository programWeeks;
@@ -121,10 +119,11 @@ public class ProgramAttendanceService {
 		return programEnd != null && programEnd.isBefore(end) ? programEnd : end;
 	}
 
+	/** {@code programId} picks one of the caller's programs; their chosen program is used when it is left out. */
 	@Transactional(readOnly = true)
-	public AttendanceStatusResponse status(UUID actorId) {
+	public AttendanceStatusResponse status(UUID actorId, @Nullable UUID programId) {
 		AppUser actor = requireApproved(actorId);
-		Optional<Program> found = programOf(actor);
+		Optional<Program> found = programOf(actor, programId);
 		if (found.isEmpty()) {
 			return new AttendanceStatusResponse(null, null, AttendanceState.NO_PROGRAM, null, null, null, null,
 					List.of());
@@ -309,28 +308,24 @@ public class ProgramAttendanceService {
 	}
 
 	/**
-	 * The program's participants: approved mentees on a team whose program it is (the startup's chosen or latest
-	 * program, or a student's personal team), plus anyone who already checked in to it, kept as a former
+	 * The program's participants: approved mentees on a startup in the program, whichever of its programs the startup
+	 * chose, or on a personal team whose student is in it, plus anyone who already checked in to it, kept as a former
 	 * participant so a later team change keeps the history. Mentees without a team are left out: they have no
 	 * Süreç to check in from.
 	 */
 	private List<Person> participantsOf(Program program) {
 		Map<UUID, Person> people = new LinkedHashMap<>();
-		List<UUID> teamIds = programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId()).stream()
+		List<UUID> teamsHere = programStartupRepository.findByProgramIdOrderByCreatedAtAsc(program.getId()).stream()
 				.map(ProgramStartup::getOrganizationId)
-				.toList();
-		List<UUID> teamsHere = organizationRepository.findAllById(teamIds).stream()
-				.filter(team -> menteeProgramService.programOf(team).filter(program.getId()::equals).isPresent())
-				.map(Organization::getId)
 				.toList();
 		if (!teamsHere.isEmpty()) {
 			appUserRepository.findByOrganizationIdInOrderByFullNameAsc(teamsHere).stream()
-					.filter(ProgramAttendanceService::isActiveMentee)
+					.filter(person -> isActiveMentee(person) && !onPersonalTeam(person))
 					.forEach(person -> people.put(person.getId(), new Person(person, true)));
 		}
 		appUserRepository.findByProgramIdAndPermissionAndStatusOrderByCreatedAtAsc(
 				program.getId(), UserRole.MENTEE, UserAccountStatus.APPROVED).stream()
-				.filter(person -> person.getOrganization() != null && person.getOrganization().isPersonal())
+				.filter(ProgramAttendanceService::onPersonalTeam)
 				.forEach(person -> people.putIfAbsent(person.getId(), new Person(person, true)));
 		Set<UUID> earlier = new HashSet<>();
 		attendanceRepository.findByProgramId(program.getId()).forEach(row -> earlier.add(row.getUserId()));
@@ -353,11 +348,15 @@ public class ProgramAttendanceService {
 		return team == null || team.isPersonal() || team.getName() == null ? "" : team.getName();
 	}
 
+	private static boolean onPersonalTeam(AppUser person) {
+		return person.getOrganization() != null && person.getOrganization().isPersonal();
+	}
+
 	private static boolean isActiveMentee(AppUser person) {
 		return person.has(UserRole.MENTEE) && person.getStatus() == UserAccountStatus.APPROVED;
 	}
 
-	/** A participant is an approved mentee; their program is the one {@link MenteeProgramService} picks. */
+	/** A participant is an approved mentee; {@link MenteeProgramService} says which programs are theirs. */
 	private AppUser requireApproved(UUID actorId) {
 		AppUser actor = domainLookupService.requireUser(actorId);
 		if (actor.getStatus() != UserAccountStatus.APPROVED) {
@@ -366,11 +365,18 @@ public class ProgramAttendanceService {
 		return actor;
 	}
 
-	private Optional<Program> programOf(AppUser actor) {
+	private Optional<Program> programOf(AppUser actor, @Nullable UUID programId) {
 		if (!actor.has(UserRole.MENTEE)) {
 			return Optional.empty();
 		}
-		return menteeProgramService.programOf(actor).flatMap(programRepository::findById);
+		if (programId == null) {
+			return menteeProgramService.programOf(actor).flatMap(programRepository::findById);
+		}
+		if (!menteeProgramService.participatesIn(actor, programId)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					Texts.forRequest("error.attendanceNotParticipant"));
+		}
+		return programRepository.findById(programId);
 	}
 
 	private Program requireReportReader(UUID actorId, UUID programId) {

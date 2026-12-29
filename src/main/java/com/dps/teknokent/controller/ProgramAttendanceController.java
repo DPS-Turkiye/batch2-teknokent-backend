@@ -28,10 +28,15 @@ public class ProgramAttendanceController {
 
 	private final ProgramAttendanceService attendanceService;
 
-	/** The caller's attendance in the program week running today; check-ins are by session QR code. */
+	/**
+	 * The caller's attendance in the week running today of one of their programs, the chosen one without
+	 * {@code programId}; check-ins are by session QR code.
+	 */
 	@GetMapping("/api/programs/mine/attendance")
-	public AttendanceStatusResponse mine(@RequestParam(required = false) UUID actorId) {
-		return attendanceService.status(CurrentActor.resolve(actorId));
+	public AttendanceStatusResponse mine(
+			@RequestParam(required = false) UUID programId,
+			@RequestParam(required = false) UUID actorId) {
+		return attendanceService.status(CurrentActor.resolve(actorId), programId);
 	}
 
 	/** {@code from} and {@code to} are inclusive days; the program's start to today without them. */
