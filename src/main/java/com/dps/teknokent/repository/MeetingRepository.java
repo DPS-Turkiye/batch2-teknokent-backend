@@ -193,13 +193,6 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
 	int setMissingLink(@Param("ids") Collection<UUID> ids, @Param("link") String link, @Param("at") Instant at);
 
-	/** The links these meetings have in the database now, which a meeting read earlier may not show yet. */
-	@Query("""
-			select m.meetLink from Meeting m
-			where m.id in :ids and m.meetLink is not null and m.meetLink <> ''
-			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
-	List<String> findLinks(@Param("ids") Collection<UUID> ids);
-
 	// Guarded updates: the dispatcher calls Vexa with no transaction open, so the rows may have changed meanwhile.
 	@Transactional
 	@Modifying

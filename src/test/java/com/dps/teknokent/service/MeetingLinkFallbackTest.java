@@ -197,6 +197,60 @@ class MeetingLinkFallbackTest {
 	}
 
 	@Test
+	void aCancelThatArrivesAtTheSameMomentIsNotUndone() {
+		Meeting own = planned(meeting(team, mentor, soon, null));
+		Meeting otherTeams = planned(meeting(otherTeam, mentor, soon, null));
+		entityManager.createNativeQuery("update meeting set status = 'CANCELLED' where id = ?1")
+				.setParameter(1, own.getId())
+				.executeUpdate();
+
+		add(otherTeams, mentor, LINK);
+
+		assertThat(linkOf(otherTeams)).isEqualTo(LINK);
+		assertThat(linkOf(own)).isNull();
+		assertThat(meetingRepository.findById(own.getId()).orElseThrow().getStatus())
+				.isEqualTo(MeetingStatus.CANCELLED);
+		refused(() -> add(own, mentor, LINK));
+	}
+
+	@Test
+	void aTeamThatMeetsInPersonGetsNoLinkFromTheOnlineTeams() {
+		Meeting inPerson = planned(meeting(team, mentor, soon, null));
+		inPerson.setMentorshipRequest(request(MeetingMode.IN_PERSON));
+		meetingRepository.saveAndFlush(inPerson);
+		Meeting online = planned(meeting(otherTeam, mentor, soon, null));
+
+		add(online, mentor, LINK);
+
+		assertThat(linkOf(online)).isEqualTo(LINK);
+		assertThat(linkOf(inPerson)).isNull();
+	}
+
+	@Test
+	void aMeetingWhoseRecordingIsHiddenGetsNoOtherRoom() {
+		Meeting hidden = meeting(team, mentor, soon, null);
+		entityManager.createQuery("update Meeting m set m.recordingBlockedAt = :at where m.id = :id")
+				.setParameter("at", Instant.now())
+				.setParameter("id", hidden.getId())
+				.executeUpdate();
+
+		assertThatThrownBy(() -> add(hidden, mentor, LINK)).isInstanceOf(ConflictException.class);
+	}
+
+	@Test
+	void theMeetingFormOfARequestAddsAMissingLinkToo() {
+		Meeting meeting = meeting(team, mentor, soon, null);
+		MentorshipRequest accepted = request(MeetingMode.ONLINE);
+		meeting.setMentorshipRequest(accepted);
+		meetingRepository.saveAndFlush(meeting);
+
+		meetingService.logMeeting(accepted.getId(), new LogMeetingRequest(mentor.getId(), soon, 45, null,
+				"Hazırlık notu", null, MeetingStatus.SCHEDULED, LINK, null));
+
+		assertThat(linkOf(meeting)).isEqualTo(LINK);
+	}
+
+	@Test
 	void aNewMeetingWithAMentorTakesNoLink() {
 		MentorshipRequest accepted = request(MeetingMode.ONLINE);
 		Instant at = soon.plus(Duration.ofDays(3));

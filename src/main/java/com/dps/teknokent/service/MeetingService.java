@@ -58,6 +58,7 @@ import com.dps.teknokent.util.MeetingSlotTimes;
 import com.dps.teknokent.util.TextUtils;
 import com.dps.teknokent.util.Texts;
 
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -87,6 +88,7 @@ public class MeetingService {
 	private final StartupAccessService startupAccessService;
 	private final MentorshipRequestClosureService requestClosureService;
 	private final RecordingConsentService consentService;
+	private final EntityManager entityManager;
 	private final Clock clock;
 
 	@Autowired
@@ -104,11 +106,12 @@ public class MeetingService {
 			MentorMeetingTargets mentorMeetingTargets,
 			StartupAccessService startupAccessService,
 			MentorshipRequestClosureService requestClosureService,
-			RecordingConsentService consentService) {
+			RecordingConsentService consentService,
+			EntityManager entityManager) {
 		this(meetingRepository, mentorshipRequestRepository, domainLookupService, meetingFeedbackRepository,
 				appUserRepository, notificationService, documentRequestService, transcriptBotCapacity, mentorCalendar,
 				eventPublisher, mentorMeetingTargets, startupAccessService, requestClosureService, consentService,
-				Clock.systemUTC());
+				entityManager, Clock.systemUTC());
 	}
 
 	MeetingService(
@@ -126,6 +129,7 @@ public class MeetingService {
 			StartupAccessService startupAccessService,
 			MentorshipRequestClosureService requestClosureService,
 			RecordingConsentService consentService,
+			EntityManager entityManager,
 			Clock clock) {
 		this.meetingRepository = meetingRepository;
 		this.mentorshipRequestRepository = mentorshipRequestRepository;
@@ -141,6 +145,7 @@ public class MeetingService {
 		this.startupAccessService = startupAccessService;
 		this.requestClosureService = requestClosureService;
 		this.consentService = consentService;
+		this.entityManager = entityManager;
 		this.clock = clock;
 	}
 
@@ -1194,7 +1199,15 @@ public class MeetingService {
 		if (!isMeetingMentor(meeting, actorId) && !isTeamMember(meeting, domainLookupService.requireUser(actorId))) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingNotParticipant"));
 		}
-		if (link == null || current != null || meeting.isInPerson() || meeting.getStatus() != MeetingStatus.SCHEDULED) {
+		if (link == null || current != null) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkMadeByMenton"));
+		}
+		List<Meeting> session = SharedLink.of(meeting).meetings(meetingRepository);
+		Set<UUID> ids = session.stream().map(Meeting::getId).collect(Collectors.toSet());
+		meetingRepository.lockByIds(ids);
+		// A save writes the whole row, so a cancel or a link from while this waited for the lock would be undone.
+		session.forEach(entityManager::refresh);
+		if (meeting.isInPerson() || meeting.getStatus() != MeetingStatus.SCHEDULED) {
 			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkMadeByMenton"));
 		}
 		if (!MeetingRooms.mayAddLinkAt(meeting, clock.instant())) {
@@ -1202,17 +1215,20 @@ public class MeetingService {
 		}
 		MeetingUrlParser.Parsed room = MeetingUrlParser.tryParse(link).orElseThrow(
 				() -> new InvalidRequestException(Texts.forRequest("error.meetingLinkUnsupported")));
-		List<Meeting> session = SharedLink.of(meeting).meetings(meetingRepository);
-		Set<UUID> ids = session.stream().map(Meeting::getId).collect(Collectors.toSet());
-		meetingRepository.lockByIds(ids);
-		String agreed = meetingRepository.findLinks(ids).stream().findFirst().orElse(null);
+		List<Meeting> open = session.stream()
+				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED && !mate.isInPerson())
+				.toList();
+		String agreed = open.stream()
+				.map(mate -> TextUtils.normalizeOptional(mate.getMeetLink()))
+				.filter(Objects::nonNull)
+				.findFirst()
+				.orElse(null);
 		if (agreed == null) {
 			requireUnusedRoom(room.nativeMeetingId(), ids);
 			agreed = MeetingUrlParser.canonicalUrl(room);
 		}
-		for (Meeting mate : session) {
-			if (mate.getStatus() == MeetingStatus.SCHEDULED
-					&& TextUtils.normalizeOptional(mate.getMeetLink()) == null) {
+		for (Meeting mate : open) {
+			if (TextUtils.normalizeOptional(mate.getMeetLink()) == null) {
 				requireRecordingNotHidden(mate);
 				mate.setMeetLink(agreed);
 				copyBotDispatchIfSameLink(mate);
@@ -1221,9 +1237,8 @@ public class MeetingService {
 		meetingRepository.saveAll(session);
 	}
 
-	// A meeting's link opens what was recorded in its room, so the room of any other meeting is refused, also one of
-	// the
-	// same mentor: the session's other teams would get into it too.
+	// A meeting's link opens what was recorded in its room, so the room of any other meeting is refused. Also one of
+	// the same mentor: the session's other teams would get into it too.
 	private void requireUnusedRoom(String nativeMeetingId, Set<UUID> session) {
 		boolean used = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
 				.filter(other -> !session.contains(other.getId()))

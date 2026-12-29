@@ -69,6 +69,8 @@ import com.dps.teknokent.repository.MeetingFeedbackRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 
+import jakarta.persistence.EntityManager;
+
 @ExtendWith(MockitoExtension.class)
 class MeetingServiceTest {
 
@@ -106,6 +108,9 @@ class MeetingServiceTest {
 	@Mock
 	private RecordingConsentService consentService;
 
+	@Mock
+	private EntityManager entityManager;
+
 	@BeforeEach
 	void setUp() {
 		meetingService = new MeetingService(
@@ -122,7 +127,8 @@ class MeetingServiceTest {
 				mentorMeetingTargets,
 				startupAccessService,
 				requestClosureService,
-				consentService);
+				consentService,
+				entityManager);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -2588,7 +2594,8 @@ class MeetingServiceTest {
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
 				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
 				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
-				startupAccessService, requestClosureService, consentService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				startupAccessService, requestClosureService, consentService, entityManager,
+				Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));
