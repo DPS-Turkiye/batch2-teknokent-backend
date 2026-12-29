@@ -96,7 +96,7 @@ class ProgramSessionAttendanceServiceTest {
 
 		when(qrRepository.findByToken(TOKEN)).thenReturn(Optional.of(qr));
 		when(domainLookupService.requireUser(mentee.getId())).thenReturn(mentee);
-		when(menteeProgramService.programOf(mentee)).thenReturn(Optional.of(program.getId()));
+		when(menteeProgramService.participatesIn(mentee, program.getId())).thenReturn(true);
 		when(programRepository.findById(program.getId())).thenReturn(Optional.of(program));
 		// Lenient: a program that is not running is refused before its plan is read.
 		lenient().when(programWeeks.findByProgramIdOrderByWeekNumberAsc(program.getId())).thenReturn(List.of(week));

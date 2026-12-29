@@ -57,7 +57,7 @@ public class ProgramWeekService {
 	private final ProgramWeekRepository programWeekRepository;
 	private final ProgramSpecialDayRepository specialDays;
 
-	/** {@code programId} picks one of a mentor's programs; a mentee's own program is used when it is left out. */
+	/** {@code programId} picks one of the caller's programs; a mentee's chosen program is used when it is left out. */
 	@Transactional(readOnly = true)
 	public ProgramWeekResponse thisWeek(UUID actorId, UUID programId) {
 		return weekOf(actorId, programId, LocalDate.now(MeetingSlotTimes.APP_ZONE));
@@ -187,7 +187,8 @@ public class ProgramWeekService {
 	}
 
 	/**
-	 * The program {@code requestedProgramId} names (a mentee's own when left out), once the caller is an approved
+	 * The program {@code requestedProgramId} names (a mentee's chosen one when left out), once the caller is an
+	 * approved
 	 * participant of it: one of its mentees, or a mentor it accepted. Anyone else gets 403; a mentee in no program 404.
 	 */
 	private Program requireParticipantProgram(UUID actorId, @Nullable UUID requestedProgramId) {
@@ -198,7 +199,8 @@ public class ProgramWeekService {
 		UUID programId = requestedProgramId != null
 				? requestedProgramId
 				: ownProgram.orElseThrow(() -> new ResourceNotFoundException("The caller is in no program"));
-		boolean participant = ownProgram.filter(programId::equals).isPresent() || mentorsIn(caller, programId);
+		boolean participant = (caller.has(UserRole.MENTEE) && menteeProgramService.participatesIn(caller, programId))
+				|| mentorsIn(caller, programId);
 		if (caller.getStatus() != UserAccountStatus.APPROVED || !participant) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
 					Texts.forRequest("error.programWeekParticipantsOnly"));

@@ -123,7 +123,7 @@ public class ProgramSessionAttendanceService {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.attendanceMenteesOnly"));
 		}
 		if (actor.getStatus() != UserAccountStatus.APPROVED
-				|| menteeProgramService.programOf(actor).filter(qr.getProgramId()::equals).isEmpty()) {
+				|| !menteeProgramService.participatesIn(actor, qr.getProgramId())) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
 					Texts.forRequest("error.attendanceNotParticipant"));
 		}

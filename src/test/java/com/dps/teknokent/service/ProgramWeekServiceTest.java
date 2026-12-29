@@ -210,9 +210,18 @@ class ProgramWeekServiceTest {
 	@Test
 	void aMenteeGetsTheirOwnProgramsWeek() {
 		AppUser mentee = user(UserAccountStatus.APPROVED, UserRole.MENTEE);
-		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(mentee);
 
 		assertThat(service.weekOf(mentee.getId(), null, LocalDate.of(2026, 10, 14)).programId()).isEqualTo(PROGRAM_ID);
+		assertThat(service.weekOf(mentee.getId(), PROGRAM_ID, LocalDate.of(2026, 10, 14)).week()).isEqualTo(2);
+	}
+
+	@Test
+	void aMenteeWhoseStartupChoseAnotherProgramReadsThisOneByNamingIt() {
+		AppUser mentee = user(UserAccountStatus.APPROVED, UserRole.MENTEE);
+		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(UUID.randomUUID()));
+		when(menteePrograms.participatesIn(mentee, PROGRAM_ID)).thenReturn(true);
+
 		assertThat(service.weekOf(mentee.getId(), PROGRAM_ID, LocalDate.of(2026, 10, 14)).week()).isEqualTo(2);
 	}
 
@@ -242,7 +251,7 @@ class ProgramWeekServiceTest {
 	@Test
 	void anAccountNotYetApprovedIsRefused() {
 		AppUser pending = user(UserAccountStatus.PENDING, UserRole.MENTEE);
-		when(menteePrograms.programOf(pending)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(pending);
 
 		assertThatThrownBy(() -> service.weekOf(pending.getId(), null, START))
 				.isInstanceOf(ResponseStatusException.class);
@@ -405,7 +414,7 @@ class ProgramWeekServiceTest {
 	@Test
 	void aMenteeReadsTheirOwnProgramsWeeksSoFar() {
 		AppUser mentee = user(UserAccountStatus.APPROVED, UserRole.MENTEE);
-		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(mentee);
 		when(weeks.findByProgramIdOrderByWeekNumberAsc(PROGRAM_ID))
 				.thenReturn(List.of(week(1, "Tanışma"), week(2, "Görüşmeler"), week(3, "Prototip")));
 		when(specialDays.findByProgramIdOrderByDateAsc(PROGRAM_ID))
@@ -427,7 +436,7 @@ class ProgramWeekServiceTest {
 		when(programMentors.findByProgramIdAndMentorId(PROGRAM_ID, strangerMentor.getId()))
 				.thenReturn(Optional.empty());
 		AppUser pending = user(UserAccountStatus.PENDING, UserRole.MENTEE);
-		when(menteePrograms.programOf(pending)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(pending);
 		AppUser coordinator = user(UserAccountStatus.APPROVED, UserRole.COORDINATOR);
 
 		assertThatThrownBy(() -> service.weeksSoFar(otherMentee.getId(), PROGRAM_ID, START))
@@ -458,7 +467,7 @@ class ProgramWeekServiceTest {
 	@Test
 	void theWeeksAParticipantSeesAreTheSameWeeksSoFarIncludingOnesOpenedEarlyButNotHiddenOnes() {
 		AppUser mentee = user(UserAccountStatus.APPROVED, UserRole.MENTEE);
-		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(mentee);
 		ProgramWeek hidden = week(1, "Tanışma");
 		hidden.setMenteeVisibility(WeekVisibility.HIDDEN);
 		ProgramWeek openedEarly = week(5, "Demo");
@@ -578,7 +587,7 @@ class ProgramWeekServiceTest {
 	@Test
 	void aMenteeReadingThisWeekGetsTheHiddenFlagWithTodaysSpecialDay() {
 		AppUser mentee = user(UserAccountStatus.APPROVED, UserRole.MENTEE);
-		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(PROGRAM_ID));
+		participates(mentee);
 		ProgramWeek second = week(2, "Görüşmeler");
 		second.setMenteeVisibility(WeekVisibility.HIDDEN);
 		when(weeks.findByProgramIdOrderByWeekNumberAsc(PROGRAM_ID)).thenReturn(List.of(second));
@@ -643,6 +652,11 @@ class ProgramWeekServiceTest {
 
 	private ProgramWeekResponse build(LocalDate today) {
 		return ProgramWeekService.build(program, phaseRows, weekRows, today);
+	}
+
+	private void participates(AppUser mentee) {
+		when(menteePrograms.programOf(mentee)).thenReturn(Optional.of(PROGRAM_ID));
+		when(menteePrograms.participatesIn(mentee, PROGRAM_ID)).thenReturn(true);
 	}
 
 	private AppUser user(UserAccountStatus status, UserRole... roles) {
