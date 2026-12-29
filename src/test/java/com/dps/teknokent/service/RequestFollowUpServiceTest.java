@@ -129,7 +129,7 @@ class RequestFollowUpServiceTest {
 		entityManager.detach(stale);
 		service(MORNING).remindMentors(MORNING);
 
-		stale.markReadBy(mentor, MORNING);
+		stale.setMentorMessage("Bakacağım");
 		requestRepository.saveAndFlush(stale);
 		entityManager.clear();
 		service(MORNING).remindMentors(MORNING);
@@ -195,8 +195,34 @@ class RequestFollowUpServiceTest {
 		service(MORNING).mailUnreadMessages(MORNING.plusSeconds(60));
 
 		assertThat(mailed(mentor, 1).getFirst()).contains("Deniz Ak",
-				"https://menton.com.tr/mentor-dashboard/messages");
+				"https://menton.com.tr/mentor-dashboard/messages?request=" + request.getId());
 		assertThat(reload(request).getUpdatedAt()).isEqualTo(request.getUpdatedAt());
+	}
+
+	@Test
+	void mailsTheMentorOnceForOnePersonsMessagesOnTwoRequests() {
+		message(request(MentorshipRequestStatus.ACCEPTED, MORNING.minus(Duration.ofDays(9))), founder,
+				MORNING.minus(Duration.ofMinutes(20)));
+		message(request(MentorshipRequestStatus.PENDING, MORNING.minus(Duration.ofDays(1))), founder,
+				MORNING.minus(Duration.ofMinutes(16)));
+
+		service(MORNING).mailUnreadMessages(MORNING);
+		service(MORNING).mailUnreadMessages(MORNING.plusSeconds(60));
+
+		mailed(mentor, 1);
+	}
+
+	@Test
+	void aMessageAfterAMentorshipThatEndedIsStillMailed() {
+		MentorshipRequest ended = request(MentorshipRequestStatus.ACCEPTED, MORNING.minus(Duration.ofDays(9)));
+		ended.setAcceptedAt(MORNING.minus(Duration.ofDays(8)));
+		ended.setStatus(MentorshipRequestStatus.WITHDRAWN);
+		requestRepository.saveAndFlush(ended);
+		message(ended, founder, MORNING.minus(Duration.ofMinutes(20)));
+
+		service(MORNING).mailUnreadMessages(MORNING);
+
+		mailed(mentor, 1);
 	}
 
 	@Test
@@ -217,7 +243,7 @@ class RequestFollowUpServiceTest {
 		message(request(MentorshipRequestStatus.PENDING, MORNING.minus(Duration.ofDays(1))), founder,
 				MORNING.minus(Duration.ofMinutes(14)));
 		MentorshipRequest read = request(MentorshipRequestStatus.PENDING, MORNING.minus(Duration.ofDays(1)));
-		read.markReadBy(mentor, MORNING.minus(Duration.ofMinutes(10)));
+		requestRepository.markReadByMentor(read.getId(), MORNING.minus(Duration.ofMinutes(10)));
 		message(read, founder, MORNING.minus(Duration.ofMinutes(30)));
 		message(request(MentorshipRequestStatus.PENDING, MORNING.minus(Duration.ofDays(3))), founder,
 				MORNING.minus(Duration.ofHours(25)));

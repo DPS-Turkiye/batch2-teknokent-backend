@@ -116,7 +116,8 @@ public class MentorshipRequestController {
 			@PathVariable UUID id,
 			@Valid @RequestBody ReplyToMentorshipRequest reply) {
 		return mentorshipRequestService.reply(id, new ReplyToMentorshipRequest(
-				CurrentActor.resolve(reply.requesterId()), reply.message(), reply.documentId()));
+				CurrentActor.resolve(reply.requesterId()), reply.message(), reply.documentId(),
+				reply.answersQuestion()));
 	}
 
 	@PostMapping("/{id}/mentor-messages")

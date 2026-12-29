@@ -115,8 +115,18 @@ class MessageMailServiceTest {
 		service(MORNING).mailRequesters(MORNING.plusSeconds(60));
 
 		assertThat(mailed(founder, 1).getFirst()).contains("Leyla Aksoy",
-				"https://menton.com.tr/mentor-request/status?request=" + request.getId());
+				"https://menton.com.tr/messages?request=" + request.getId());
 		verify(mailService, never()).sendAfterCommit(eq(mentor.getEmail()), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void mailsTheRequesterOnceForOneMentorsMessagesOnTwoRequests() {
+		message(request(MentorshipRequestStatus.ACCEPTED), mentor, MORNING.minus(Duration.ofMinutes(16)));
+		message(request(MentorshipRequestStatus.PENDING), mentor, MORNING.minus(Duration.ofMinutes(20)));
+
+		service(MORNING).mailRequesters(MORNING);
+
+		mailed(founder, 1);
 	}
 
 	@Test
@@ -125,9 +135,7 @@ class MessageMailServiceTest {
 		message(request(MentorshipRequestStatus.ACCEPTED), mentor, MORNING.minus(Duration.ofMinutes(10)));
 		MentorshipRequest read = request(MentorshipRequestStatus.ACCEPTED);
 		message(read, mentor, MORNING.minus(Duration.ofMinutes(30)));
-		read = requestRepository.findById(read.getId()).orElseThrow();
-		read.markReadBy(member, MORNING.minus(Duration.ofMinutes(20)));
-		requestRepository.saveAndFlush(read);
+		requestRepository.markReadByRequester(read.getId(), MORNING.minus(Duration.ofMinutes(20)));
 		message(request(MentorshipRequestStatus.DECLINED), mentor, MORNING.minus(Duration.ofMinutes(30)));
 		message(request(MentorshipRequestStatus.ACCEPTED), mentor, MORNING.minus(Duration.ofHours(25)));
 

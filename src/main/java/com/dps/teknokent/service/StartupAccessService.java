@@ -58,7 +58,13 @@ public class StartupAccessService {
 	public boolean isTeamOrStaff(AppUser actor, UUID organizationId) {
 		boolean teamMember = organizationId != null && actor.getOrganization() != null
 				&& organizationId.equals(actor.getOrganization().getId());
-		return teamMember || actor.has(UserRole.ADMIN) || coordinates(actor, organizationId);
+		return teamMember || isStaff(actor, organizationId);
+	}
+
+	/** An admin, or a coordinator of the startup's program. */
+	@Transactional(readOnly = true)
+	public boolean isStaff(AppUser actor, UUID organizationId) {
+		return actor.has(UserRole.ADMIN) || coordinates(actor, organizationId);
 	}
 
 	/** {@link #isTeamOrStaff}, or 403. */

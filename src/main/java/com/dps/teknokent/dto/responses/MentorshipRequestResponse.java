@@ -41,7 +41,11 @@ public record MentorshipRequestResponse(
 		String expectedOutcome,
 		/* The mentee's program when they asked; null for a startup outside any program. */
 		@Nullable UUID programId,
-		@Nullable String programName) {
+		@Nullable String programName,
+		/* When it was first accepted; kept if the request is closed later. */
+		@Nullable Instant acceptedAt,
+		/* Whether its mentor and requester can still write to each other here. */
+		boolean takesMessages) {
 
 	public static MentorshipRequestResponse fromEntity(
 			MentorshipRequest request,
@@ -74,6 +78,8 @@ public record MentorshipRequestResponse(
 				request.getMenteeReadAt(),
 				request.getExpectedOutcome(),
 				request.getProgram() == null ? null : request.getProgram().getId(),
-				request.getProgram() == null ? null : request.getProgram().getName());
+				request.getProgram() == null ? null : request.getProgram().getName(),
+				request.getAcceptedAt(),
+				request.takesMessages());
 	}
 }

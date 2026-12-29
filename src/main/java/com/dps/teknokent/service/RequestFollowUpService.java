@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -116,22 +117,32 @@ public class RequestFollowUpService {
 		Instant until = now.minus(UNREAD_MESSAGE_DELAY);
 		List<UUID> requestIds = reading.execute(status -> requestRepository.findIdsWithMessagesUnreadByMentor(
 				OPEN_CONVERSATIONS, since, until));
+		// A mentor and a requester have one chat over all their requests, so it is mailed once.
+		Set<List<UUID>> mailedChats = new HashSet<>();
 		for (UUID requestId : orEmpty(requestIds)) {
-			attempt("Unread message mail", requestId, () -> mailUnreadMessage(requestId, since, until));
+			attempt("Unread message mail", requestId,
+					() -> mailUnreadMessage(requestId, since, until, mailedChats));
 		}
 	}
 
-	private void mailUnreadMessage(UUID requestId, Instant since, Instant until) {
+	/** The two people a request's messages are between. */
+	static List<UUID> chatOf(MentorshipRequest request) {
+		return List.of(request.getMentor().getId(), request.getRequester().getId());
+	}
+
+	private void mailUnreadMessage(UUID requestId, Instant since, Instant until, Set<List<UUID>> mailedChats) {
 		// Marked up to "until", not "now": a message written in the last quarter of an hour is still mailed later.
 		if (requestRepository.claimUnreadMessageMail(requestId, since, until, until) == 0) {
 			return;
 		}
-		requestRepository.findById(requestId).ifPresent(request -> activityMailService.send(
-				request.getMentor(),
-				NotificationCategory.MESSAGE,
-				"mail.unreadMessage",
-				"/mentor-dashboard/messages",
-				request.getRequester().getFullName()));
+		requestRepository.findById(requestId)
+				.filter(request -> mailedChats.add(chatOf(request)))
+				.ifPresent(request -> activityMailService.send(
+						request.getMentor(),
+						NotificationCategory.MESSAGE,
+						"mail.unreadMessage",
+						MentorshipRequestService.MENTOR_CHAT_PATH + request.getId(),
+						request.getRequester().getFullName()));
 	}
 
 	void remindMentors(Instant now) {

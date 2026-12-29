@@ -114,7 +114,7 @@ class ChatFileIntegrationTest {
 				.andExpect(jsonPath("$.messages[0].documentId").value(file.getId().toString()))
 				.andExpect(jsonPath("$.messages[0].fileName").value("plan.pdf"));
 
-		for (AppUser reader : List.of(mentor, founder, teammate)) {
+		for (AppUser reader : List.of(mentor, founder)) {
 			open(reader, file).andExpect(status().isOk())
 					.andExpect(jsonPath("$.url").value(SIGNED_LINK))
 					.andExpect(jsonPath("$.filename").value("plan.pdf"));
@@ -147,6 +147,7 @@ class ChatFileIntegrationTest {
 			open(outsider, mentorsFile).andExpect(status().isBadRequest());
 			open(outsider, menteesFile).andExpect(status().isBadRequest());
 		}
+		open(teammate, mentorsFile).andExpect(status().isBadRequest());
 	}
 
 	@Test
