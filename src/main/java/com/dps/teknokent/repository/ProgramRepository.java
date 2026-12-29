@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.ProgramType;
 import com.dps.teknokent.entity.Program;
 
@@ -20,6 +21,8 @@ public interface ProgramRepository extends JpaRepository<Program, UUID> {
 	List<Program> findAllByOrderByCreatedAtDesc();
 
 	List<Program> findByProgramType(ProgramType programType);
+
+	List<Program> findByStatus(ProgramStatus status);
 
 	List<Program> findBySyllabusDocumentId(UUID syllabusDocumentId);
 

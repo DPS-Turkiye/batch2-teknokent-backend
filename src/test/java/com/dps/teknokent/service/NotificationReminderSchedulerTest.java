@@ -11,8 +11,18 @@ class NotificationReminderSchedulerTest {
 	void eachTickSendsTheDueReminders() {
 		NotificationReminderService reminderService = mock(NotificationReminderService.class);
 
-		new NotificationReminderScheduler(reminderService).sendDueReminders();
+		new NotificationReminderScheduler(reminderService, mock(ProgramClashService.class)).sendDueReminders();
 
 		verify(reminderService).sendDueReminders();
+	}
+
+	@Test
+	void comparesTheProgramsOnItsOwnSchedule() {
+		ProgramClashService clashService = mock(ProgramClashService.class);
+
+		new NotificationReminderScheduler(mock(NotificationReminderService.class), clashService)
+				.notifyProgramClashes();
+
+		verify(clashService).notifyNewClashes();
 	}
 }
