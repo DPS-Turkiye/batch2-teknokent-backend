@@ -107,7 +107,8 @@ class MeetingLinkFallbackTest {
 
 	@Test
 	void itOpensHalfAnHourBeforeTheStartAndClosesWithTheMeeting() {
-		Instant now = Instant.now();
+		// Finer than the database keeps, as the clock gives it on Linux.
+		Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusNanos(1);
 		Meeting early = meeting(team, mentor, now.plus(Duration.ofMinutes(31)), null);
 		Meeting running = meeting(team, mentor, now.minus(Duration.ofMinutes(40)), null);
 		Meeting over = meeting(team, mentor, now.minus(Duration.ofMinutes(46)), null);

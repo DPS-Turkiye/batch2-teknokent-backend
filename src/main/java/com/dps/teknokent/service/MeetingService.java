@@ -1202,6 +1202,8 @@ public class MeetingService {
 		if (link == null || current != null) {
 			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkMadeByMenton"));
 		}
+		// The session is looked up by the start, so it must be the stored one, or no row is found and nothing is saved.
+		entityManager.refresh(meeting);
 		List<Meeting> session = SharedLink.of(meeting).meetings(meetingRepository);
 		Set<UUID> ids = session.stream().map(Meeting::getId).collect(Collectors.toSet());
 		meetingRepository.lockByIds(ids);
