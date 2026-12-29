@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.ProgramEventKind;
 import com.dps.teknokent.domain.ProgramStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
@@ -59,8 +60,10 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>
  * Weekly sessions, special days and events count, an entry without a time for its whole day; deadlines do not. The
- * clashes found together for one team and two programs go in one message, and each is sent once (see
- * {@link ProgramClashNotice}). The team is not told of a clash in a week its coordinator hides until the week is shown.
+ * clashes found together for one team and two programs go in one message, continued in another when they do not fit,
+ * and
+ * each is sent once (see {@link ProgramClashNotice}). The team is not told of a clash in a week its coordinator hides
+ * until the week is shown.
  */
 @Slf4j
 @Service
@@ -68,6 +71,8 @@ public class ProgramClashService {
 
 	/** Longer than any plan (at most 104 weeks), so every session still ahead is compared. */
 	private static final Duration AHEAD = Duration.ofDays(800);
+	/** shortcut: an event that began longer ago is not compared, raise it if events ever run longer. */
+	private static final Duration BEHIND = Duration.ofDays(31);
 	private static final String TEAM_HREF = "/calendar";
 	private static final String COORDINATOR_HREF = "/coordinator/calendar";
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -186,22 +191,24 @@ public class ProgramClashService {
 	}
 
 	private Map<UUID, List<Session>> upcomingSessions(Map<UUID, Program> programs, Instant now) {
+		Instant from = now.minus(BEHIND);
 		Instant until = now.plus(AHEAD);
 		Set<String> hiddenWeeks = programWeekRepository.findByProgramIdIn(programs.keySet()).stream()
 				.filter(week -> week.getMenteeVisibility() == WeekVisibility.HIDDEN)
 				.map(ProgramClashService::weekKey)
 				.collect(Collectors.toSet());
 		List<ProgramEvent> events = programEventRepository
-				.findByProgramIdInAndStartsAtBetweenOrderByStartsAtAsc(programs.keySet(), now, until).stream()
+				.findByProgramIdInAndStartsAtBetweenOrderByStartsAtAsc(programs.keySet(), from, until).stream()
 				.filter(event -> event.getKind() == ProgramEventKind.EVENT)
 				.toList();
 		Map<UUID, List<Session>> sessions = new HashMap<>();
 		events.forEach(event -> sessions.computeIfAbsent(event.getProgramId(), id -> new ArrayList<>())
 				.add(Session.of(event.getTitle(), event.getStartsAt(), event.getEndsAt(), false, false)));
-		planCalendar.forCoordinator(programs.values(), now, until, events)
+		planCalendar.forCoordinator(programs.values(), from, until, events)
 				.forEach(entry -> sessions.computeIfAbsent(entry.programId(), id -> new ArrayList<>())
 						.add(Session.of(entry.title(), entry.startsAt(), entry.endsAt(), entry.plan().allDay(),
 								hiddenWeeks.contains(weekKey(entry.programId(), entry.plan().week())))));
+		sessions.values().forEach(items -> items.removeIf(session -> !session.endsAt().isAfter(now)));
 		return sessions;
 	}
 
@@ -245,15 +252,22 @@ public class ProgramClashService {
 		if (!forCoordinators.isEmpty()) {
 			coordinators.stream()
 					.filter(coordinator -> told.add(coordinator.getId()))
-					.forEach(coordinator -> notificationService.createAndMail(coordinator, title(coordinator),
-							body(coordinator, team, found, forCoordinators), COORDINATOR_HREF));
+					.forEach(coordinator -> {
+						List<String> bodies = bodies(coordinator, team, found, forCoordinators);
+						// One mail with the whole list, however many notifications it takes.
+						notificationService.createAndMail(coordinator, NotificationCategory.GENERAL, title(coordinator),
+								bodies.getFirst(), COORDINATOR_HREF,
+								body(coordinator, team, lines(coordinator, found, forCoordinators)));
+						bodies.stream().skip(1).forEach(body -> notificationService.create(coordinator,
+								title(coordinator), body, COORDINATOR_HREF));
+					});
 		}
 		if (!forTeam.isEmpty()) {
 			appUserRepository.findByOrganizationIdOrderByFullNameAsc(team.getId()).stream()
 					.filter(member -> member.has(UserRole.MENTEE)
 							&& member.getStatus() == UserAccountStatus.APPROVED && told.add(member.getId()))
-					.forEach(member -> notificationService.create(member, title(member),
-							body(member, team, found, forTeam), TEAM_HREF));
+					.forEach(member -> bodies(member, team, found, forTeam).forEach(
+							body -> notificationService.create(member, title(member), body, TEAM_HREF)));
 		}
 	}
 
@@ -261,13 +275,32 @@ public class ProgramClashService {
 		return Texts.get(reader, "notification.programClash.title");
 	}
 
-	private static String body(AppUser reader, Organization team, TeamClashes found, List<Clash> clashes) {
-		String lines = clashes.stream()
+	/** The whole list in as few texts as fit in a notification, which would otherwise cut the end off. */
+	private static List<String> bodies(AppUser reader, Organization team, TeamClashes found, List<Clash> clashes) {
+		List<String> bodies = new ArrayList<>();
+		List<String> fitting = new ArrayList<>();
+		for (String line : lines(reader, found, clashes)) {
+			fitting.add(line);
+			if (fitting.size() > 1 && body(reader, team, fitting).length() > NotificationService.BODY_MAX) {
+				fitting.removeLast();
+				bodies.add(body(reader, team, fitting));
+				fitting = new ArrayList<>(List.of(line));
+			}
+		}
+		bodies.add(body(reader, team, fitting));
+		return bodies;
+	}
+
+	private static String body(AppUser reader, Organization team, List<String> lines) {
+		return Texts.get(reader, "notification.programClash.body", team.getName(), String.join("\n", lines));
+	}
+
+	private static List<String> lines(AppUser reader, TeamClashes found, List<Clash> clashes) {
+		return clashes.stream()
 				.map(clash -> Texts.get(reader, "notification.programClash.line", DAY.format(clash.startsAt()),
 						found.first().getName(), clash.first().title(), timeOf(reader, clash.first()),
 						found.second().getName(), clash.second().title(), timeOf(reader, clash.second())))
-				.collect(Collectors.joining("\n"));
-		return Texts.get(reader, "notification.programClash.body", team.getName(), lines);
+				.toList();
 	}
 
 	/** "18:00–20:00", "18:00", "tüm gün"; with its days for an event that runs over several. */

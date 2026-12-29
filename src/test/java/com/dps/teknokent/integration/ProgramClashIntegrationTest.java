@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -169,6 +170,47 @@ class ProgramClashIntegrationTest {
 	}
 
 	@Test
+	void aLongListGoesOnInAnotherNotificationButInOneMail() {
+		ProgramWeekSession[] lessons = new ProgramWeekSession[8];
+		ProgramWeekSession[] demos = new ProgramWeekSession[8];
+		for (int i = 0; i < 8; i++) {
+			lessons[i] = session(nextWeek.plusDays(i), "18:00", "20:00", "Yapılandırılmış eğitim " + i);
+			demos[i] = session(nextWeek.plusDays(i), "19:00", "21:00", "Demo provası " + i);
+		}
+		week(growth, 1, WeekVisibility.AUTO, lessons);
+		week(build, 1, WeekVisibility.AUTO, demos);
+
+		clashService.notifyNewClashes();
+		clashService.notifyNewClashes();
+
+		for (AppUser reader : List.of(founder, growthCoordinator)) {
+			List<Notification> notices = noticesOf(reader);
+			assertThat(notices).hasSizeGreaterThan(1)
+					.allSatisfy(notice -> assertThat(notice.getBody()).contains("Döngü").doesNotEndWith("…"));
+			String all = notices.stream().map(Notification::getBody).collect(Collectors.joining("\n"));
+			for (int i = 0; i < 8; i++) {
+				assertThat(all).containsOnlyOnce("Demo provası " + i);
+			}
+		}
+		verifyMailed(growthCoordinator, 1);
+		verify(mail).send(argThat(user -> user != null && user.getId().equals(growthCoordinator.getId())), any(),
+				any(), any(), any(), contains("Demo provası 7"));
+	}
+
+	@Test
+	void anEventAlreadyRunningClashesWithASessionStillAhead() {
+		ProgramEvent bootcamp = event(growth, ProgramEventKind.EVENT, "Bootcamp", today.minusDays(1));
+		bootcamp.setEndsAt(today.plusDays(2).atTime(18, 0).atZone(MeetingSlotTimes.APP_ZONE).toInstant());
+		eventRepository.saveAndFlush(bootcamp);
+		week(build, 1, WeekVisibility.AUTO, session(today.plusDays(1), "10:00", "12:00", "Demo"));
+
+		clashService.notifyNewClashes();
+
+		assertThat(noticesOf(founder)).singleElement()
+				.satisfies(notice -> assertThat(notice.getBody()).contains("Bootcamp", "Demo"));
+	}
+
+	@Test
 	void aHiddenWeeksClashGoesToTheCoordinatorsAndToTheTeamOnceTheWeekIsShown() {
 		week(growth, 1, WeekVisibility.HIDDEN, session(nextWeek, "18:00", "20:00", "PMF"));
 		week(build, 1, WeekVisibility.AUTO, session(nextWeek, "19:00", "21:00", "Demo"));
@@ -273,7 +315,7 @@ class ProgramClashIntegrationTest {
 		weekRepository.saveAndFlush(week);
 	}
 
-	private void event(Program program, ProgramEventKind kind, String title, LocalDate day) {
+	private ProgramEvent event(Program program, ProgramEventKind kind, String title, LocalDate day) {
 		ProgramEvent event = new ProgramEvent();
 		event.setId(UUID.randomUUID());
 		event.setProgramId(program.getId());
@@ -281,7 +323,7 @@ class ProgramClashIntegrationTest {
 		event.setTitle(title);
 		event.setStartsAt(day.atTime(14, 0).atZone(MeetingSlotTimes.APP_ZONE).toInstant());
 		event.setCreatedAt(Instant.now());
-		eventRepository.saveAndFlush(event);
+		return eventRepository.saveAndFlush(event);
 	}
 
 	private void specialDay(Program program, LocalDate date, String title) {
