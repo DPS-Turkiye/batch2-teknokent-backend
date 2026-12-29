@@ -934,6 +934,26 @@ class ProgramServiceTest {
 	}
 
 	@Test
+	void removingAStartupClearsItsChoiceOnlyWhenItChoseThisProgram() {
+		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
+		when(programStartupRepository.findByProgramIdAndOrganizationId(PROGRAM_ID, ORG_ID))
+				.thenReturn(Optional.of(assignment(PROGRAM_ID)));
+		when(appUserRepository.findAllById(any())).thenReturn(List.of(coordinator()));
+		Organization team = new Organization();
+		when(organizationRepository.findById(ORG_ID)).thenReturn(Optional.of(team));
+
+		team.setActiveProgramId(PROGRAM_ID);
+		programService.removeStartup(COORDINATOR_ID, PROGRAM_ID, ORG_ID);
+		assertThat(team.getActiveProgramId()).isNull();
+
+		UUID other = UUID.randomUUID();
+		team.setActiveProgramId(other);
+		programService.removeStartup(COORDINATOR_ID, PROGRAM_ID, ORG_ID);
+		assertThat(team.getActiveProgramId()).isEqualTo(other);
+	}
+
+	@Test
 	void removingAStartupThatIsNotInTheProgramIsNotFound() {
 		when(domainLookupService.requireUser(COORDINATOR_ID)).thenReturn(coordinator());
 		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program()));
