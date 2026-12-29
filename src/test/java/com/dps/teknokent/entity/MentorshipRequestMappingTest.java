@@ -54,7 +54,8 @@ class MentorshipRequestMappingTest {
 		request.setCreatedAt(Instant.parse("2026-08-17T10:00:00Z"));
 		request.setUpdatedAt(Instant.parse("2026-08-17T10:01:00Z"));
 
-		MentorshipRequestResponse response = MentorshipRequestResponse.fromEntity(request, List.of(), null);
+		MentorshipRequestResponse response = MentorshipRequestResponse.fromEntity(request, request.getMentorMessage(),
+				List.of(), null);
 
 		assertThat(response.id()).isEqualTo(request.getId());
 		assertThat(response.requesterName()).isEqualTo("Ayşe Mentee");
@@ -78,7 +79,8 @@ class MentorshipRequestMappingTest {
 				requester, organization, mentor);
 
 		assertThat(request.getExpectedOutcome()).isEqualTo("İlk finansal modelin çerçevesi");
-		assertThat(MentorshipRequestResponse.fromEntity(request, List.of(), null).expectedOutcome())
+		assertThat(MentorshipRequestResponse.fromEntity(request, request.getMentorMessage(), List.of(), null)
+				.expectedOutcome())
 				.isEqualTo("İlk finansal modelin çerçevesi");
 
 		MentorshipRequest blank = MentorshipRequest.fromRequest(

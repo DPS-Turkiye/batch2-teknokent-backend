@@ -304,7 +304,7 @@ public class MeetingService {
 		if (mentor != null) {
 			meeting.setMentorshipRequest(ownMeeting
 					? resolveAcceptedMentorship(organization, mentor, request.agenda(),
-							requesterOf(request.mentorshipRequestId(), organization))
+							requesterOf(request.mentorshipRequestId()))
 					: unusedAcceptedRequest(organization, mentor, null).orElse(null));
 		}
 		if (mentor == null && anotherTeamUsesItsRoom(meeting)) {
@@ -362,14 +362,13 @@ public class MeetingService {
 	 * Whose request the mentor planned the meeting from, so it joins that person's chat and not a teammate's. Null when
 	 * they named only the startup, or the person has left it.
 	 */
-	private @Nullable AppUser requesterOf(@Nullable UUID mentorshipRequestId, Organization organization) {
+	private @Nullable AppUser requesterOf(@Nullable UUID mentorshipRequestId) {
 		if (mentorshipRequestId == null) {
 			return null;
 		}
 		return mentorshipRequestRepository.findById(mentorshipRequestId)
+				.filter(MentorshipRequest::isRequesterOnTeam)
 				.map(MentorshipRequest::getRequester)
-				.filter(requester -> requester.getOrganization() != null
-						&& requester.getOrganization().getId().equals(organization.getId()))
 				.orElse(null);
 	}
 

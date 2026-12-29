@@ -63,6 +63,10 @@ public class MentorMeetingTargets {
 					.filter(item -> item.getMentor().getId().equals(mentorId))
 					.orElseThrow(() -> new ResourceNotFoundException(
 							"Mentorship request not found: " + mentorshipRequestId));
+			if (!request.isOpenOrWorkedTogether()) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+						Texts.forRequest("error.meetingNoActiveMentorship"));
+			}
 			return new Target(request.getOrganization().getId(), Set.of());
 		}
 		if (organizationId == null) {

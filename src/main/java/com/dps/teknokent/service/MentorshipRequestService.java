@@ -818,7 +818,19 @@ public class MentorshipRequestService {
 				.findByRequestId(request.getId())
 				.map(RecommendationSnapshotResponse::fromEntity)
 				.orElse(null);
-		return MentorshipRequestResponse.fromEntity(request, messages, recommendationSnapshot);
+		return MentorshipRequestResponse.fromEntity(
+				request, mentorMessage(request, withMessages), messages, recommendationSnapshot);
+	}
+
+	/**
+	 * The mentor's question is a message of the chat too, so who does not read the chat does not get it here either.
+	 * The times the mentor proposed and what they accepted with are the state of the request.
+	 */
+	private static @Nullable String mentorMessage(MentorshipRequest request, boolean withMessages) {
+		String message = request.getMentorMessage();
+		boolean isQuestion = request.getAcceptedAt() == null && !request.isMadeForCalendarMeeting()
+				&& ProposedSlots.parse(message).isEmpty();
+		return withMessages || !isQuestion ? message : null;
 	}
 
 	// Lists are polled (phone Mesajlar every 15 s), so messages and snapshots load once for the whole list.
@@ -829,11 +841,11 @@ public class MentorshipRequestService {
 		List<UUID> ids = requests.stream().map(MentorshipRequest::getId).toList();
 		// The list's scope was checked; what is left is whether the caller reads the chats, asked once per startup.
 		Map<UUID, Boolean> staffOf = new HashMap<>();
-		List<UUID> readable = requests.stream()
+		Set<UUID> readable = requests.stream()
 				.filter(request -> request.isBetween(actor) || staffOf.computeIfAbsent(
 						request.getOrganization().getId(), id -> startupAccessService.isStaff(actor, id)))
 				.map(MentorshipRequest::getId)
-				.toList();
+				.collect(Collectors.toSet());
 		Map<UUID, List<MentorshipRequestMessageResponse>> messages = mentorshipRequestMessageRepository
 				.findByRequestIdInOrderByCreatedAtAsc(readable)
 				.stream()
@@ -846,6 +858,7 @@ public class MentorshipRequestService {
 		return requests.stream()
 				.map(request -> MentorshipRequestResponse.fromEntity(
 						request,
+						mentorMessage(request, readable.contains(request.getId())),
 						messages.getOrDefault(request.getId(), List.of()),
 						snapshots.get(request.getId())))
 				.toList();

@@ -110,7 +110,18 @@ public class MentorshipRequest {
 	public boolean takesMessages() {
 		boolean bothHere = mentor.getStatus() != UserAccountStatus.DELETED
 				&& requester.getStatus() != UserAccountStatus.DELETED;
-		return bothHere && (status.isOpen() || status == MentorshipRequestStatus.ACCEPTED || acceptedAt != null);
+		return bothHere && isOpenOrWorkedTogether();
+	}
+
+	/** False for one that was only ever refused or withdrawn: the mentee has to ask again before anything goes on. */
+	public boolean isOpenOrWorkedTogether() {
+		return status.isOpen() || status == MentorshipRequestStatus.ACCEPTED || acceptedAt != null;
+	}
+
+	/** Whether the requester is still on the startup they asked for; a meeting for it would no longer be theirs. */
+	public boolean isRequesterOnTeam() {
+		return requester.getOrganization() != null
+				&& requester.getOrganization().getId().equals(organization.getId());
 	}
 
 	/** The mentor or the requester: the two people the chat is between. */

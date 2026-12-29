@@ -133,8 +133,12 @@ public class MentorshipRequestClosureService {
 		}
 		List<MentorshipRequest> closing = mentorshipRequestRepository.findUnusedAcceptedByMeetings(meetingIds)
 				.stream().filter(MentorshipRequest::isMadeForCalendarMeeting).toList();
-		closing.forEach(request -> request.recordDecision(MentorshipRequestStatus.DECLINED,
-				Texts.get(request.getRequester(), "text.calendarMeetingCancelled.requestClosed")));
+		closing.forEach(request -> {
+			request.recordDecision(MentorshipRequestStatus.DECLINED,
+					Texts.get(request.getRequester(), "text.calendarMeetingCancelled.requestClosed"));
+			// The meeting never took place, so the two have not worked together because of it.
+			request.setAcceptedAt(null);
+		});
 		return mentorshipRequestRepository.saveAll(closing);
 	}
 

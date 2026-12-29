@@ -21,6 +21,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dps.teknokent.domain.MeetingMode;
@@ -37,6 +38,7 @@ import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 import com.dps.teknokent.repository.OrganizationRepository;
 import com.dps.teknokent.security.AppUserPrincipal;
+import com.dps.teknokent.service.MentorshipRequestClosureService;
 
 import jakarta.persistence.EntityManager;
 
@@ -64,6 +66,9 @@ class GeneralChatIntegrationTest {
 	private MentorshipRequestRepository requestRepository;
 	@Autowired
 	private MeetingRepository meetingRepository;
+
+	@Autowired
+	private MentorshipRequestClosureService closureService;
 
 	private AppUser mentor;
 	private AppUser founder;
@@ -170,13 +175,87 @@ class GeneralChatIntegrationTest {
 						.isEqualTo(founder.getId()));
 	}
 
+	@Test
+	void aTeammateDoesNotReadTheMentorsQuestionButSeesProposedTimes() throws Exception {
+		MentorshipRequest asked = request(founder, MentorshipRequestStatus.MORE_INFO_REQUESTED);
+		asked.setMentorMessage("Kaç kullanıcınız var?");
+		requestRepository.saveAndFlush(asked);
+
+		read(founder, asked).andExpect(jsonPath("$.mentorMessage").value("Kaç kullanıcınız var?"));
+		read(teammate, asked).andExpect(jsonPath("$.mentorMessage").doesNotExist());
+		list(teammate).andExpect(jsonPath("$[0].mentorMessage").doesNotExist());
+
+		asked.recordDecision(MentorshipRequestStatus.COUNTER_PROPOSED, "proposedSlots:2030-01-10T10:00");
+		requestRepository.saveAndFlush(asked);
+		list(teammate).andExpect(jsonPath("$[0].mentorMessage").value("proposedSlots:2030-01-10T10:00"));
+	}
+
+	@Test
+	void planningFromAChatAcceptsThatPersonsWaitingRequest() throws Exception {
+		MentorshipRequest foundersRequest = request(founder, MentorshipRequestStatus.PENDING);
+		MentorshipRequest teammatesRequest = request(teammate, MentorshipRequestStatus.PENDING);
+
+		plan(foundersRequest, 1);
+
+		assertThat(foundersRequest.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
+		assertThat(teammatesRequest.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
+	}
+
+	@Test
+	void aMentorCannotOpenARefusedChatAgainByPlanningAMeeting() throws Exception {
+		MentorshipRequest refused = request(founder, MentorshipRequestStatus.DECLINED);
+
+		mockMvc.perform(planning(refused, 1)).andExpect(status().isForbidden());
+
+		assertThat(requestRepository.findAll().stream()
+				.filter(item -> item.getMentor().getId().equals(mentor.getId())))
+				.singleElement().extracting(MentorshipRequest::getStatus).isEqualTo(MentorshipRequestStatus.DECLINED);
+	}
+
+	@Test
+	void aCancelledMeetingNobodyAskedForDoesNotLeaveTheChatOpen() throws Exception {
+		MentorshipRequest accepted = request(founder, MentorshipRequestStatus.ACCEPTED);
+		plan(accepted, 1);
+		plan(accepted, 2);
+		MentorshipRequest made = requestRepository.findAll().stream()
+				.filter(item -> item.getMentor().getId().equals(mentor.getId())
+						&& item.isMadeForCalendarMeeting())
+				.findFirst().orElseThrow();
+		assertThat(made.takesMessages()).isTrue();
+
+		closureService.closeUnusedCalendarRequests(
+				List.of(meetingRepository.findLiveByMentorshipRequestId(made.getId()).orElseThrow().getId()));
+		entityManager.flush();
+
+		assertThat(made.getStatus()).isEqualTo(MentorshipRequestStatus.DECLINED);
+		assertThat(made.takesMessages()).isFalse();
+		// Not a question: a teammate still sees that the calendar made this request.
+		read(teammate, made).andExpect(jsonPath("$.mentorMessage").value(MentorshipRequest.FROM_CALENDAR));
+	}
+
+	@Test
+	void theChatTellsWhetherTheRequesterIsStillOnTheStartup() throws Exception {
+		MentorshipRequest request = request(founder, MentorshipRequestStatus.ACCEPTED);
+		read(mentor, request).andExpect(jsonPath("$.requesterOnTeam").value(true));
+
+		founder.setOrganization(null);
+		userRepository.saveAndFlush(founder);
+
+		read(mentor, request).andExpect(jsonPath("$.requesterOnTeam").value(false))
+				.andExpect(jsonPath("$.takesMessages").value(true));
+	}
+
 	private void plan(MentorshipRequest request, int inDays) throws Exception {
+		mockMvc.perform(planning(request, inDays)).andExpect(status().is2xxSuccessful());
+	}
+
+	private MockHttpServletRequestBuilder planning(MentorshipRequest request, int inDays) {
 		String body = """
 				{"scheduledAt": "%s", "durationMinutes": 30, "agenda": "Pazar",
 				 "recipients": [{"mentorshipRequestId": "%s"}]}
 				""".formatted(Instant.now().plus(Duration.ofDays(inDays)), request.getId());
-		mockMvc.perform(post("/api/meetings/batch").with(authentication(signedIn(mentor)))
-				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().is2xxSuccessful());
+		return post("/api/meetings/batch").with(authentication(signedIn(mentor)))
+				.contentType(MediaType.APPLICATION_JSON).content(body);
 	}
 
 	private ResultActions write(AppUser author, MentorshipRequest request, String text) throws Exception {
