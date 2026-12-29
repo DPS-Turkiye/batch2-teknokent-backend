@@ -36,14 +36,16 @@ public record MeetingResponse(
 		boolean cancelledLate,
 		// A startup booked one of the mentor's open times outright, with this note; false and null otherwise.
 		boolean instantBooking,
-		@Nullable String bookingNote) {
+		@Nullable String bookingNote,
+		// Asked for face to face: it gets no link.
+		boolean inPerson) {
 
 	/** The same meeting without who cancelled it and their note; the category and the late flag stay. */
 	public MeetingResponse withoutCancelDetails() {
 		return new MeetingResponse(id, mentorshipRequestId, organizationId, organizationName, mentorId, mentorName,
 				scheduledAt, durationMinutes, agenda, notes, outcomes, meetLink, status, transcribeRequested,
 				botDispatchedAt, heldConfirmedAt, noShowAt, cancelledAt, null, null, cancelCategory, null,
-				cancelledLate, instantBooking, bookingNote);
+				cancelledLate, instantBooking, bookingNote, inPerson);
 	}
 
 	public static MeetingResponse fromEntity(Meeting meeting) {
@@ -60,6 +62,6 @@ public record MeetingResponse(
 				meeting.getCancelledBy() == null ? null : meeting.getCancelledBy().getId(),
 				meeting.getCancelledBy() == null ? null : meeting.getCancelledBy().getFullName(),
 				meeting.getCancelCategory(), meeting.getCancelNote(), meeting.isCancelledLate(),
-				meeting.isInstantBooking(), meeting.getBookingNote());
+				meeting.isInstantBooking(), meeting.getBookingNote(), meeting.isInPerson());
 	}
 }

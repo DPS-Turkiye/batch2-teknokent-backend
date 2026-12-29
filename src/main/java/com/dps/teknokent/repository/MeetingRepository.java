@@ -29,10 +29,14 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	@EntityGraph(attributePaths = "mentorshipRequest")
 	List<Meeting> findAllByOrderByScheduledAtDesc();
 
+	// The next three: MeetingResponse reads each meeting's request, one select each otherwise.
+	@EntityGraph(attributePaths = "mentorshipRequest")
 	List<Meeting> findByOrganizationIdOrderByScheduledAtDesc(UUID organizationId);
 
+	@EntityGraph(attributePaths = "mentorshipRequest")
 	List<Meeting> findByMentorIdOrderByScheduledAtDesc(UUID mentorId);
 
+	@EntityGraph(attributePaths = "mentorshipRequest")
 	List<Meeting> findByMentorIdAndOrganizationIdOrderByScheduledAtDesc(UUID mentorId, UUID organizationId);
 
 	long countByOrganizationIdAndStatusAndScheduledAtAfter(UUID organizationId, MeetingStatus status,
@@ -98,6 +102,9 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			where m.scheduledAt = :startsAt and coalesce(creator.id, mentor.id) = :hostId""")
 	List<Meeting> findSession(@Param("hostId") UUID hostId, @Param("startsAt") Instant startsAt);
 
+	/** A team's own meetings, without a mentor, at that start. */
+	List<Meeting> findByOrganizationIdAndMentorIsNullAndScheduledAt(UUID organizationId, Instant scheduledAt);
+
 	List<Meeting> findByMeetLinkContainingIgnoreCase(String meetLinkFragment);
 
 	List<Meeting> findByStatusAndMeetLinkContainingIgnoreCase(MeetingStatus status, String meetLinkFragment);
@@ -148,21 +155,31 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 	interface MissingLink {
 		UUID getId();
 
-		/** Whose session it is: the mentor who planned it, or the one it is booked with. */
+		/** Whose session it is: the mentor who planned it, or the one it is booked with; null for a team's own. */
+		@Nullable
 		UUID getHostId();
+
+		UUID getOrganizationId();
+
+		@Nullable
+		String getAgenda();
 
 		Instant getScheduledAt();
 	}
 
-	/** Planned meetings with a mentor, not asked for in person, made before {@code madeBefore}; soonest first. */
+	/**
+	 * Planned meetings not asked for in person, made before {@code madeBefore}: those with a mentor first, so a team's
+	 * calendar import never holds them up, and the soonest first.
+	 */
 	@Query("""
-			select m.id as id, coalesce(creator.id, mentor.id) as hostId, m.scheduledAt as scheduledAt
-			from Meeting m join m.mentor mentor left join m.createdBy creator left join m.mentorshipRequest r
+			select m.id as id, coalesce(creator.id, mentor.id) as hostId, m.organization.id as organizationId,
+			m.agenda as agenda, m.scheduledAt as scheduledAt
+			from Meeting m left join m.mentor mentor left join m.createdBy creator left join m.mentorshipRequest r
 			where m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED
 			and m.scheduledAt > :now and m.createdAt <= :madeBefore
 			and (m.meetLink is null or m.meetLink = '')
 			and (r is null or r.meetingMode <> com.dps.teknokent.domain.MeetingMode.IN_PERSON)
-			order by m.scheduledAt, m.id
+			order by case when mentor.id is null then 1 else 0 end, m.scheduledAt, m.id
 			""")
 	List<MissingLink> findUpcomingWithoutLink(
 			@Param("now") Instant now, @Param("madeBefore") Instant madeBefore, Limit limit);
@@ -175,6 +192,13 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
 			where m.id in :ids and (m.meetLink is null or m.meetLink = '')
 			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
 	int setMissingLink(@Param("ids") Collection<UUID> ids, @Param("link") String link, @Param("at") Instant at);
+
+	/** The links these meetings have in the database now, which a meeting read earlier may not show yet. */
+	@Query("""
+			select m.meetLink from Meeting m
+			where m.id in :ids and m.meetLink is not null and m.meetLink <> ''
+			and m.status = com.dps.teknokent.domain.MeetingStatus.SCHEDULED""")
+	List<String> findLinks(@Param("ids") Collection<UUID> ids);
 
 	// Guarded updates: the dispatcher calls Vexa with no transaction open, so the rows may have changed meanwhile.
 	@Transactional

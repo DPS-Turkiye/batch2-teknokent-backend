@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -196,6 +197,7 @@ public class MeetingService {
 			}
 			return MeetingResponse.fromEntity(createMeeting(request.withParties(own, null), true, null));
 		}
+		requireNoLink(request.meetLink());
 		if (!request.mentorId().equals(actorId)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.ownRecordsOnly"));
 		}
@@ -209,6 +211,7 @@ public class MeetingService {
 	 */
 	@Transactional
 	public List<MeetingResponse> createBatch(UUID actorId, CreateMeetingBatchRequest batch) {
+		requireNoLink(batch.meetLink());
 		Set<UUID> copyTo = batch.copyToMentorIds() == null ? Set.of() : batch.copyToMentorIds();
 		Set<UUID> copiedTo = new LinkedHashSet<>();
 		Set<UUID> mentors = new HashSet<>(copyTo);
@@ -249,9 +252,6 @@ public class MeetingService {
 				log.warn("Program meeting {} not copied to mentor {}: {}", created.getId(), otherMentorId,
 						busy.getMessage());
 			}
-		}
-		if (created.getMeetLink() != null) {
-			shareLink(created);
 		}
 		return created;
 	}
@@ -305,6 +305,9 @@ public class MeetingService {
 			meeting.setMentorshipRequest(ownMeeting
 					? resolveAcceptedMentorship(organization, mentor, request.agenda())
 					: unusedAcceptedRequest(organization, mentor).orElse(null));
+		}
+		if (mentor == null && !isWebAddress(meeting.getMeetLink())) {
+			meeting.setMeetLink(null);
 		}
 		if (mentor == null && anotherTeamUsesItsRoom(meeting)) {
 			meeting.setMeetLink(null);
@@ -742,6 +745,7 @@ public class MeetingService {
 		CalendarSlot calendarBefore = meeting == null ? null : CalendarSlot.of(meeting);
 		LiveRecording recording = meeting == null ? null : liveRecording(meeting, logRequest.status());
 		if (meeting == null) {
+			requireNoLink(logRequest.meetLink());
 			meeting = Meeting.forLoggedEntry(
 					request,
 					logRequest.scheduledAt(),
@@ -750,12 +754,12 @@ public class MeetingService {
 					logRequest.notes(),
 					logRequest.outcomes(),
 					logRequest.status(),
-					logRequest.meetLink(),
+					null,
 					Boolean.TRUE.equals(logRequest.transcribeRequested()));
 		} else {
 			// The link is judged against the session the meeting is in now, before it moves.
 			if (logRequest.meetLink() != null) {
-				changeLink(meeting, logRequest.mentorId(), logRequest.meetLink());
+				addMissingLink(meeting, logRequest.mentorId(), logRequest.meetLink());
 			}
 			if (logRequest.scheduledAt() != null) {
 				if (!logRequest.scheduledAt().equals(meeting.getScheduledAt())) {
@@ -820,8 +824,8 @@ public class MeetingService {
 
 	/**
 	 * The meeting's mentor or an admin may change anything. A member of its team may write the notes and outcomes,
-	 * mark the bot sent and close the meeting, which is what the team's assistant and summary pages send; the link,
-	 * the recording choice and any other status stay the mentor's.
+	 * mark the bot sent and close the meeting, which is what the team's assistant and summary pages send; the recording
+	 * choice and any other status stay the mentor's. The link is Menton's (see {@link #addMissingLink}).
 	 */
 	@Transactional
 	public MeetingResponse update(UUID meetingId, UUID actorId, UpdateMeetingRequest request) {
@@ -838,6 +842,10 @@ public class MeetingService {
 			throw new ConflictException(Texts.forRequest("error.meetingCancelled"));
 		}
 		LiveRecording recording = liveRecording(meeting, request.status());
+		// First, so a link the job saved a moment ago is read before anything here is written over it.
+		if (request.meetLink() != null) {
+			addMissingLink(meeting, actorId, request.meetLink());
+		}
 		if (request.notes() != null) {
 			meeting.setNotes(request.notes());
 		}
@@ -849,10 +857,6 @@ public class MeetingService {
 			mentorCalendar.requireFree(meeting);
 		} else if (request.status() != null) {
 			meeting.setStatus(request.status());
-		}
-		if (request.meetLink() != null) {
-			changeLink(meeting, actorId, request.meetLink());
-			copyBotDispatchIfSameLink(meeting);
 		}
 		if (request.transcribeRequested() != null) {
 			boolean wasRecorded = meeting.isTranscribeRequested();
@@ -1158,23 +1162,75 @@ public class MeetingService {
 		return MeetingRooms.of(meeting, meetingRepository);
 	}
 
+	/** Menton makes every meeting's link; an own one is taken only by {@link #addMissingLink} and calendar imports. */
+	private static void requireNoLink(@Nullable String requestedLink) {
+		if (TextUtils.normalizeOptional(requestedLink) != null) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkMadeByMenton"));
+		}
+	}
+
+	// An imported event's place may be a street address, which is no link to join by.
+	private static boolean isWebAddress(@Nullable String link) {
+		if (link == null) {
+			return false;
+		}
+		String lower = link.toLowerCase(Locale.ROOT);
+		return lower.startsWith("https://") || lower.startsWith("http://");
+	}
+
 	/**
-	 * A session has one link, so a new one goes to all its copies, and only its creator or an admin may choose it: a
-	 * mentor with a copy would otherwise send their team to another room.
+	 * The way out when Menton could not make the link in time: the meeting's mentor or a member of its team adds a
+	 * Google Meet link shortly before it starts. It never replaces a link. Every copy of the session gets the same one,
+	 * and when Menton's own link arrived meanwhile, that is the one they all keep. An unchanged link is accepted, since
+	 * clients send it back with other changes.
 	 */
-	private void changeLink(Meeting meeting, UUID actorId, String requestedLink) {
+	private void addMissingLink(Meeting meeting, UUID actorId, String requestedLink) {
 		String link = TextUtils.normalizeOptional(requestedLink);
-		if (Objects.equals(link, meeting.getMeetLink())) {
+		String current = TextUtils.normalizeOptional(meeting.getMeetLink());
+		if (Objects.equals(link, current)) {
 			return;
 		}
-		requireRecordingNotHidden(meeting);
-		boolean shared = sessionOf(meeting).stream().anyMatch(mate -> !mate.getId().equals(meeting.getId()));
-		if (shared && !isCreator(meeting, actorId)
-				&& !domainLookupService.requireUser(actorId).has(UserRole.ADMIN)) {
-			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingLinkCreatorOnly"));
+		// Admins included: a link opens the room's transcript and recording, so its own people choose it.
+		if (!isMeetingMentor(meeting, actorId) && !isTeamMember(meeting, domainLookupService.requireUser(actorId))) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingNotParticipant"));
 		}
-		meeting.setMeetLink(link);
-		shareLink(meeting);
+		if (link == null || current != null || meeting.isInPerson() || meeting.getStatus() != MeetingStatus.SCHEDULED) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkMadeByMenton"));
+		}
+		if (!MeetingRooms.mayAddLinkAt(meeting, clock.instant())) {
+			throw new InvalidRequestException(Texts.forRequest("error.meetingLinkOnlyNearStart"));
+		}
+		MeetingUrlParser.Parsed room = MeetingUrlParser.tryParse(link).orElseThrow(
+				() -> new InvalidRequestException(Texts.forRequest("error.meetingLinkUnsupported")));
+		List<Meeting> session = SharedLink.of(meeting).meetings(meetingRepository);
+		Set<UUID> ids = session.stream().map(Meeting::getId).collect(Collectors.toSet());
+		meetingRepository.lockByIds(ids);
+		String agreed = meetingRepository.findLinks(ids).stream().findFirst().orElse(null);
+		if (agreed == null) {
+			requireUnusedRoom(room.nativeMeetingId(), ids);
+			agreed = MeetingUrlParser.canonicalUrl(room);
+		}
+		for (Meeting mate : session) {
+			if (mate.getStatus() == MeetingStatus.SCHEDULED
+					&& TextUtils.normalizeOptional(mate.getMeetLink()) == null) {
+				requireRecordingNotHidden(mate);
+				mate.setMeetLink(agreed);
+				copyBotDispatchIfSameLink(mate);
+			}
+		}
+		meetingRepository.saveAll(session);
+	}
+
+	// A meeting's link opens what was recorded in its room, so the room of any other meeting is refused, also one of
+	// the
+	// same mentor: the session's other teams would get into it too.
+	private void requireUnusedRoom(String nativeMeetingId, Set<UUID> session) {
+		boolean used = meetingRepository.findByMeetLinkContainingIgnoreCase(nativeMeetingId).stream()
+				.filter(other -> !session.contains(other.getId()))
+				.anyMatch(other -> nativeMeetingId.equalsIgnoreCase(MeetingRooms.nativeMeetingId(other)));
+		if (used) {
+			throw new ConflictException(Texts.forRequest("error.meetingLinkRoomInUse"));
+		}
 	}
 
 	/**
@@ -1185,27 +1241,6 @@ public class MeetingService {
 		if (meeting.getRecordingWithdrawnAt() != null || meeting.getRecordingBlockedAt() != null) {
 			throw new ConflictException(Texts.forRequest("error.recordingHiddenMeetingStays"));
 		}
-	}
-
-	private void shareLink(Meeting meeting) {
-		List<Meeting> changed = sessionOf(meeting).stream()
-				.filter(mate -> mate.getStatus() == MeetingStatus.SCHEDULED)
-				.filter(mate -> !Objects.equals(mate.getMeetLink(), meeting.getMeetLink()))
-				.toList();
-		changed.forEach(MeetingService::requireRecordingNotHidden);
-		for (Meeting mate : changed) {
-			mate.setMeetLink(meeting.getMeetLink());
-			copyBotDispatchIfSameLink(mate);
-		}
-		meetingRepository.saveAll(changed);
-	}
-
-	/** The copies of the session its creator planned; empty for a meeting without one. */
-	private List<Meeting> sessionOf(Meeting meeting) {
-		return meeting.getCreatedBy() == null || meeting.getScheduledAt() == null
-				? List.of()
-				: meetingRepository.findByCreatedByIdAndScheduledAt(
-						meeting.getCreatedBy().getId(), meeting.getScheduledAt());
 	}
 
 	/**
@@ -1240,8 +1275,7 @@ public class MeetingService {
 		if (!isTeamMember(meeting, actor)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.meetingNotParticipant"));
 		}
-		boolean mentorOnlyChange = request.meetLink() != null
-				|| request.transcribeRequested() != null
+		boolean mentorOnlyChange = request.transcribeRequested() != null
 				|| (request.status() != null && request.status() != MeetingStatus.COMPLETED);
 		if (mentorOnlyChange) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
