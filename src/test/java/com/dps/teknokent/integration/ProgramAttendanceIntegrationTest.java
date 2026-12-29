@@ -477,6 +477,48 @@ class ProgramAttendanceIntegrationTest {
 				.andExpect(jsonPath("$.participants[?(@.name == 'Takımsız Kişi')]").isEmpty());
 	}
 
+	// The startup chose the other program; this one still takes its attendance, and neither counts in the other.
+	@Test
+	void aStartupInTwoProgramsAttendsEachWithoutSwitching() throws Exception {
+		joins(founder.getOrganization(), otherProgram);
+		founder.getOrganization().setActiveProgramId(otherProgram.getId());
+		organizationRepository.saveAndFlush(founder.getOrganization());
+
+		checkIn(founder, qrToken(2, AttendanceSessionKind.LESSON)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.programId").value(program.getId().toString()));
+
+		asUser(get(REPORT, program.getId()), coordinator)
+				.andExpect(jsonPath("$.participants[0].name").value("Gülse Buran"))
+				.andExpect(jsonPath("$.participants[0].current").value(true))
+				.andExpect(jsonPath("$.participants[0].teamName").value("Döngü Katılım"))
+				.andExpect(jsonPath("$.participants[0].attendedSessions").value(1))
+				.andExpect(jsonPath("$.participants[1].attendedSessions").value(0));
+		asUser(get(REPORT, otherProgram.getId()), otherCoordinator)
+				.andExpect(jsonPath("$.participants[?(@.name == 'Gülse Buran')].attendedSessions")
+						.value(Matchers.contains(0)))
+				.andExpect(jsonPath("$.participants[?(@.name == 'Gülse Buran')].current")
+						.value(Matchers.contains(true)));
+		assertThat(attendanceRepository.findByProgramId(otherProgram.getId())).isEmpty();
+		// Marking by hand follows the same list.
+		asUser(put(MARK, program.getId(), 2, "LESSON", teammate.getId()), coordinator)
+				.andExpect(status().isNoContent());
+
+		asUser(get("/api/programs/mine"), founder)
+				.andExpect(jsonPath("$.programs.length()").value(2))
+				.andExpect(jsonPath("$.programs[0].status").value("ACTIVE"));
+		asUser(get(MINE), founder).andExpect(jsonPath("$.programId").value(otherProgram.getId().toString()));
+		asUser(get(MINE).param("programId", program.getId().toString()), founder)
+				.andExpect(jsonPath("$.programName").value("Katılım Programı"))
+				.andExpect(jsonPath("$.sessions[0].checkedInAt").exists());
+	}
+
+	@Test
+	void theAttendanceOfAProgramTheStartupIsNotInIsRefused() throws Exception {
+		asUser(get(MINE).param("programId", otherProgram.getId().toString()), founder)
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.message").value("Bu programın katılımcısı değilsin."));
+	}
+
 	// Someone who attended and then moved to another program's team keeps that session, without the old team,
 	// and does not lower the rate of the sessions after they left; nor can they be marked here any more.
 	@Test
@@ -613,13 +655,17 @@ class ProgramAttendanceIntegrationTest {
 		Organization organization = new Organization();
 		organization.setName(name);
 		Organization saved = organizationRepository.saveAndFlush(organization);
+		joins(saved, joined);
+		return saved;
+	}
+
+	private void joins(Organization saved, Program joined) {
 		ProgramStartup startup = new ProgramStartup();
 		startup.setId(UUID.randomUUID());
 		startup.setProgramId(joined.getId());
 		startup.setOrganizationId(saved.getId());
 		startup.setCreatedAt(Instant.now());
 		programStartupRepository.saveAndFlush(startup);
-		return saved;
 	}
 
 	private Program program(String name, AppUser createdBy, LocalDate start, LocalDate end) {

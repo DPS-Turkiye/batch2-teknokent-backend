@@ -3,6 +3,8 @@ package com.dps.teknokent.dto.responses;
 import java.util.List;
 import java.util.UUID;
 
+import com.dps.teknokent.domain.ProgramStatus;
+
 /**
  * The programs a startup has been assigned to, and which one it has made active.
  *
@@ -23,6 +25,7 @@ public record OrganizationProgramsResponse(
 			UUID id,
 			String name,
 			String coordinatorName,
-			boolean individualMentees) {
+			boolean individualMentees,
+			ProgramStatus status) {
 	}
 }
