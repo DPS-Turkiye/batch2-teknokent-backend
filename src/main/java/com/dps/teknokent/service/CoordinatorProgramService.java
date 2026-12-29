@@ -48,6 +48,7 @@ import com.dps.teknokent.dto.responses.CoordinatorProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramEventResponse;
 import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
 import com.dps.teknokent.dto.responses.ProgramPhaseResponse;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Bottleneck;
@@ -136,6 +137,7 @@ public class CoordinatorProgramService {
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final TeamChangeRequestRepository teamChangeRequestRepository;
 	private final InstitutionService institutionService;
+	private final MentorTaskService mentorTaskService;
 
 	public enum HealthBucket {
 		HEALTHY,
@@ -720,7 +722,9 @@ public class CoordinatorProgramService {
 				coordinatorsOf(program),
 				missingNotes(programMeetings(List.of(program), snapshot), snapshot.now()).size(),
 				syllabusOf(program),
-				pendingApprovalCount(program.getId()));
+				pendingApprovalCount(program.getId()),
+				TaskCompletionResponse.of(mentorTaskService.byProgram(List.of(program), snapshot)
+						.getOrDefault(program.getId(), List.of())));
 	}
 
 	/**

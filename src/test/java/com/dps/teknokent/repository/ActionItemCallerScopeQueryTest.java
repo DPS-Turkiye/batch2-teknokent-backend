@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.MentorshipRequest;
 import com.dps.teknokent.entity.Organization;
+import com.dps.teknokent.entity.Program;
 
 import jakarta.persistence.EntityManager;
 
@@ -75,6 +77,33 @@ class ActionItemCallerScopeQueryTest {
 				.containsExactlyInAnyOrder(own.getId(), otherStartups.getId());
 	}
 
+	@Test
+	void theCoordinatorsTasksAreTheTeamsAndTheProgramsWithoutCancelledOnesAndHomework() {
+		Program program = new Program();
+		program.setId(UUID.randomUUID());
+		program.setName("METU Stars 2026");
+		program.setCreatedBy(ownMentor.getId());
+		program.setCreatedAt(Instant.parse("2026-09-01T10:00:00Z"));
+		entityManager.persist(program);
+		// Atlas is not among the teams asked for, but this request of it was made in the program.
+		entityManager.find(MentorshipRequest.class, otherStartups.getId()).setProgram(program);
+		AppUser mentee = entityManager.find(AppUser.class, own.getRequester().getId());
+		MentorshipRequest request = entityManager.find(MentorshipRequest.class, own.getId());
+		item(request, mentee).setStatus(ActionItemStatus.CANCELLED);
+		item(request, mentee).setProcessAssignment(true);
+		item(request, mentee).setStatus(ActionItemStatus.COMPLETED);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(actionItemRepository.findTasksOfTeamsOrPrograms(List.of(ownStartup.getId()),
+				List.of(program.getId())))
+				.extracting(item -> item.getMentorshipRequest().getId() + " " + item.getStatus())
+				.containsExactlyInAnyOrder(own.getId() + " OPEN", own.getId() + " COMPLETED",
+						otherMentors.getId() + " OPEN", otherStartups.getId() + " OPEN");
+		// Without the team, only what was set on the program's own request.
+		assertThat(actionItemRepository.findTasksOfTeamsOrPrograms(List.of(), List.of(program.getId()))).hasSize(1);
+	}
+
 	private Organization organization(String name) {
 		Organization organization = new Organization();
 		organization.setName(name);
@@ -110,7 +139,7 @@ class ActionItemCallerScopeQueryTest {
 		return request;
 	}
 
-	private void item(MentorshipRequest request, AppUser owner) {
+	private ActionItem item(MentorshipRequest request, AppUser owner) {
 		ActionItem item = new ActionItem();
 		item.setOrganization(request.getOrganization());
 		item.setMentorshipRequest(request);
@@ -120,5 +149,6 @@ class ActionItemCallerScopeQueryTest {
 		item.setCreatedAt(Instant.parse("2026-09-02T10:00:00Z"));
 		item.setUpdatedAt(Instant.parse("2026-09-02T10:00:00Z"));
 		entityManager.persist(item);
+		return item;
 	}
 }

@@ -76,6 +76,14 @@ public class ActionItem {
 		}
 	}
 
+	/** The mentor whose request or meeting the task came from; null for the team's own items and Ödevler. */
+	public AppUser mentor() {
+		if (mentorshipRequest != null) {
+			return mentorshipRequest.getMentor();
+		}
+		return meeting == null ? null : meeting.getMentor();
+	}
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	private UUID id;

@@ -34,6 +34,7 @@ import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.CoordinatorCalendarResponse;
 import com.dps.teknokent.dto.responses.CoordinatorMentorshipResponse;
 import com.dps.teknokent.dto.responses.ProgramCalendarPlanItem;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.Organization;
@@ -202,7 +203,8 @@ class CoordinatorCalendarServiceTest {
 		CoordinatorMentorshipResponse fromRequest = new CoordinatorMentorshipResponse(
 				null, PROGRAM_ID, "METU Stars 2026", ahmet.getId(), ahmet.getFullName(), null,
 				nova.getId(), nova.getName(), MentorshipStatus.ACTIVE, CoordinatorMentorshipHealth.RISKY, "Pazarlama",
-				null, null, null, null, 0, 0, 0, MentorshipSource.ACCEPTED_REQUEST, UUID.randomUUID());
+				null, null, null, null, 0, 0, 0, MentorshipSource.ACCEPTED_REQUEST, UUID.randomUUID(),
+				new TaskCompletionResponse(0, 0, null));
 		when(mentorshipService.list(COORDINATOR_ID, null)).thenReturn(List.of(fromRequest,
 				row(mentorshipId, ahmet, nova, "Teknik mimari", CoordinatorMentorshipHealth.HEALTHY, null)));
 		when(programEventRepository.findByProgramIdInAndStartsAtBetweenOrderByStartsAtAsc(eq(Set.of(PROGRAM_ID)), any(),
@@ -246,7 +248,8 @@ class CoordinatorCalendarServiceTest {
 		return new CoordinatorMentorshipResponse(
 				id, PROGRAM_ID, "METU Stars 2026", mentor.getId(), mentor.getFullName(), null,
 				organization.getId(), organization.getName(), MentorshipStatus.ACTIVE, health, topic,
-				null, null, null, next, 0, 0, 0, MentorshipSource.MENTORSHIP, null);
+				null, null, null, next, 0, 0, 0, MentorshipSource.MENTORSHIP, null,
+				new TaskCompletionResponse(0, 0, null));
 	}
 
 	private static Instant at(LocalDate day, int hour, int minute) {

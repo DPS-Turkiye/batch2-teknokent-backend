@@ -133,7 +133,7 @@ public class ActionItemService {
 		if (!mentor && !startupAccessService.isTeamOrStaff(actor, organizationId)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, Texts.forRequest("error.startupTeamOnly"));
 		}
-		return store(request);
+		return store(actor, request);
 	}
 
 	private static boolean isMentorOf(Meeting meeting, UUID userId) {
@@ -141,7 +141,7 @@ public class ActionItemService {
 	}
 
 	// The scope is settled and the caller checked by create(actorId, request).
-	private ActionItemResponse store(CreateActionItemRequest request) {
+	private ActionItemResponse store(AppUser actor, CreateActionItemRequest request) {
 		Organization organization = domainLookupService.requireOrganization(
 				resolveOrganizationId(request.organizationId(), request.mentorshipRequestId()));
 		Meeting meeting = request.meetingId() == null ? null : domainLookupService.requireMeeting(request.meetingId());
@@ -155,6 +155,7 @@ public class ActionItemService {
 
 		ActionItem actionItem = ActionItem.fromRequest(request, organization, mentorshipRequest, meeting,
 				domainLookupService.requireUser(request.ownerId()));
+		actionItem.setCreatedBy(actor);
 		return ActionItemResponse.fromEntity(actionItemRepository.saveAndFlush(actionItem));
 	}
 
@@ -188,9 +189,7 @@ public class ActionItemService {
 
 	// The mentor who set the task hears when the startup finishes it.
 	private void notifyMentorOfCompletion(ActionItem item) {
-		AppUser mentor = item.getMentorshipRequest() != null
-				? item.getMentorshipRequest().getMentor()
-				: item.getMeeting() == null ? null : item.getMeeting().getMentor();
+		AppUser mentor = item.mentor();
 		if (mentor == null) {
 			return;
 		}

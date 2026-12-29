@@ -312,12 +312,14 @@ class ActionItemServiceTest {
 		when(actionItemRepository.saveAndFlush(any(ActionItem.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		actionItemService.create(teamMemberOf(organization), new CreateActionItemRequest(
+		UUID teamMember = teamMemberOf(organization);
+		actionItemService.create(teamMember, new CreateActionItemRequest(
 				null, mentorshipRequestId, null, ownerId, "Rakip analizi", null, null));
 
 		ArgumentCaptor<ActionItem> saved = ArgumentCaptor.forClass(ActionItem.class);
 		verify(actionItemRepository).saveAndFlush(saved.capture());
 		assertThat(saved.getValue().getMentorshipRequest()).isSameAs(mentorshipRequest);
+		assertThat(saved.getValue().getCreatedBy().getId()).isEqualTo(teamMember);
 	}
 
 	@Test
