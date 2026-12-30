@@ -197,6 +197,40 @@ class MeetLinkServiceTest {
 	}
 
 	@Test
+	void aTeamsOwnMeetingGetsALinkAndTheSameEventImportedTwiceSharesIt() {
+		Meeting imported = teamsOwn("Müşteri görüşmesi");
+		Meeting again = teamsOwn("Müşteri görüşmesi");
+		Meeting other = teamsOwn("Öğle yemeği");
+		when(google.createMeeting()).thenReturn(LINK, "https://meet.google.com/oth-erev-ent");
+
+		service(NOW).createMissingLinks();
+
+		assertThat(linkOf(imported)).isNotNull().isEqualTo(linkOf(again)).isNotEqualTo(linkOf(other));
+		assertThat(linkOf(other)).isNotNull();
+		verify(google, times(2)).createMeeting();
+	}
+
+	@Test
+	void aRunMakesFewRoomsAndTheMentorsMeetingsComeFirst() {
+		for (int i = 0; i < 12; i++) {
+			teamsOwn("Etkinlik " + i);
+		}
+		Meeting withMentor = meeting(team, TOMORROW.plus(Duration.ofDays(30)), MeetingStatus.SCHEDULED, null, null);
+
+		service(NOW).createMissingLinks();
+
+		assertThat(linkOf(withMentor)).isEqualTo(LINK);
+		verify(google, times(MeetLinkService.NEW_ROOMS_PER_RUN)).createMeeting();
+	}
+
+	private Meeting teamsOwn(String agenda) {
+		Meeting meeting = meeting(team, TOMORROW, MeetingStatus.SCHEDULED, null, null);
+		meeting.setMentor(null);
+		meeting.setAgenda(agenda);
+		return meetingRepository.saveAndFlush(meeting);
+	}
+
+	@Test
 	void afterARefusalGoogleIsLeftAloneForAWhileAndThenAskedAgain() {
 		Meeting meeting = meeting(team, TOMORROW, MeetingStatus.SCHEDULED, null, null);
 		Clock clock = mock(Clock.class);
