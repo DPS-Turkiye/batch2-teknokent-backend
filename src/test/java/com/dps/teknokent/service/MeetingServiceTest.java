@@ -69,6 +69,8 @@ import com.dps.teknokent.repository.MeetingFeedbackRepository;
 import com.dps.teknokent.repository.MeetingRepository;
 import com.dps.teknokent.repository.MentorshipRequestRepository;
 
+import jakarta.persistence.EntityManager;
+
 @ExtendWith(MockitoExtension.class)
 class MeetingServiceTest {
 
@@ -106,6 +108,9 @@ class MeetingServiceTest {
 	@Mock
 	private RecordingConsentService consentService;
 
+	@Mock
+	private EntityManager entityManager;
+
 	@BeforeEach
 	void setUp() {
 		meetingService = new MeetingService(
@@ -122,7 +127,8 @@ class MeetingServiceTest {
 				mentorMeetingTargets,
 				startupAccessService,
 				requestClosureService,
-				consentService);
+				consentService,
+				entityManager);
 		lenient().when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(any()))
 				.thenReturn(List.of());
 	}
@@ -375,8 +381,7 @@ class MeetingServiceTest {
 
 	private LogMeetingRequest recordedLogRequest(Instant at, String notes) {
 		return new LogMeetingRequest(
-				mentorId, at, 45, null, notes, null, MeetingStatus.SCHEDULED, "https://meet.google.com/abc-defg-hij",
-				true);
+				mentorId, at, 45, null, notes, null, MeetingStatus.SCHEDULED, null, true);
 	}
 
 	@Test
@@ -516,19 +521,6 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void completingAMeetingAndChangingItsLinkEndsTheRecordingInTheRoomItWasIn() {
-		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
-		Meeting meeting = recordedNow(acceptedRequest(), at);
-
-		saving(meeting);
-
-		meetingService.update(meeting.getId(), admin(), completedWithLink("https://meet.google.com/zzz-zzzz-zzz"));
-
-		verify(eventPublisher).publishEvent(new RecordingCompletedEvent("google_meet", "abc-defg-hij", at,
-				List.of(meeting.getId())));
-	}
-
-	@Test
 	void completingAMeetingWithNothingBeingRecordedAsksNoBotToLeave() {
 		Instant at = Instant.now().minus(30, ChronoUnit.MINUTES);
 		Meeting botNeverSent = recordedNow(acceptedRequest(), at);
@@ -599,7 +591,7 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void logMeetingPersistsTranscriptRequestAndMeetLink() {
+	void logMeetingPersistsTranscriptRequest() {
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(acceptedRequest()));
 		when(meetingRepository.findLiveByMentorshipRequestId(requestId)).thenReturn(Optional.empty());
 		when(meetingRepository.saveAndFlush(any())).thenAnswer(invocation -> {
@@ -618,11 +610,10 @@ class MeetingServiceTest {
 						null,
 						null,
 						MeetingStatus.SCHEDULED,
-						"https://meet.google.com/abc-defg-hij",
+						null,
 						true));
 
 		assertThat(response.transcribeRequested()).isTrue();
-		assertThat(response.meetLink()).isEqualTo("https://meet.google.com/abc-defg-hij");
 		assertThat(response.status()).isEqualTo(MeetingStatus.SCHEDULED);
 	}
 
@@ -637,7 +628,7 @@ class MeetingServiceTest {
 				null,
 				null,
 				MeetingStatus.SCHEDULED,
-				null,
+				"https://meet.google.com/abc-defg-hij",
 				false);
 		existing.setId(UUID.fromString("00000000-0000-0000-0000-000000000501"));
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
@@ -697,7 +688,7 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void updateAppliesTranscriptRequestAndMeetLink() {
+	void updateAppliesTranscriptRequest() {
 		Meeting meeting = Meeting.forLoggedEntry(
 				acceptedRequest(), Instant.now(), 30, "Gündem", null, null, MeetingStatus.SCHEDULED, null,
 				false);
@@ -707,9 +698,8 @@ class MeetingServiceTest {
 		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
 
 		MeetingResponse response = meetingService.update(meetingId, admin(),
-				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", true));
+				new UpdateMeetingRequest(null, null, null, null, null, true));
 
-		assertThat(response.meetLink()).isEqualTo("https://meet.google.com/abc-defg-hij");
 		assertThat(response.transcribeRequested()).isTrue();
 	}
 
@@ -1056,7 +1046,7 @@ class MeetingServiceTest {
 	}
 
 	@Test
-	void updateRefusesATeamMemberWhoChangesTheLinkTheStatusOrTheRecording() {
+	void updateRefusesATeamMemberWhoChangesTheStatusOrTheRecording() {
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 60);
 		UUID menteeId = UUID.randomUUID();
@@ -1064,14 +1054,12 @@ class MeetingServiceTest {
 		when(domainLookupService.requireUser(menteeId)).thenReturn(teamMember(menteeId));
 
 		for (UpdateMeetingRequest change : List.of(
-				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/zzz-zzzz-zzz", null),
 				new UpdateMeetingRequest(null, null, MeetingStatus.CANCELLED, null, null, null),
 				new UpdateMeetingRequest(null, null, null, null, null, true))) {
 			assertThatThrownBy(() -> meetingService.update(meeting.getId(), menteeId, change))
 					.isInstanceOfSatisfying(ResponseStatusException.class,
 							error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		}
-		assertThat(meeting.getMeetLink()).isNull();
 		assertThat(meeting.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
 		verify(meetingRepository, never()).saveAndFlush(any(Meeting.class));
 	}
@@ -1106,20 +1094,6 @@ class MeetingServiceTest {
 		assertThat(response.notes()).isEqualTo("Notlar");
 		assertThat(response.status()).isEqualTo(MeetingStatus.COMPLETED);
 		assertThat(response.botDispatchedAt()).isNotNull();
-	}
-
-	@Test
-	void updateLetsTheMentorChangeTheLink() {
-		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
-				MeetingStatus.SCHEDULED, 60);
-		when(meetingRepository.findById(meeting.getId())).thenReturn(Optional.of(meeting));
-		when(domainLookupService.requireUser(mentorId)).thenReturn(mentor(mentorId));
-		when(meetingRepository.saveAndFlush(meeting)).thenReturn(meeting);
-
-		MeetingResponse response = meetingService.update(meeting.getId(), mentorId,
-				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", null));
-
-		assertThat(response.meetLink()).isEqualTo("https://meet.google.com/abc-defg-hij");
 	}
 
 	@Test
@@ -1978,7 +1952,9 @@ class MeetingServiceTest {
 
 	private CreateMeetingRequest plannedBy(UUID mentor, UUID organization, UUID program) {
 		return new CreateMeetingRequest(organization, mentor, Instant.parse("2099-09-15T16:00:00Z"), 45, "Gündem",
-				null, null, "https://meet.google.com/abc-defg-hij", MeetingStatus.SCHEDULED, null, null, program, null);
+				null, null, mentor == null ? "https://meet.google.com/abc-defg-hij" : null, MeetingStatus.SCHEDULED,
+				null,
+				null, program, null);
 	}
 
 	// Reachable from the browser, the scope names whose meetings are listed: only the caller's own, or a startup's
@@ -2278,38 +2254,6 @@ class MeetingServiceTest {
 
 		assertThat(own.getStatus()).isEqualTo(MeetingStatus.CANCELLED);
 		assertThat(someoneElses.getStatus()).isEqualTo(MeetingStatus.SCHEDULED);
-	}
-
-	@Test
-	void theCreatorsNewLinkReachesEveryCopyOfTheSession() {
-		List<Meeting> session = session();
-		String link = "https://meet.google.com/abc-defg-hij";
-
-		meetingService.update(session.getFirst().getId(), mentorId,
-				new UpdateMeetingRequest(null, null, null, null, link, null));
-
-		assertThat(session).extracting(Meeting::getMeetLink).containsOnly(link);
-	}
-
-	@Test
-	void aNewLinkLeavesACopyThatIsAlreadyOverAlone() {
-		List<Meeting> session = session();
-		session.getLast().setStatus(MeetingStatus.COMPLETED);
-
-		meetingService.update(session.getFirst().getId(), mentorId,
-				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", null));
-
-		assertThat(session.getLast().getMeetLink()).isNull();
-	}
-
-	@Test
-	void aMentorWithACopyCannotSendTheirTeamToAnotherRoom() {
-		List<Meeting> session = session();
-		Meeting copy = session.getLast();
-
-		assertForbidden(() -> meetingService.update(copy.getId(), otherMentorId,
-				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/abc-defg-hij", null)));
-		assertThat(session).extracting(Meeting::getMeetLink).containsOnlyNulls();
 	}
 
 	@Test
@@ -2650,7 +2594,8 @@ class MeetingServiceTest {
 				domainLookupService, meetingFeedbackRepository, appUserRepository, notificationService,
 				documentRequestService, new TranscriptBotCapacityService(meetingRepository, 2),
 				new MentorCalendarGuard(meetingRepository, appUserRepository), eventPublisher, mentorMeetingTargets,
-				startupAccessService, requestClosureService, consentService, Clock.fixed(fixedNow, ZoneOffset.UTC));
+				startupAccessService, requestClosureService, consentService, entityManager,
+				Clock.fixed(fixedNow, ZoneOffset.UTC));
 		Meeting meeting = namedMeeting(UUID.randomUUID(), organizationId, mentorId, "Gündem",
 				MeetingStatus.SCHEDULED, 45);
 		meeting.setScheduledAt(fixedNow.plus(Duration.ofHours(24)));

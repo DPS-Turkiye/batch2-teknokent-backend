@@ -7,6 +7,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import com.dps.teknokent.domain.MeetingCancelCategory;
+import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MeetingStatus;
 import com.dps.teknokent.dto.requests.CreateMeetingRequest;
 import com.dps.teknokent.util.TextUtils;
@@ -59,6 +60,10 @@ public class Meeting {
 		if (moved && !ownMeeting) {
 			createdBy = null;
 		}
+	}
+
+	public boolean isInPerson() {
+		return mentorshipRequest != null && mentorshipRequest.getMeetingMode() == MeetingMode.IN_PERSON;
 	}
 
 	/** Cancelled, or the team did not come: never counted as a meeting that was held. */

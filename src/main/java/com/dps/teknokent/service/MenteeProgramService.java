@@ -59,6 +59,19 @@ public class MenteeProgramService {
 		return Optional.ofNullable(mentee.getProgramId());
 	}
 
+	/**
+	 * Whether {@code programId} is one of the mentee's programs, the chosen one or another their startup is in. For
+	 * what a startup does in every program it joined (sessions, attendance); mentors follow {@link #programOf}.
+	 */
+	public boolean participatesIn(AppUser mentee, UUID programId) {
+		if (programOf(mentee).filter(programId::equals).isPresent()) {
+			return true;
+		}
+		Organization team = mentee.getOrganization();
+		return team != null && !team.isPersonal()
+				&& programStartupRepository.findByProgramIdAndOrganizationId(programId, team.getId()).isPresent();
+	}
+
 	/** Whether the mentee's program takes students as teams of one (İŞKUR-style). */
 	public boolean inIndividualProgram(AppUser user) {
 		if (!user.has(UserRole.MENTEE)) {

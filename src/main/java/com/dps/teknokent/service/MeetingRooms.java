@@ -1,5 +1,6 @@
 package com.dps.teknokent.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -15,6 +16,9 @@ import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.repository.MeetingRepository;
 
 final class MeetingRooms {
+
+	/** Kept in step with {@code MEET_LINK_FALLBACK_LEAD_MS} in the web app. */
+	private static final Duration LINK_FALLBACK_LEAD = Duration.ofMinutes(30);
 
 	private MeetingRooms() {
 	}
@@ -130,6 +134,12 @@ final class MeetingRooms {
 		}
 		return !now
 				.isBefore(slotEnd(meeting, start).plus(TranscriptBotConstants.SLOT_GRACE_MINUTES, ChronoUnit.MINUTES));
+	}
+
+	/** When its people may add a link themselves because Menton has made none: from shortly before it to its end. */
+	static boolean mayAddLinkAt(Meeting meeting, Instant now) {
+		Instant start = meeting.getScheduledAt();
+		return !now.isBefore(start.minus(LINK_FALLBACK_LEAD)) && now.isBefore(slotEnd(meeting, start));
 	}
 
 	private static Instant slotEnd(Meeting meeting, Instant start) {

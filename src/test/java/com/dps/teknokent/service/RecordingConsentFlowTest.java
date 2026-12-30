@@ -1,6 +1,7 @@
 package com.dps.teknokent.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -567,8 +568,10 @@ class RecordingConsentFlowTest {
 
 		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentor.getId(),
 				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/new-room-abc", null)))
-				.isInstanceOf(ConflictException.class);
+				.isInstanceOf(InvalidRequestException.class);
 		assertThat(reloaded(meeting).getMeetLink()).isEqualTo(LINK);
+		assertThatThrownBy(() -> MeetingService.requireRecordingNotHidden(reloaded(meeting)))
+				.isInstanceOf(ConflictException.class);
 	}
 
 	/** Hidden only until everyone agrees, which holds the meeting in place just the same. */
@@ -580,15 +583,11 @@ class RecordingConsentFlowTest {
 		say(joined, RecordingConsentKind.DECLINED);
 		assertThat(consentService.isHidden(meeting.getId())).isTrue();
 		assertThat(reloaded(meeting).getRecordingWithdrawnAt()).isNull();
-		UpdateMeetingRequest newLink = new UpdateMeetingRequest(null, null, null, null,
-				"https://meet.google.com/new-room-abc", null);
-
-		assertThatThrownBy(() -> meetingService.update(meeting.getId(), mentor.getId(), newLink))
+		assertThatThrownBy(() -> MeetingService.requireRecordingNotHidden(reloaded(meeting)))
 				.isInstanceOf(ConflictException.class);
 
 		say(joined, RecordingConsentKind.ACCEPTED);
-		meetingService.update(meeting.getId(), mentor.getId(), newLink);
-		assertThat(reloaded(meeting).getMeetLink()).isEqualTo("https://meet.google.com/new-room-abc");
+		assertThatCode(() -> MeetingService.requireRecordingNotHidden(reloaded(meeting))).doesNotThrowAnyException();
 	}
 
 	/** A copy made after the withdrawal carries no mark of its own. */
@@ -604,7 +603,7 @@ class RecordingConsentFlowTest {
 
 		assertThatThrownBy(() -> meetingService.update(copy.getId(), mentor.getId(),
 				new UpdateMeetingRequest(null, null, null, null, "https://meet.google.com/new-room-abc", null)))
-				.isInstanceOf(ConflictException.class);
+				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	/** Nobody can answer any more, so a mark set now would hide for good what everyone had agreed to. */
