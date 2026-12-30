@@ -229,6 +229,13 @@ public class ProgramService {
 				.findByProgramIdAndOrganizationId(program.getId(), organizationId)
 				.orElseThrow(() -> new ResourceNotFoundException("Startup is not in this program."));
 		programStartupRepository.delete(row);
+		// Left as the team's choice, the program would still be theirs: its check-in, plan, files and mentors.
+		organizationRepository.findById(organizationId)
+				.filter(team -> program.getId().equals(team.getActiveProgramId()))
+				.ifPresent(team -> {
+					team.setActiveProgramId(null);
+					organizationRepository.save(team);
+				});
 		return toResponse(program);
 	}
 
@@ -505,7 +512,7 @@ public class ProgramService {
 	private OrganizationProgramResponse toOrganizationProgram(Program program) {
 		AppUser coordinator = leadOf(program);
 		return new OrganizationProgramResponse(program.getId(), program.getName(), coordinator.getFullName(),
-				program.isIndividualMentees());
+				program.isIndividualMentees(), program.getStatus());
 	}
 
 	/** For the people running the program: the whole mentor roster. */
