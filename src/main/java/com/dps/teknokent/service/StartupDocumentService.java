@@ -216,7 +216,7 @@ public class StartupDocumentService {
 	/** Sent in a request's chat the actor can read. Opens the file only: it gives no say over it, such as a review. */
 	private boolean isInReadableChat(StoredDocument document, AppUser actor) {
 		return mentorshipRequestMessageRepository.findByDocumentId(document.getId()).stream()
-				.anyMatch(message -> mentorshipRequestService.isReadableBy(message.getRequest(), actor));
+				.anyMatch(message -> mentorshipRequestService.isChatReadableBy(message.getRequest(), actor));
 	}
 
 	private void requireTeamMember(AppUser actor, StoredDocument document) {

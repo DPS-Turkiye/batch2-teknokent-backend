@@ -29,7 +29,7 @@ public record MentorshipRequestResponse(
 		MeetingMode meetingMode,
 		MentorshipRequestStatus status,
 		String requesterMessage,
-		String mentorMessage,
+		@Nullable String mentorMessage,
 		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt,
@@ -41,10 +41,18 @@ public record MentorshipRequestResponse(
 		String expectedOutcome,
 		/* The mentee's program when they asked; null for a startup outside any program. */
 		@Nullable UUID programId,
-		@Nullable String programName) {
+		@Nullable String programName,
+		/* When it was first accepted; kept if the request is closed later. */
+		@Nullable Instant acceptedAt,
+		/* Whether its mentor and requester can still write to each other here. */
+		boolean takesMessages,
+		/* Whether the requester is still on this startup, so a meeting planned from the chat is with them. */
+		boolean requesterOnTeam) {
 
+	/** The request as its reader may see it: {@code mentorMessage} is null for who does not read the chat. */
 	public static MentorshipRequestResponse fromEntity(
 			MentorshipRequest request,
+			@Nullable String mentorMessage,
 			List<MentorshipRequestMessageResponse> messages,
 			@Nullable RecommendationSnapshotResponse recommendationSnapshot) {
 		return new MentorshipRequestResponse(
@@ -63,7 +71,7 @@ public record MentorshipRequestResponse(
 				request.getMeetingMode(),
 				request.getStatus(),
 				request.getRequesterMessage(),
-				request.getMentorMessage(),
+				mentorMessage,
 				request.getRejectionReason(),
 				request.getCreatedAt(),
 				request.getUpdatedAt(),
@@ -74,6 +82,9 @@ public record MentorshipRequestResponse(
 				request.getMenteeReadAt(),
 				request.getExpectedOutcome(),
 				request.getProgram() == null ? null : request.getProgram().getId(),
-				request.getProgram() == null ? null : request.getProgram().getName());
+				request.getProgram() == null ? null : request.getProgram().getName(),
+				request.getAcceptedAt(),
+				request.takesMessages(),
+				request.isRequesterOnTeam());
 	}
 }

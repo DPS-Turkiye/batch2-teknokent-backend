@@ -529,7 +529,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Bütçemiz 50.000 TL", null));
+				new ReplyToMentorshipRequest(requesterId, "Bütçemiz 50.000 TL", null, null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.PENDING);
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.PENDING);
@@ -565,7 +565,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Salı uygun mu?", null));
+				new ReplyToMentorshipRequest(requesterId, "Salı uygun mu?", null, null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
 		assertThat(request.getStatus()).isEqualTo(MentorshipRequestStatus.ACCEPTED);
@@ -578,7 +578,7 @@ class MentorshipRequestServiceTest {
 				eq(NotificationCategory.MESSAGE),
 				eq("Startup'tan yeni mesaj"),
 				eq("Ayşe Demir yeni bir mesaj gönderdi."),
-				eq("/mentor-dashboard"));
+				eq("/mentor-dashboard/messages?request=" + requestId));
 	}
 
 	@Test
@@ -601,7 +601,7 @@ class MentorshipRequestServiceTest {
 		when(recommendationRunRepository.findByRequestId(requestId)).thenReturn(Optional.empty());
 
 		var result = mentorshipRequestService.reply(requestId,
-				new ReplyToMentorshipRequest(requesterId, "Merhaba", null));
+				new ReplyToMentorshipRequest(requesterId, "Merhaba", null, null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.PENDING);
 		verify(mentorshipRequestMessageRepository).saveAndFlush(
@@ -642,7 +642,7 @@ class MentorshipRequestServiceTest {
 				eq(NotificationCategory.MESSAGE),
 				eq("Mentorunuzdan yeni mesaj"),
 				eq("Dr. Kemal Arslan yeni bir mesaj gönderdi."),
-				eq("/mentor-request/status?request=" + requestId));
+				eq("/messages?request=" + requestId));
 	}
 
 	@Test
@@ -797,37 +797,11 @@ class MentorshipRequestServiceTest {
 				"Roadmap help", MentorshipRequestStatus.ACCEPTED);
 		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
 		when(domainLookupService.requireUser(mentor.getId())).thenReturn(mentor);
-		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
 
 		var result = mentorshipRequestService.markRead(requestId, mentor.getId());
 
 		assertThat(result.mentorReadAt()).isNotNull();
 		assertThat(result.menteeReadAt()).isNull();
-	}
-
-	@Test
-	void markRead_letsAnyTeammateMarkTheStartupsSideRead() {
-		UUID requestId = UUID.fromString("00000000-0000-0000-0000-000000000401");
-		AppUser mentor = user(UUID.fromString("00000000-0000-0000-0000-000000000201"), "mentor@tekno.com",
-				"Dr. Kemal Arslan", UserRole.MENTOR);
-		Organization organization = organization(UUID.fromString("00000000-0000-0000-0000-000000000301"),
-				"Teknokent");
-		AppUser requester = user(UUID.fromString("00000000-0000-0000-0000-000000000101"),
-				"requester@tekno.com", "Ayşe Demir", UserRole.MENTEE);
-		AppUser teammate = user(UUID.fromString("00000000-0000-0000-0000-000000000102"),
-				"teammate@tekno.com", "Can Yılmaz", UserRole.MENTEE);
-		requester.setOrganization(organization);
-		teammate.setOrganization(organization);
-		MentorshipRequest request = mentorshipRequest(requestId, requester, organization, mentor,
-				"Roadmap help", MentorshipRequestStatus.ACCEPTED);
-		when(mentorshipRequestRepository.findById(requestId)).thenReturn(Optional.of(request));
-		when(domainLookupService.requireUser(teammate.getId())).thenReturn(teammate);
-		when(mentorshipRequestRepository.saveAndFlush(request)).thenReturn(request);
-
-		var result = mentorshipRequestService.markRead(requestId, teammate.getId());
-
-		assertThat(result.menteeReadAt()).isNotNull();
-		assertThat(result.mentorReadAt()).isNull();
 	}
 
 	@Test
@@ -1923,7 +1897,7 @@ class MentorshipRequestServiceTest {
 		UUID stranger = UUID.randomUUID();
 		List<Runnable> writes = List.of(
 				() -> mentorshipRequestService.reply(REQUEST_ID,
-						new ReplyToMentorshipRequest(stranger, "Merhaba", null)),
+						new ReplyToMentorshipRequest(stranger, "Merhaba", null, null)),
 				() -> mentorshipRequestService.postMentorMessage(REQUEST_ID,
 						new PostMentorMessageRequest(stranger, "Merhaba", null)),
 				() -> mentorshipRequestService.updatePlannedSessions(REQUEST_ID,
@@ -2262,7 +2236,7 @@ class MentorshipRequestServiceTest {
 		when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 
 		assertThatThrownBy(() -> mentorshipRequestService.reply(REQUEST_ID,
-				new ReplyToMentorshipRequest(MENTOR_ID, "Merhaba", null)))
+				new ReplyToMentorshipRequest(MENTOR_ID, "Merhaba", null, null)))
 				.isInstanceOf(InvalidRequestException.class)
 				.hasMessageContaining("Only the requester");
 		verify(mentorshipRequestMessageRepository, never()).saveAndFlush(any());
@@ -2275,7 +2249,7 @@ class MentorshipRequestServiceTest {
 			when(mentorshipRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(requestIn(closed)));
 
 			assertThatThrownBy(() -> mentorshipRequestService.reply(REQUEST_ID,
-					new ReplyToMentorshipRequest(REQUESTER_ID, "Merhaba", null)))
+					new ReplyToMentorshipRequest(REQUESTER_ID, "Merhaba", null, null)))
 					.isInstanceOf(InvalidRequestException.class)
 					.hasMessageContaining("open mentorship request");
 		}
@@ -2291,7 +2265,7 @@ class MentorshipRequestServiceTest {
 		stubResponseLookups();
 
 		var result = mentorshipRequestService.reply(REQUEST_ID,
-				new ReplyToMentorshipRequest(REQUESTER_ID, "Cuma olabilir mi?", null));
+				new ReplyToMentorshipRequest(REQUESTER_ID, "Cuma olabilir mi?", null, null));
 
 		assertThat(result.status()).isEqualTo(MentorshipRequestStatus.COUNTER_PROPOSED);
 		assertThat(result.menteeReadAt()).isNotNull();

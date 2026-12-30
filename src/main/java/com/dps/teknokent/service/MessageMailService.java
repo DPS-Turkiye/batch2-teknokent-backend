@@ -3,10 +3,12 @@ package com.dps.teknokent.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -93,6 +95,8 @@ public class MessageMailService {
 		Instant until = now.minus(RequestFollowUpService.UNREAD_MESSAGE_DELAY);
 		List<UUID> requestIds = reading.execute(status -> requestRepository.findIdsWithMessagesUnreadByMentee(
 				RequestFollowUpService.OPEN_CONVERSATIONS, since, until));
+		// A mentor and a requester have one chat over all their requests, so it is mailed once.
+		Set<List<UUID>> mailedChats = new HashSet<>();
 		for (UUID requestId : requestIds == null ? List.<UUID>of() : requestIds) {
 			attempt("Mentor message mail", requestId, () -> {
 				// Marked up to "until", not "now": a message written in the last quarter of an hour is still mailed
@@ -100,12 +104,14 @@ public class MessageMailService {
 				if (requestRepository.claimUnreadMenteeMessageMail(requestId, since, until, until) == 0) {
 					return;
 				}
-				requestRepository.findById(requestId).ifPresent(request -> activityMailService.send(
-						request.getRequester(),
-						NotificationCategory.MESSAGE,
-						"mail.unreadMessage",
-						"/mentor-request/status?request=" + request.getId(),
-						request.getMentor().getFullName()));
+				requestRepository.findById(requestId)
+						.filter(request -> mailedChats.add(RequestFollowUpService.chatOf(request)))
+						.ifPresent(request -> activityMailService.send(
+								request.getRequester(),
+								NotificationCategory.MESSAGE,
+								"mail.unreadMessage",
+								MentorshipRequestService.MENTEE_CHAT_PATH + request.getId(),
+								request.getMentor().getFullName()));
 			});
 		}
 	}

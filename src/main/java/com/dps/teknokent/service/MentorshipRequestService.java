@@ -3,6 +3,7 @@ package com.dps.teknokent.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -83,6 +84,9 @@ public class MentorshipRequestService {
 
 	/** A request meeting's length when neither a slot nor the mentor's profile gives one. */
 	static final int FALLBACK_MEETING_MINUTES = 45;
+	/** The chat a request belongs to, on each side's messages page. */
+	static final String MENTOR_CHAT_PATH = "/mentor-dashboard/messages?request=";
+	static final String MENTEE_CHAT_PATH = "/messages?request=";
 
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MentorshipRequestWorkspaceQuery mentorshipRequestWorkspaceQuery;
@@ -132,7 +136,7 @@ public class MentorshipRequestService {
 			requests = mentorshipRequestRepository.findByRequesterIdOrderByCreatedAtDesc(
 					Objects.requireNonNull(requesterId));
 		}
-		return toResponses(requests);
+		return toResponses(requests, actor);
 	}
 
 	/**
@@ -182,15 +186,17 @@ public class MentorshipRequestService {
 				safePageable,
 				Instant.now());
 		return PageResponse.of(
-				toResponses(page.getContent()), page.getNumber(), page.getSize(), page.getTotalElements());
+				toResponses(page.getContent(), actor), page.getNumber(), page.getSize(), page.getTotalElements());
 	}
 
 	/**
-	 * One request, for its mentor, its startup's team and staff; anyone else is told it does not exist.
+	 * One request, for its mentor, its startup's team and staff; anyone else is told it does not exist. The
+	 * requester's teammates get it without the chat (see {@link #isChatReadableBy}).
 	 */
 	@Transactional(readOnly = true)
 	public MentorshipRequestResponse findById(UUID id, UUID actorId) {
-		return toResponse(requireReadable(id, actorId));
+		MentorshipRequest request = requireReadable(id, actorId);
+		return toResponse(request, isChatReadableBy(request, domainLookupService.requireUser(actorId)));
 	}
 
 	/**
@@ -436,10 +442,11 @@ public class MentorshipRequestService {
 		if (!request.getRequester().getId().equals(reply.requesterId())) {
 			throw new InvalidRequestException("Only the requester can reply to this request");
 		}
-		if (!allowsMessaging(request.getStatus())) {
+		if (!request.takesMessages()) {
 			throw new InvalidRequestException("A message can only be sent on an open mentorship request");
 		}
-		boolean isReplyingToInfoRequest = request.getStatus() == MentorshipRequestStatus.MORE_INFO_REQUESTED;
+		boolean isReplyingToInfoRequest = request.getStatus() == MentorshipRequestStatus.MORE_INFO_REQUESTED
+				&& !Boolean.FALSE.equals(reply.answersQuestion());
 		saveMessage(request, request.getRequester(),
 				isReplyingToInfoRequest ? MentorshipRequestMessageType.MENTEE_REPLY
 						: MentorshipRequestMessageType.MENTEE_MESSAGE,
@@ -454,7 +461,7 @@ public class MentorshipRequestService {
 						isReplyingToInfoRequest ? "notification.infoReplied.title"
 								: "notification.startupMessage.title"),
 				Texts.get(request.getMentor(), "notification.sentMessage.body", request.getRequester().getFullName()),
-				"/mentor-dashboard");
+				isReplyingToInfoRequest ? "/mentor-dashboard" : MENTOR_CHAT_PATH + request.getId());
 		return toResponse(mentorshipRequestRepository.saveAndFlush(request));
 	}
 
@@ -465,7 +472,7 @@ public class MentorshipRequestService {
 		if (!request.getMentor().getId().equals(postMessage.mentorId())) {
 			throw new InvalidRequestException("Only the assigned mentor can message this request");
 		}
-		if (!allowsMessaging(request.getStatus())) {
+		if (!request.takesMessages()) {
 			throw new InvalidRequestException("Messages can only be sent on an open mentorship request");
 		}
 		saveMessage(request, request.getMentor(), MentorshipRequestMessageType.MENTOR_MESSAGE,
@@ -475,7 +482,7 @@ public class MentorshipRequestService {
 				NotificationCategory.MESSAGE,
 				Texts.get(request.getRequester(), "notification.mentorMessage.title"),
 				Texts.get(request.getRequester(), "notification.sentMessage.body", request.getMentor().getFullName()),
-				"/mentor-request/status?request=" + request.getId());
+				MENTEE_CHAT_PATH + request.getId());
 		return toResponse(request);
 	}
 
@@ -498,11 +505,11 @@ public class MentorshipRequestService {
 		mentorshipRequestRepository.lockById(id);
 		MentorshipRequest request = requireRequest(id);
 		AppUser reader = domainLookupService.requireUser(actorId);
-		if (!takesPartIn(request, reader)) {
+		if (!request.isBetween(reader)) {
 			throw new InvalidRequestException("You are not part of this conversation");
 		}
-		request.markReadBy(reader, Instant.now());
-		return toResponse(mentorshipRequestRepository.saveAndFlush(request));
+		markRead(request, reader);
+		return toResponse(request);
 	}
 
 	@Transactional
@@ -684,16 +691,18 @@ public class MentorshipRequestService {
 				|| startupAccessService.isTeamOrStaff(actor, request.getOrganization().getId());
 	}
 
+	/**
+	 * Who reads the messages of a request and opens the files sent in them: the mentor, the requester and staff. The
+	 * requester's teammates see the request, not the chat.
+	 */
+	boolean isChatReadableBy(MentorshipRequest request, AppUser actor) {
+		return isReadableBy(request, actor) && (request.isBetween(actor)
+				|| startupAccessService.isStaff(actor, request.getOrganization().getId()));
+	}
+
 	private MentorshipRequest requireRequest(UUID id) {
 		return mentorshipRequestRepository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Mentorship request not found: " + id));
-	}
-
-	private static boolean allowsMessaging(MentorshipRequestStatus status) {
-		return status == MentorshipRequestStatus.PENDING
-				|| status == MentorshipRequestStatus.MORE_INFO_REQUESTED
-				|| status == MentorshipRequestStatus.COUNTER_PROPOSED
-				|| status == MentorshipRequestStatus.ACCEPTED;
 	}
 
 	private void saveMessage(
@@ -708,7 +717,17 @@ public class MentorshipRequestService {
 		}
 		mentorshipRequestMessageRepository.saveAndFlush(message);
 		// Writing a message means the author has read everything before it.
-		request.markReadBy(author, Instant.now());
+		markRead(request, author);
+	}
+
+	private void markRead(MentorshipRequest request, AppUser reader) {
+		Instant now = Instant.now();
+		request.markReadBy(reader, now);
+		if (reader.getId().equals(request.getMentor().getId())) {
+			mentorshipRequestRepository.markReadByMentor(request.getId(), now);
+		} else {
+			mentorshipRequestRepository.markReadByRequester(request.getId(), now);
+		}
 	}
 
 	/**
@@ -722,7 +741,7 @@ public class MentorshipRequestService {
 				.orElseThrow(() -> new ResourceNotFoundException("Document not found: " + documentId));
 	}
 
-	// The mentor, or anyone on the startup's team: the team shares one read mark.
+	// The mentor, or anyone on the startup's team.
 	private static boolean takesPartIn(MentorshipRequest request, AppUser user) {
 		if (user.getId().equals(request.getMentor().getId())) {
 			return true;
@@ -783,27 +802,52 @@ public class MentorshipRequestService {
 				});
 	}
 
+	/** For the mentor or the requester, who both read the chat. */
 	private MentorshipRequestResponse toResponse(MentorshipRequest request) {
-		List<MentorshipRequestMessageResponse> messages = mentorshipRequestMessageRepository
-				.findByRequestIdOrderByCreatedAtAsc(request.getId())
-				.stream()
-				.map(MentorshipRequestMessageResponse::fromEntity)
-				.toList();
+		return toResponse(request, true);
+	}
+
+	private MentorshipRequestResponse toResponse(MentorshipRequest request, boolean withMessages) {
+		List<MentorshipRequestMessageResponse> messages = !withMessages
+				? List.of()
+				: mentorshipRequestMessageRepository.findByRequestIdOrderByCreatedAtAsc(request.getId())
+						.stream()
+						.map(MentorshipRequestMessageResponse::fromEntity)
+						.toList();
 		RecommendationSnapshotResponse recommendationSnapshot = recommendationRunRepository
 				.findByRequestId(request.getId())
 				.map(RecommendationSnapshotResponse::fromEntity)
 				.orElse(null);
-		return MentorshipRequestResponse.fromEntity(request, messages, recommendationSnapshot);
+		return MentorshipRequestResponse.fromEntity(
+				request, mentorMessage(request, withMessages), messages, recommendationSnapshot);
+	}
+
+	/**
+	 * The mentor's question is a message of the chat too, so who does not read the chat does not get it here either.
+	 * The times the mentor proposed and what they accepted with are the state of the request.
+	 */
+	private static @Nullable String mentorMessage(MentorshipRequest request, boolean withMessages) {
+		String message = request.getMentorMessage();
+		boolean isQuestion = request.getAcceptedAt() == null && !request.isMadeForCalendarMeeting()
+				&& ProposedSlots.parse(message).isEmpty();
+		return withMessages || !isQuestion ? message : null;
 	}
 
 	// Lists are polled (phone Mesajlar every 15 s), so messages and snapshots load once for the whole list.
-	private List<MentorshipRequestResponse> toResponses(List<MentorshipRequest> requests) {
+	private List<MentorshipRequestResponse> toResponses(List<MentorshipRequest> requests, AppUser actor) {
 		if (requests.isEmpty()) {
 			return List.of();
 		}
 		List<UUID> ids = requests.stream().map(MentorshipRequest::getId).toList();
+		// The list's scope was checked; what is left is whether the caller reads the chats, asked once per startup.
+		Map<UUID, Boolean> staffOf = new HashMap<>();
+		Set<UUID> readable = requests.stream()
+				.filter(request -> request.isBetween(actor) || staffOf.computeIfAbsent(
+						request.getOrganization().getId(), id -> startupAccessService.isStaff(actor, id)))
+				.map(MentorshipRequest::getId)
+				.collect(Collectors.toSet());
 		Map<UUID, List<MentorshipRequestMessageResponse>> messages = mentorshipRequestMessageRepository
-				.findByRequestIdInOrderByCreatedAtAsc(ids)
+				.findByRequestIdInOrderByCreatedAtAsc(readable)
 				.stream()
 				.collect(Collectors.groupingBy(
 						message -> message.getRequest().getId(),
@@ -814,6 +858,7 @@ public class MentorshipRequestService {
 		return requests.stream()
 				.map(request -> MentorshipRequestResponse.fromEntity(
 						request,
+						mentorMessage(request, readable.contains(request.getId())),
 						messages.getOrDefault(request.getId(), List.of()),
 						snapshots.get(request.getId())))
 				.toList();

@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 public final class ProposedSlots {
 
 	public static final String LINE_PREFIX = "proposedSlots:";
@@ -13,7 +15,7 @@ public final class ProposedSlots {
 	private ProposedSlots() {
 	}
 
-	public static List<String> parse(String message) {
+	public static List<String> parse(@Nullable String message) {
 		return parse(message, LINE_PREFIX);
 	}
 
@@ -22,7 +24,7 @@ public final class ProposedSlots {
 		return parse(requesterMessage, PREFERRED_LINE_PREFIX);
 	}
 
-	private static List<String> parse(String message, String prefix) {
+	private static List<String> parse(@Nullable String message, String prefix) {
 		if (message == null || message.isBlank()) {
 			return List.of();
 		}

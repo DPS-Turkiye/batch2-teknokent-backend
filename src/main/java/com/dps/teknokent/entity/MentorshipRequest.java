@@ -11,6 +11,7 @@ import com.dps.teknokent.domain.MeetingMode;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipRequestUrgency;
+import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.dto.requests.CreateMentorshipRequestSubmission;
 import com.dps.teknokent.util.TextUtils;
 
@@ -101,6 +102,33 @@ public class MentorshipRequest {
 		}
 	}
 
+	/**
+	 * Whether the mentor and the requester can still write to each other here: while the request is open, and for good
+	 * once the two worked together. One that was only ever refused or withdrawn is read-only, and so is one whose
+	 * other side's account was deleted.
+	 */
+	public boolean takesMessages() {
+		boolean bothHere = mentor.getStatus() != UserAccountStatus.DELETED
+				&& requester.getStatus() != UserAccountStatus.DELETED;
+		return bothHere && isOpenOrWorkedTogether();
+	}
+
+	/** False for one that was only ever refused or withdrawn: the mentee has to ask again before anything goes on. */
+	public boolean isOpenOrWorkedTogether() {
+		return status.isOpen() || status == MentorshipRequestStatus.ACCEPTED || acceptedAt != null;
+	}
+
+	/** Whether the requester is still on the startup they asked for; a meeting for it would no longer be theirs. */
+	public boolean isRequesterOnTeam() {
+		return requester.getOrganization() != null
+				&& requester.getOrganization().getId().equals(organization.getId());
+	}
+
+	/** The mentor or the requester: the two people the chat is between. */
+	public boolean isBetween(AppUser user) {
+		return user.getId().equals(mentor.getId()) || user.getId().equals(requester.getId());
+	}
+
 	public void markReplied() {
 		status = MentorshipRequestStatus.PENDING;
 	}
@@ -178,10 +206,12 @@ public class MentorshipRequest {
 		this.plannedSessionCount = plannedSessionCount;
 	}
 
-	@Column(name = "mentor_read_at")
+	// Written only by the repository's bulk updates, so reading or writing a message leaves updatedAt alone: on a
+	// closed request it is the day it was closed, which the chat shows.
+	@Column(name = "mentor_read_at", updatable = false)
 	private Instant mentorReadAt;
 
-	@Column(name = "mentee_read_at")
+	@Column(name = "mentee_read_at", updatable = false)
 	private Instant menteeReadAt;
 
 	// Written only by RequestFollowUpService's bulk updates: a request being saved at the same moment must not put an
@@ -202,6 +232,7 @@ public class MentorshipRequest {
 	@Column(name = "mentee_mailed_at", updatable = false)
 	private Instant menteeMailedAt;
 
+	/** Sets the read time on this copy only; {@code MentorshipRequestRepository} saves it. */
 	public void markReadBy(AppUser reader, Instant at) {
 		if (reader.getId().equals(mentor.getId())) {
 			mentorReadAt = at;

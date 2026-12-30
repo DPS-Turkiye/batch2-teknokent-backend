@@ -10,5 +10,8 @@ public record ReplyToMentorshipRequest(
 		UUID requesterId,
 		@NotBlank @Size(max = 5000) String message,
 		// A file the caller has just uploaded, to send with the message; null for a plain message.
-		UUID documentId) {
+		UUID documentId,
+		// Whether this answers the mentor's question. False is a plain message and leaves the request waiting; a
+		// client that does not say (before the single chat) answers with any message.
+		Boolean answersQuestion) {
 }

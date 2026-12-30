@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.ProgramMentorStatus;
 import com.dps.teknokent.entity.AppUser;
@@ -183,6 +184,7 @@ class MentorMeetingTargetsTest {
 		request.setId(UUID.randomUUID());
 		request.setMentor(mentor);
 		request.setOrganization(organization());
+		request.setStatus(MentorshipRequestStatus.PENDING);
 		return request;
 	}
 

@@ -308,8 +308,9 @@ public class MeetingService {
 		}
 		if (mentor != null) {
 			meeting.setMentorshipRequest(ownMeeting
-					? resolveAcceptedMentorship(organization, mentor, request.agenda())
-					: unusedAcceptedRequest(organization, mentor).orElse(null));
+					? resolveAcceptedMentorship(organization, mentor, request.agenda(),
+							requesterOf(request.mentorshipRequestId()))
+					: unusedAcceptedRequest(organization, mentor, null).orElse(null));
 		}
 		if (mentor == null && !isWebAddress(meeting.getMeetLink())) {
 			meeting.setMeetLink(null);
@@ -365,11 +366,26 @@ public class MeetingService {
 						MENTEE_MEETINGS_HREF));
 	}
 
+	/**
+	 * Whose request the mentor planned the meeting from, so it joins that person's chat and not a teammate's. Null when
+	 * they named only the startup, or the person has left it.
+	 */
+	private @Nullable AppUser requesterOf(@Nullable UUID mentorshipRequestId) {
+		if (mentorshipRequestId == null) {
+			return null;
+		}
+		return mentorshipRequestRepository.findById(mentorshipRequestId)
+				.filter(MentorshipRequest::isRequesterOnTeam)
+				.map(MentorshipRequest::getRequester)
+				.orElse(null);
+	}
+
 	private MentorshipRequest resolveAcceptedMentorship(
 			Organization organization,
 			AppUser mentor,
-			String agenda) {
-		Optional<MentorshipRequest> accepted = unusedAcceptedRequest(organization, mentor);
+			String agenda,
+			@Nullable AppUser namedRequester) {
+		Optional<MentorshipRequest> accepted = unusedAcceptedRequest(organization, mentor, namedRequester);
 		if (accepted.isPresent()) {
 			return accepted.get();
 		}
@@ -378,9 +394,7 @@ public class MeetingService {
 				MentorshipRequestStatus.PENDING,
 				MentorshipRequestStatus.MORE_INFO_REQUESTED,
 				MentorshipRequestStatus.COUNTER_PROPOSED)) {
-			Optional<MentorshipRequest> openRequest = mentorshipRequestRepository
-					.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
-							mentor.getId(), organization.getId(), open);
+			Optional<MentorshipRequest> openRequest = newestRequest(organization, mentor, namedRequester, open);
 			if (openRequest.isPresent()
 					&& meetingRepository.findLiveByMentorshipRequestId(openRequest.get().getId()).isEmpty()) {
 				MentorshipRequest request = openRequest.get();
@@ -389,19 +403,30 @@ public class MeetingService {
 			}
 		}
 
-		AppUser requester = domainLookupService.requireOrganizationMentee(organization.getId());
+		AppUser requester = namedRequester != null
+				? namedRequester
+				: domainLookupService.requireOrganizationMentee(organization.getId());
 		MentorshipRequest created = MentorshipRequest.forCalendarMeeting(
 				requester, organization, mentor, agenda);
 		return mentorshipRequestRepository.saveAndFlush(created);
 	}
 
-	private Optional<MentorshipRequest> unusedAcceptedRequest(Organization organization, AppUser mentor) {
+	private Optional<MentorshipRequest> newestRequest(Organization organization, AppUser mentor,
+			@Nullable AppUser requester, MentorshipRequestStatus status) {
+		return requester == null
+				? mentorshipRequestRepository.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
+						mentor.getId(), organization.getId(), status)
+				: mentorshipRequestRepository
+						.findFirstByMentorIdAndOrganizationIdAndRequesterIdAndStatusOrderByCreatedAtDesc(
+								mentor.getId(), organization.getId(), requester.getId(), status);
+	}
+
+	private Optional<MentorshipRequest> unusedAcceptedRequest(Organization organization, AppUser mentor,
+			@Nullable AppUser requester) {
 		// Waits for a decline of one of these requests running at the same moment, which then drops out below and in
 		// the caller's search for an unanswered one.
 		mentorshipRequestRepository.lockLive(mentor.getId(), organization.getId());
-		return mentorshipRequestRepository
-				.findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
-						mentor.getId(), organization.getId(), MentorshipRequestStatus.ACCEPTED)
+		return newestRequest(organization, mentor, requester, MentorshipRequestStatus.ACCEPTED)
 				.filter(request -> meetingRepository.findLiveByMentorshipRequestId(request.getId()).isEmpty());
 	}
 

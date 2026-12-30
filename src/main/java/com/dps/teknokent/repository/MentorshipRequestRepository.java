@@ -109,7 +109,7 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	/** Open conversations where the other side wrote in (since, until] and the mentor neither read nor was mailed. */
 	@Query("""
 			select r.id from MentorshipRequest r
-			where r.status in :statuses and exists (
+			where (r.status in :statuses or r.acceptedAt is not null) and exists (
 				select 1 from MentorshipRequestMessage m
 				where m.request = r and m.author <> r.mentor
 				and m.createdAt > :since and m.createdAt <= :until
@@ -139,11 +139,11 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 			@Param("at") Instant at);
 
 	/**
-	 * Open conversations where the mentor wrote in (since, until] and the requester's side neither read nor was mailed.
+	 * Open conversations where the mentor wrote in (since, until] and the requester neither read nor was mailed.
 	 */
 	@Query("""
 			select r.id from MentorshipRequest r
-			where r.status in :statuses and exists (
+			where (r.status in :statuses or r.acceptedAt is not null) and exists (
 				select 1 from MentorshipRequestMessage m
 				where m.request = r and m.author = r.mentor
 				and m.createdAt > :since and m.createdAt <= :until
@@ -178,6 +178,14 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	@Modifying(flushAutomatically = true)
 	@Query("update MentorshipRequest r set r.menteeMailedAt = :at where r.id = :id")
 	void markMenteeMailed(@Param("id") UUID id, @Param("at") Instant at);
+
+	@Modifying(flushAutomatically = true)
+	@Query("update MentorshipRequest r set r.mentorReadAt = :at where r.id = :id")
+	void markReadByMentor(@Param("id") UUID id, @Param("at") Instant at);
+
+	@Modifying(flushAutomatically = true)
+	@Query("update MentorshipRequest r set r.menteeReadAt = :at where r.id = :id")
+	void markReadByRequester(@Param("id") UUID id, @Param("at") Instant at);
 
 	/** Unanswered requests sent in [oldest, latest], outside any program or in an active one, not reminded yet. */
 	@Query("""
@@ -218,6 +226,12 @@ public interface MentorshipRequestRepository extends JpaRepository<MentorshipReq
 	Optional<MentorshipRequest> findFirstByMentorIdAndOrganizationIdAndStatusOrderByCreatedAtDesc(
 			UUID mentorId,
 			UUID organizationId,
+			MentorshipRequestStatus status);
+
+	Optional<MentorshipRequest> findFirstByMentorIdAndOrganizationIdAndRequesterIdAndStatusOrderByCreatedAtDesc(
+			UUID mentorId,
+			UUID organizationId,
+			UUID requesterId,
 			MentorshipRequestStatus status);
 
 	boolean existsByMentorIdAndOrganizationId(UUID mentorId, UUID organizationId);
