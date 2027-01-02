@@ -122,8 +122,10 @@ class MakeLeaderIntegrationTest {
 		assertInTeam(member);
 		assertThat(onlyRequest().getStatus()).isEqualTo(TeamChangeStatus.APPROVED);
 		assertThat(onlyRequest().getDecidedBy().getId()).isEqualTo(coordinator.getId());
-		assertThat(notifications(founder)).hasSize(1);
-		assertThat(notifications(member)).hasSize(2);
+		assertThat(notifications(founder)).singleElement()
+				.satisfies(told -> assertThat(told.getTitle()).isEqualTo("Takım lideri değişti"));
+		assertThat(notifications(member)).extracting(Notification::getTitle)
+				.containsExactlyInAnyOrder("Takım lideri olman istendi", "Artık takım liderisin");
 	}
 
 	@Test

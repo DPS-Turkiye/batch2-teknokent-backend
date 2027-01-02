@@ -317,7 +317,7 @@ class TeamChangeServiceTest {
 
 		assertThatThrownBy(() -> service.decide(COORDINATOR_ID, PROGRAM_ID, request.getId(), true))
 				.isInstanceOf(InvalidRequestException.class);
-		verify(founderChangeService, never()).handOver(any(), any(), any());
+		verify(founderChangeService, never()).handOver(any(), any(), any(), any());
 	}
 
 	@Test
@@ -328,7 +328,7 @@ class TeamChangeServiceTest {
 
 		assertThatThrownBy(() -> service.decide(COORDINATOR_ID, PROGRAM_ID, request.getId(), true))
 				.isInstanceOf(ResourceNotFoundException.class);
-		verify(founderChangeService, never()).handOver(any(), any(), any());
+		verify(founderChangeService, never()).handOver(any(), any(), any(), any());
 	}
 
 	@Test

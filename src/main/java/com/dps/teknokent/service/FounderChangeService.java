@@ -56,6 +56,9 @@ import lombok.extern.slf4j.Slf4j;
 public class FounderChangeService {
 
 	private static final String TEAM_HREF = "/startup/team";
+	/** What people are told: staff screens say "kurucu", the team's own page says "takım lideri". */
+	private static final String FOUNDER_TEXTS = "notification.founderChanged";
+	static final String LEADER_TEXTS = "notification.leaderChanged";
 
 	private final AppUserRepository appUserRepository;
 	private final OrganizationRepository organizationRepository;
@@ -89,12 +92,12 @@ public class FounderChangeService {
 		AppUser actor = requireChanger(actorId);
 		// Settled before any lock, so nobody can hold rows of a startup outside their programs.
 		requireReach(actor, organizationId);
-		return handOver(actor, organizationId, newFounderId);
+		return handOver(actor, organizationId, newFounderId, FOUNDER_TEXTS);
 	}
 
-	/** The change itself, for a caller who has already checked that the actor may make it. */
+	/** The change itself, for a caller who has already checked that the actor may make it; texts says whose words. */
 	@Transactional(propagation = Propagation.MANDATORY)
-	public FounderChangeResponse handOver(AppUser actor, UUID organizationId, UUID newFounderId) {
+	public FounderChangeResponse handOver(AppUser actor, UUID organizationId, UUID newFounderId, String texts) {
 		// The person, then the startup, in the order a member move takes them; each is first read under its lock,
 		// so a move of the new founder out of the team that got there first is seen.
 		AppUser successor = appUserRepository.findByIdForUpdate(newFounderId).orElse(null);
@@ -120,7 +123,7 @@ public class FounderChangeService {
 		organizationRepository.save(team);
 		cancelLeaderRequests(organizationId);
 		Instant changedAt = Instant.now();
-		notifyEveryone(actor, team, previous, successor);
+		notifyEveryone(actor, team, previous, successor, texts);
 		log.info("Founder change: organization {} from {} to {} by {}", team.getId(),
 				previous == null ? "nobody" : previous.getId(), successor.getId(), actor.getId());
 		return new FounderChangeResponse(team.getId(), previous == null ? null : previous.getId(),
@@ -168,14 +171,15 @@ public class FounderChangeService {
 				&& member.isTeamMemberAccount();
 	}
 
-	private void notifyEveryone(AppUser actor, Organization team, @Nullable AppUser previous, AppUser successor) {
-		notificationService.createAndMail(successor, Texts.get(successor, "notification.founderChangedNew.title"),
-				Texts.get(successor, "notification.founderChangedNew.body", team.getName()), TEAM_HREF);
+	private void notifyEveryone(AppUser actor, Organization team, @Nullable AppUser previous, AppUser successor,
+			String texts) {
+		notificationService.createAndMail(successor, Texts.get(successor, texts + "New.title"),
+				Texts.get(successor, texts + "New.body", team.getName()), TEAM_HREF);
 		if (previous != null && !previous.getId().equals(actor.getId())
 				&& previous.getStatus() != UserAccountStatus.DELETED) {
 			notificationService.createAndMail(previous,
-					Texts.get(previous, "notification.founderChangedPrevious.title"),
-					Texts.get(previous, "notification.founderChangedPrevious.body", team.getName(),
+					Texts.get(previous, texts + "Previous.title"),
+					Texts.get(previous, texts + "Previous.body", team.getName(),
 							successor.getFullName()),
 					TEAM_HREF);
 		}
@@ -183,8 +187,8 @@ public class FounderChangeService {
 			AppUser coordinator = runner.coordinator();
 			if (!coordinator.getId().equals(actor.getId())) {
 				notificationService.createAndMail(coordinator,
-						Texts.get(coordinator, "notification.founderChangedCoordinator.title"),
-						Texts.get(coordinator, "notification.founderChangedCoordinator.body", team.getName(),
+						Texts.get(coordinator, texts + "Coordinator.title"),
+						Texts.get(coordinator, texts + "Coordinator.body", team.getName(),
 								successor.getFullName()),
 						"/coordinator/programs/" + runner.programId() + "/teams");
 			}

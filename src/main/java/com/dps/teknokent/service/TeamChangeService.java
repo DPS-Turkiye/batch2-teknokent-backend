@@ -109,7 +109,7 @@ public class TeamChangeService {
 			throw new InvalidRequestException(Texts.forRequest("error.teamLeaderNotEligible"));
 		}
 		if (programOf(organization).isEmpty()) {
-			founderChangeService.handOver(leader, organizationId, memberId);
+			founderChangeService.handOver(leader, organizationId, memberId, FounderChangeService.LEADER_TEXTS);
 			return new LeaderChangeResponse(false);
 		}
 		if (!waitingLeaderRequests(organization).isEmpty()) {
@@ -256,7 +256,8 @@ public class TeamChangeService {
 			return;
 		}
 		close(request, TeamChangeStatus.APPROVED, coordinator);
-		founderChangeService.handOver(coordinator, organization.getId(), member.getId());
+		founderChangeService.handOver(coordinator, organization.getId(), member.getId(),
+				FounderChangeService.LEADER_TEXTS);
 	}
 
 	/** A startup outside any program has no coordinator to ask: its leader removes a member at once. */
