@@ -14,7 +14,8 @@ spring:
     password:
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      # Not create-drop: the contexts share this database, and one closing early would drop the tables under the rest.
+      ddl-auto: create
   flyway:
     enabled: false
   data:

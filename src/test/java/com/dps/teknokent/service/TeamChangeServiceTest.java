@@ -73,6 +73,8 @@ class TeamChangeServiceTest {
 	@Mock
 	private TaskHandoverService taskHandoverService;
 	@Mock
+	private FounderChangeService founderChangeService;
+	@Mock
 	private NotificationService notificationService;
 
 	@InjectMocks
@@ -103,6 +105,11 @@ class TeamChangeServiceTest {
 		for (AppUser user : List.of(leader, member, other, coordinator)) {
 			when(domainLookupService.requireUser(user.getId())).thenReturn(user);
 		}
+		for (AppUser user : List.of(leader, member, other)) {
+			when(appUserRepository.findOrganizationIdById(user.getId())).thenReturn(Optional.of(ORGANIZATION_ID));
+		}
+		when(teamChangeRequestRepository.existsByIdAndStatus(any(), eq(TeamChangeStatus.PENDING))).thenReturn(true);
+		when(teamChangeRequestRepository.existsByIdAndProgramId(any(), eq(PROGRAM_ID))).thenReturn(true);
 		Program program = new Program();
 		program.setId(PROGRAM_ID);
 		program.setCreatedBy(COORDINATOR_ID);
@@ -229,8 +236,8 @@ class TeamChangeServiceTest {
 	void leaveAsLeader_cannotPickSomeoneWaitingToLeave() {
 		when(appUserRepository.findByOrganizationIdOrderByFullNameAsc(ORGANIZATION_ID))
 				.thenReturn(List.of(leader, member));
-		when(teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatus(MEMBER_ID, ORGANIZATION_ID,
-				TeamChangeStatus.PENDING)).thenReturn(true);
+		when(teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatusAndKindNot(MEMBER_ID,
+				ORGANIZATION_ID, TeamChangeStatus.PENDING, TeamChangeKind.LEADER)).thenReturn(true);
 
 		assertThatThrownBy(() -> service.leaveAsLeader(LEADER_ID, ORGANIZATION_ID, MEMBER_ID))
 				.isInstanceOf(InvalidRequestException.class);
@@ -299,6 +306,29 @@ class TeamChangeServiceTest {
 
 		assertThat(request.getStatus()).isEqualTo(TeamChangeStatus.CANCELLED);
 		verify(teamMembershipService, never()).left(any(), any(), any());
+	}
+
+	@Test
+	void decide_refusesARequestSettledWhileItWaitedForTheLocks() {
+		TeamChangeRequest request = pending(TeamChangeKind.LEADER, leader);
+		when(teamChangeRequestRepository.findById(request.getId())).thenReturn(Optional.of(request));
+		when(teamChangeRequestRepository.existsByIdAndStatus(request.getId(), TeamChangeStatus.PENDING))
+				.thenReturn(false);
+
+		assertThatThrownBy(() -> service.decide(COORDINATOR_ID, PROGRAM_ID, request.getId(), true))
+				.isInstanceOf(InvalidRequestException.class);
+		verify(founderChangeService, never()).handOver(any(), any(), any(), any());
+	}
+
+	@Test
+	void decide_ignoresARequestThatMovedToAnotherProgramMeanwhile() {
+		TeamChangeRequest request = pending(TeamChangeKind.LEADER, leader);
+		when(teamChangeRequestRepository.findById(request.getId())).thenReturn(Optional.of(request));
+		when(teamChangeRequestRepository.existsByIdAndProgramId(request.getId(), PROGRAM_ID)).thenReturn(false);
+
+		assertThatThrownBy(() -> service.decide(COORDINATOR_ID, PROGRAM_ID, request.getId(), true))
+				.isInstanceOf(ResourceNotFoundException.class);
+		verify(founderChangeService, never()).handOver(any(), any(), any(), any());
 	}
 
 	@Test

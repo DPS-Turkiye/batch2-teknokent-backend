@@ -61,6 +61,7 @@ class EditionPathFilterTest {
 				"/api/meetings/" + ID + "/assistant-share",
 				"/api/meetings/" + ID + "/assistant-share/report-upload",
 				"/api/organizations/" + ID + "/bottlenecks",
+				"/api/organizations/" + ID + "/members/" + ID + "/leader",
 				"/api/organizations/" + ID + "/progress");
 	}
 
@@ -78,6 +79,7 @@ class EditionPathFilterTest {
 				"/api/meetings/" + ID + "/note",
 				"/api/programs/mine",
 				"/api/organizations/" + ID + "/process",
+				"/api/organizations/" + ID + "/members/" + ID + "/removal-request",
 				"/api/organizations/" + ID + "/documents",
 				"/api/coordinator/programs/" + ID,
 				"/api/coordinator/programs/" + ID + "/weeks",
