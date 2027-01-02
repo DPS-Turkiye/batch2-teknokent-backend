@@ -210,8 +210,6 @@ class AiProviderClientTest {
 					.isInstanceOf(AiFeatureDisabledException.class);
 			assertThatThrownBy(() -> client.cleanTranscript("s1\tmerhaba", schema))
 					.isInstanceOf(AiFeatureDisabledException.class);
-			assertThatThrownBy(() -> client.taskHandover("Members:", schema))
-					.isInstanceOf(AiFeatureDisabledException.class);
 			assertThatThrownBy(() -> client.embeddings(List.of("Java")))
 					.isInstanceOf(AiFeatureDisabledException.class);
 			assertThat(requests.get()).isZero();
@@ -616,22 +614,6 @@ class AiProviderClientTest {
 	}
 
 	@Test
-	void taskHandoverSendsTheTeamAndTasksToTheReportModelWithTheSchemaItMustFollow() throws Exception {
-		List<JsonNode> requests = new CopyOnWriteArrayList<>();
-		HttpServer server = provider(requests, answer("{\"assignments\":[{\"task\":\"T1\",\"member\":\"M2\"}]}"));
-		JsonNode schema = jsonUtils.readTree("{\"type\":\"object\",\"required\":[\"assignments\"]}");
-
-		JsonNode picked = openRouter(server, "anthropic/claude-haiku").taskHandover("M1\tCEO\t0\tyes", schema);
-
-		assertThat(picked.path("assignments").path(0).path("member").asString()).isEqualTo("M2");
-		assertThat(requests).hasSize(1);
-		JsonNode request = requests.get(0);
-		assertThat(request.path("model").asString()).isEqualTo("anthropic/claude-haiku");
-		assertThat(systemPrompt(request)).contains("hand over the open tasks").endsWith(jsonUtils.writeValue(schema));
-		assertThat(userText(request)).isEqualTo("M1\tCEO\t0\tyes");
-	}
-
-	@Test
 	void aProviderThatDropsTheConnectionIsReportedAsUnreachable() throws Exception {
 		HttpServer server = startServer(HttpExchange::close);
 		providers.add(server);
@@ -673,7 +655,8 @@ class AiProviderClientTest {
 		});
 		providers.add(server);
 
-		assertBadGateway(() -> openRouter(server, "openai/gpt-4o-mini").taskHandover("M1\tCEO", ANY_SCHEMA));
+		assertBadGateway(
+				() -> openRouter(server, "openai/gpt-4o-mini").generateMeetingReport("Ayşe: merhaba", ANY_SCHEMA));
 		assertThat(attempts.get()).isEqualTo(1);
 	}
 
