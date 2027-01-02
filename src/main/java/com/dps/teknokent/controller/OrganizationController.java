@@ -25,6 +25,7 @@ import com.dps.teknokent.dto.requests.LeaveTeamRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationMemberRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationRequest;
 import com.dps.teknokent.dto.requests.UpdateOrganizationStatusRequest;
+import com.dps.teknokent.dto.responses.LeaderChangeResponse;
 import com.dps.teknokent.dto.responses.OrganizationInviteResponse;
 import com.dps.teknokent.dto.responses.OrganizationMemberResponse;
 import com.dps.teknokent.dto.responses.OrganizationPendingMemberResponse;
@@ -149,7 +150,7 @@ public class OrganizationController {
 		teamChangeService.removeOutsideProgram(CurrentActor.resolve(actorId), id, memberId);
 	}
 
-	/** Leave and removal requests of this startup still waiting for the coordinator. */
+	/** Leave, removal and leader requests of this startup still waiting for the coordinator. */
 	@GetMapping("/{id}/team-changes")
 	public List<TeamChangeResponse> teamChanges(@PathVariable UUID id, @RequestParam(required = false) UUID actorId) {
 		return teamChangeService.pending(CurrentActor.resolve(actorId), id);
@@ -168,6 +169,12 @@ public class OrganizationController {
 			@PathVariable UUID memberId,
 			@RequestParam(required = false) UUID actorId) {
 		return teamChangeService.requestRemoval(CurrentActor.resolve(actorId), id, memberId);
+	}
+
+	/** "Takım lideri yap": waits for the coordinator; done at once for a startup outside any program. */
+	@PostMapping("/{id}/members/{memberId}/leader")
+	public LeaderChangeResponse makeLeader(@PathVariable UUID id, @PathVariable UUID memberId) {
+		return teamChangeService.makeLeader(CurrentActor.requireSignedIn(), id, memberId);
 	}
 
 	@PostMapping("/{id}/team-changes/{requestId}/cancel")

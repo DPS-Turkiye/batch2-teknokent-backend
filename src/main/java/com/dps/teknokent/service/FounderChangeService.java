@@ -14,9 +14,11 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.dps.teknokent.domain.TeamChangeKind;
 import com.dps.teknokent.domain.TeamChangeStatus;
 import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
@@ -26,6 +28,7 @@ import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramStartup;
+import com.dps.teknokent.entity.TeamChangeRequest;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
 import com.dps.teknokent.repository.AppUserRepository;
@@ -44,7 +47,8 @@ import lombok.extern.slf4j.Slf4j;
  * "Kurucuyu değiştir": an admin, or a coordinator who runs a program the startup is in, makes another current,
  * approved member its founder. The old founder stays in the team as a member. Team history keeps stays, not roles,
  * so the change is logged with ids only; the old founder, the new one and the startup's coordinators are told. A
- * coordinator asking about a startup outside their programs gets a 404, as if it did not exist.
+ * coordinator asking about a startup outside their programs gets a 404, as if it did not exist. A leader's own
+ * "Takım lideri yap" ends in the same {@link #handOver}, after the checks in {@link TeamChangeService}.
  */
 @Slf4j
 @Service
@@ -85,6 +89,12 @@ public class FounderChangeService {
 		AppUser actor = requireChanger(actorId);
 		// Settled before any lock, so nobody can hold rows of a startup outside their programs.
 		requireReach(actor, organizationId);
+		return handOver(actor, organizationId, newFounderId);
+	}
+
+	/** The change itself, for a caller who has already checked that the actor may make it. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public FounderChangeResponse handOver(AppUser actor, UUID organizationId, UUID newFounderId) {
 		// The person, then the startup, in the order a member move takes them; each is first read under its lock,
 		// so a move of the new founder out of the team that got there first is seen.
 		AppUser successor = appUserRepository.findByIdForUpdate(newFounderId).orElse(null);
@@ -101,19 +111,32 @@ public class FounderChangeService {
 		if (successor == null || !isCandidate(successor, team)) {
 			throw new InvalidRequestException(Texts.forRequest("error.founderChangeNotMember"));
 		}
-		if (teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatus(successor.getId(),
-				organizationId, TeamChangeStatus.PENDING)) {
+		if (teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatusAndKindNot(successor.getId(),
+				organizationId, TeamChangeStatus.PENDING, TeamChangeKind.LEADER)) {
 			throw new InvalidRequestException(Texts.forRequest("error.teamSuccessorLeaving"));
 		}
 
 		team.setFounder(successor);
 		organizationRepository.save(team);
+		cancelLeaderRequests(organizationId);
 		Instant changedAt = Instant.now();
 		notifyEveryone(actor, team, previous, successor);
 		log.info("Founder change: organization {} from {} to {} by {}", team.getId(),
 				previous == null ? "nobody" : previous.getId(), successor.getId(), actor.getId());
 		return new FounderChangeResponse(team.getId(), previous == null ? null : previous.getId(),
 				successor.getId(), changedAt);
+	}
+
+	/** A waiting leader request has nothing left to decide once the startup's leader changed or nobody is left. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void cancelLeaderRequests(UUID organizationId) {
+		List<TeamChangeRequest> waiting = teamChangeRequestRepository.findByOrganizationIdAndKindAndStatus(
+				organizationId, TeamChangeKind.LEADER, TeamChangeStatus.PENDING);
+		waiting.forEach(request -> {
+			request.setStatus(TeamChangeStatus.CANCELLED);
+			request.setDecidedAt(Instant.now());
+		});
+		teamChangeRequestRepository.saveAll(waiting);
 	}
 
 	/** An approved admin or coordinator; anyone else may not change a startup's founder. */
@@ -136,7 +159,7 @@ public class FounderChangeService {
 	}
 
 	/** Someone who can lead the startup: an approved team member in it now, other than its founder. */
-	private static boolean isCandidate(AppUser member, Organization team) {
+	static boolean isCandidate(AppUser member, Organization team) {
 		Organization in = member.getOrganization();
 		AppUser founder = team.getFounder();
 		return in != null && in.getId().equals(team.getId())
@@ -148,7 +171,8 @@ public class FounderChangeService {
 	private void notifyEveryone(AppUser actor, Organization team, @Nullable AppUser previous, AppUser successor) {
 		notificationService.createAndMail(successor, Texts.get(successor, "notification.founderChangedNew.title"),
 				Texts.get(successor, "notification.founderChangedNew.body", team.getName()), TEAM_HREF);
-		if (previous != null && previous.getStatus() != UserAccountStatus.DELETED) {
+		if (previous != null && !previous.getId().equals(actor.getId())
+				&& previous.getStatus() != UserAccountStatus.DELETED) {
 			notificationService.createAndMail(previous,
 					Texts.get(previous, "notification.founderChangedPrevious.title"),
 					Texts.get(previous, "notification.founderChangedPrevious.body", team.getName(),

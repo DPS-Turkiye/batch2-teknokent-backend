@@ -11,7 +11,7 @@ import com.dps.teknokent.entity.Organization;
 
 /**
  * The coordinator's "Onaylar" tab: people and startups of one program waiting for a decision.
- * mentors: mentors who asked to join the program; teamChanges: leave and removal requests waiting in it.
+ * mentors: mentors who asked to join the program; teamChanges: leave, removal and leader requests waiting in it.
  */
 public record ProgramApprovalsResponse(
 		List<Person> people, List<Person> mentors, List<Startup> startups, List<TeamChangeResponse> teamChanges) {

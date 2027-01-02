@@ -23,7 +23,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** A member's wish to leave, or the leader's wish to remove a member, waiting for the program's coordinator. */
+/** A member's wish to leave, or the leader's wish to remove a member or hand them the lead, for the coordinator. */
 @Entity
 @Table(name = "team_change_request")
 @Getter

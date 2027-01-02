@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.dps.teknokent.domain.TeamChangeKind;
 import com.dps.teknokent.domain.TeamChangeStatus;
 import com.dps.teknokent.domain.TeamExitReason;
+import com.dps.teknokent.dto.responses.LeaderChangeResponse;
 import com.dps.teknokent.dto.responses.TeamChangeResponse;
 import com.dps.teknokent.dto.responses.UserResponse;
 import com.dps.teknokent.entity.AppUser;
@@ -33,9 +34,10 @@ import com.dps.teknokent.util.Texts;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Leaving a team. A member asks to leave and the leader asks to remove a member; both wait for the program's
- * coordinator. The leader leaves at once, handing the team to a successor, or archiving the startup when nobody
- * else is in it. Whoever leaves is back to "no startup" in the same program, and their open tasks are handed over.
+ * Leaving a team and handing over its lead. A member asks to leave, and the leader asks to remove a member or to
+ * make them the leader; all wait for the program's coordinator. The leader leaves at once, handing the team to a
+ * successor, or archiving the startup when nobody else is in it. Whoever leaves is back to "no startup" in the same
+ * program, and their open tasks are handed over.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,6 +51,7 @@ public class TeamChangeService {
 	private final ProgramCoordinatorRepository programCoordinatorRepository;
 	private final TeamChangeRequestRepository teamChangeRequestRepository;
 	private final TeamMembershipService teamMembershipService;
+	private final FounderChangeService founderChangeService;
 	private final TaskHandoverService taskHandoverService;
 	private final NotificationService notificationService;
 
@@ -65,16 +68,19 @@ public class TeamChangeService {
 
 	@Transactional
 	public TeamChangeResponse requestLeave(UUID actorId, UUID organizationId) {
+		lockOwnTeam(actorId, actorId, organizationId);
 		Organization organization = domainLookupService.requireOrganization(organizationId);
 		AppUser member = requireMember(organization, actorId);
 		if (isLeader(organization, member)) {
 			throw new InvalidRequestException(Texts.forRequest("error.teamLeaderLeavesWithSuccessor"));
 		}
+		declineLead(organization, member);
 		return open(organization, member, member, TeamChangeKind.LEAVE);
 	}
 
 	@Transactional
 	public TeamChangeResponse requestRemoval(UUID actorId, UUID organizationId, UUID memberId) {
+		lockOwnTeam(actorId, memberId, organizationId);
 		Organization organization = domainLookupService.requireOrganization(organizationId);
 		AppUser leader = requireLeader(organization, actorId);
 		AppUser member = requireMember(organization, memberId);
@@ -89,12 +95,41 @@ public class TeamChangeService {
 		return opened;
 	}
 
+	/**
+	 * "Takım lideri yap": the leader asks for another member to lead and stays in the team. The coordinator decides;
+	 * a startup outside any program has none to ask, so the lead changes at once.
+	 */
+	@Transactional
+	public LeaderChangeResponse makeLeader(UUID actorId, UUID organizationId, UUID memberId) {
+		lockOwnTeam(actorId, memberId, organizationId);
+		Organization organization = domainLookupService.requireOrganization(organizationId);
+		AppUser leader = requireLeader(organization, actorId);
+		AppUser member = requireMember(organization, memberId);
+		if (!FounderChangeService.isCandidate(member, organization)) {
+			throw new InvalidRequestException(Texts.forRequest("error.teamLeaderNotEligible"));
+		}
+		if (programOf(organization).isEmpty()) {
+			founderChangeService.handOver(leader, organizationId, memberId);
+			return new LeaderChangeResponse(false);
+		}
+		if (!waitingLeaderRequests(organization).isEmpty()) {
+			throw new InvalidRequestException(Texts.forRequest("error.teamLeaderRequestPending"));
+		}
+		open(organization, member, leader, TeamChangeKind.LEADER);
+		notificationService.createAndMail(member, Texts.get(member, "notification.teamLeaderRequestedMember.title"),
+				Texts.get(member, "notification.teamLeaderRequestedMember.body", leader.getFullName(),
+						organization.getName()),
+				"/startup/team");
+		return new LeaderChangeResponse(true);
+	}
+
 	/** The requester withdraws their own waiting request. */
 	@Transactional
 	public TeamChangeResponse cancel(UUID actorId, UUID requestId) {
 		TeamChangeRequest request = teamChangeRequestRepository.findById(requestId)
 				.filter(row -> row.getRequestedBy().getId().equals(actorId))
 				.orElseThrow(() -> new ResourceNotFoundException("Team change request not found: " + requestId));
+		lock(request.getMember().getId(), request.getOrganization().getId());
 		requirePending(request);
 		close(request, TeamChangeStatus.CANCELLED, null);
 		return TeamChangeResponse.of(request);
@@ -106,6 +141,7 @@ public class TeamChangeService {
 	 */
 	@Transactional
 	public UserResponse leaveAsLeader(UUID actorId, UUID organizationId, UUID successorId) {
+		lockOwnTeam(actorId, actorId, organizationId);
 		Organization organization = domainLookupService.requireOrganization(organizationId);
 		AppUser leader = requireLeader(organization, actorId);
 		List<AppUser> others = appUserRepository.findByOrganizationIdOrderByFullNameAsc(organizationId).stream()
@@ -123,12 +159,13 @@ public class TeamChangeService {
 				.filter(member -> member.getId().equals(successorId))
 				.findFirst()
 				.orElseThrow(() -> new InvalidRequestException(Texts.forRequest("error.teamSuccessorRequired")));
-		if (teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatus(successor.getId(),
-				organizationId, TeamChangeStatus.PENDING)) {
+		if (teamChangeRequestRepository.existsByMemberIdAndOrganizationIdAndStatusAndKindNot(successor.getId(),
+				organizationId, TeamChangeStatus.PENDING, TeamChangeKind.LEADER)) {
 			throw new InvalidRequestException(Texts.forRequest("error.teamSuccessorLeaving"));
 		}
 		organization.setFounder(successor);
 		organizationRepository.save(organization);
+		founderChangeService.cancelLeaderRequests(organizationId);
 		depart(leader, organization, TeamExitReason.LEFT);
 
 		notificationService.createAndMail(successor, Texts.get(successor, "notification.teamLeaderChanged.title"),
@@ -149,6 +186,7 @@ public class TeamChangeService {
 		organization.setArchivedAt(Instant.now());
 		organization.setInviteCode(null);
 		organizationRepository.save(organization);
+		founderChangeService.cancelLeaderRequests(organization.getId());
 		programOf(organization).ifPresent(id -> notifyCoordinators(id, "notification.teamArchived",
 				organization.getName(), lastMember.getFullName()));
 	}
@@ -159,6 +197,7 @@ public class TeamChangeService {
 		TeamChangeRequest request = teamChangeRequestRepository.findById(requestId)
 				.filter(row -> row.getProgramId().equals(programId))
 				.orElseThrow(() -> new ResourceNotFoundException("No team change " + requestId + " in this program"));
+		lock(request.getMember().getId(), request.getOrganization().getId());
 		requirePending(request);
 		AppUser coordinator = domainLookupService.requireUser(actorId);
 		Organization organization = request.getOrganization();
@@ -167,9 +206,13 @@ public class TeamChangeService {
 		if (!accepted) {
 			close(request, TeamChangeStatus.REJECTED, coordinator);
 			notifyRejected(request, request.getRequestedBy());
-			if (request.getKind() == TeamChangeKind.REMOVE) {
+			if (request.getKind() != TeamChangeKind.LEAVE) {
 				notifyRejected(request, member);
 			}
+			return;
+		}
+		if (request.getKind() == TeamChangeKind.LEADER) {
+			approveLeader(request, coordinator);
 			return;
 		}
 		if (!isMember(organization, member)) {
@@ -195,9 +238,27 @@ public class TeamChangeService {
 		}
 	}
 
+	/** Things may have changed since the leader asked; a request that no longer holds is closed, and both are told. */
+	private void approveLeader(TeamChangeRequest request, AppUser coordinator) {
+		Organization organization = request.getOrganization();
+		AppUser member = request.getMember();
+		AppUser requester = request.getRequestedBy();
+		if (organization.isArchived() || !isLeader(organization, requester)
+				|| !FounderChangeService.isCandidate(member, organization)) {
+			close(request, TeamChangeStatus.CANCELLED, coordinator);
+			notifyLeaderRequestClosed(request, requester, "/startup/team");
+			notifyLeaderRequestClosed(request, coordinator,
+					ProgramCoordination.approvalsHref(request.getProgramId()));
+			return;
+		}
+		close(request, TeamChangeStatus.APPROVED, coordinator);
+		founderChangeService.handOver(coordinator, organization.getId(), member.getId());
+	}
+
 	/** A startup outside any program has no coordinator to ask: its leader removes a member at once. */
 	@Transactional
 	public void removeOutsideProgram(UUID actorId, UUID organizationId, UUID memberId) {
+		lockOwnTeam(actorId, memberId, organizationId);
 		Organization organization = domainLookupService.requireOrganization(organizationId);
 		requireLeader(organization, actorId);
 		AppUser member = requireMember(organization, memberId);
@@ -226,14 +287,30 @@ public class TeamChangeService {
 		request.setKind(kind);
 		teamChangeRequestRepository.saveAndFlush(request);
 
-		if (kind == TeamChangeKind.LEAVE) {
-			notifyCoordinators(programId, "notification.teamLeaveRequested", member.getFullName(),
-					organization.getName());
-		} else {
-			notifyCoordinators(programId, "notification.teamRemovalRequested", requester.getFullName(),
-					member.getFullName(), organization.getName());
+		switch (kind) {
+		case LEAVE -> notifyCoordinators(programId, "notification.teamLeaveRequested", member.getFullName(),
+				organization.getName());
+		case REMOVE -> notifyCoordinators(programId, "notification.teamRemovalRequested", requester.getFullName(),
+				member.getFullName(), organization.getName());
+		case LEADER -> notifyCoordinators(programId, "notification.teamLeaderRequested", requester.getFullName(),
+				member.getFullName(), organization.getName());
 		}
 		return TeamChangeResponse.of(request);
+	}
+
+	private List<TeamChangeRequest> waitingLeaderRequests(Organization organization) {
+		return teamChangeRequestRepository.findByOrganizationIdAndKindAndStatus(organization.getId(),
+				TeamChangeKind.LEADER, TeamChangeStatus.PENDING);
+	}
+
+	/** Someone who wants to leave will not lead: a request to make them leader closes, and its leader is told. */
+	private void declineLead(Organization organization, AppUser member) {
+		waitingLeaderRequests(organization).stream()
+				.filter(request -> request.getMember().getId().equals(member.getId()))
+				.forEach(request -> {
+					close(request, TeamChangeStatus.CANCELLED, null);
+					notifyLeaderRequestClosed(request, request.getRequestedBy(), "/startup/team");
+				});
 	}
 
 	/** Out of the team, back to "no startup" in the same program, with the open tasks handed over. */
@@ -265,6 +342,13 @@ public class TeamChangeService {
 				"/startup/team");
 	}
 
+	private void notifyLeaderRequestClosed(TeamChangeRequest request, AppUser recipient, String href) {
+		notificationService.create(recipient, Texts.get(recipient, "notification.teamLeaderRequestClosed.title"),
+				Texts.get(recipient, "notification.teamLeaderRequestClosed.body", request.getMember().getFullName(),
+						request.getOrganization().getName()),
+				href);
+	}
+
 	private void notifyCoordinators(UUID programId, String key, Object... args) {
 		programRepository.findById(programId).ifPresent(program -> ProgramCoordination
 				.runners(program, programCoordinatorRepository, appUserRepository)
@@ -283,8 +367,26 @@ public class TeamChangeService {
 		return joined.isEmpty() ? Optional.empty() : Optional.of(joined.get(joined.size() - 1).getProgramId());
 	}
 
-	private static void requirePending(TeamChangeRequest request) {
-		if (request.getStatus() != TeamChangeStatus.PENDING) {
+	/** Locks the team for a change by one of its own members; anyone else is refused before holding any row. */
+	private void lockOwnTeam(UUID actorId, UUID personId, UUID organizationId) {
+		if (!appUserRepository.findOrganizationIdById(actorId).filter(organizationId::equals).isPresent()) {
+			throw new ResourceNotFoundException("Team member not found: " + actorId);
+		}
+		lock(personId, organizationId);
+	}
+
+	/**
+	 * The person, then the startup, in the order a founder change and a member move take them. Called before either
+	 * is loaded, so the checks that follow see what is committed.
+	 */
+	private void lock(UUID personId, UUID organizationId) {
+		appUserRepository.findByIdForUpdate(personId);
+		organizationRepository.findByIdForUpdate(organizationId);
+	}
+
+	/** Asked of the database: the loaded row may have been settled while we waited for the locks. */
+	private void requirePending(TeamChangeRequest request) {
+		if (!teamChangeRequestRepository.existsByIdAndStatus(request.getId(), TeamChangeStatus.PENDING)) {
 			throw new InvalidRequestException(Texts.forRequest("error.teamChangeNotPending"));
 		}
 	}

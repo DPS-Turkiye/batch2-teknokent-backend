@@ -29,6 +29,7 @@ public enum Edition {
 					"/api/meetings/*/assistant-share/**",
 					"/api/organizations/*/bottlenecks/**",
 					"/api/organizations/*/founder",
+					"/api/organizations/*/members/*/leader",
 					"/api/organizations/*/progress/**",
 					"/api/users/*/team-move")),
 
