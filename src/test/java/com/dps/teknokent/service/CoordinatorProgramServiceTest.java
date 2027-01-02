@@ -43,6 +43,7 @@ import com.dps.teknokent.domain.DefaultInstitution;
 import com.dps.teknokent.domain.DocumentKind;
 import com.dps.teknokent.domain.InstitutionKind;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.MentorTask;
 import com.dps.teknokent.domain.MentorshipRequestFormat;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipStatus;
@@ -62,6 +63,7 @@ import com.dps.teknokent.dto.responses.CoordinatorOverviewResponse;
 import com.dps.teknokent.dto.responses.CoordinatorProgramResponse;
 import com.dps.teknokent.dto.responses.ProgramEventResponse;
 import com.dps.teknokent.dto.responses.ProgramInstitutionResponse;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Bottleneck;
@@ -147,6 +149,8 @@ class CoordinatorProgramServiceTest {
 	private TeamChangeRequestRepository teamChangeRequestRepository;
 	@Mock
 	private InstitutionService institutionService;
+	@Mock
+	private MentorTaskService mentorTaskService;
 	@InjectMocks
 	private CoordinatorProgramService service;
 
@@ -285,6 +289,31 @@ class CoordinatorProgramServiceTest {
 
 		assertThatThrownBy(() -> service.detail(OTHER_COORDINATOR_ID, PROGRAM_ID))
 				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void aCoordinatorCannotScopeAListToAnotherCoordinatorsProgram() {
+		when(domainLookupService.requireUser(OTHER_COORDINATOR_ID))
+				.thenReturn(user(OTHER_COORDINATOR_ID, UserRole.COORDINATOR));
+		when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program(COORDINATOR_ID)));
+
+		assertThatThrownBy(() -> service.scopeOf(OTHER_COORDINATOR_ID, List.of(), PROGRAM_ID))
+				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void theDetailCarriesTheRateOverTheProgramsMentorTasks() {
+		Program program = program(COORDINATOR_ID);
+		stubManagedProgram(program);
+		stubProgramRows(List.of(), List.of(), List.of());
+		MentorTask done = new MentorTask(MENTOR_ID, TERRA_ID, PROGRAM_ID, true, null);
+		MentorTask open = new MentorTask(MENTOR_ID, TERRA_ID, PROGRAM_ID, false, null);
+		when(mentorTaskService.byProgram(eq(List.of(program)), any()))
+				.thenReturn(Map.of(PROGRAM_ID, List.of(done, open, done)));
+
+		// 2 of 3, rounded down.
+		assertThat(service.detail(COORDINATOR_ID, PROGRAM_ID).tasks())
+				.isEqualTo(new TaskCompletionResponse(3, 2, 66));
 	}
 
 	@Test

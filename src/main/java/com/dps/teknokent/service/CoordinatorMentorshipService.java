@@ -20,15 +20,15 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.dps.teknokent.domain.ActionItemStatus;
 import com.dps.teknokent.domain.CoordinatorMentorshipHealth;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.MentorTask;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.dto.responses.CoordinatorMentorshipResponse;
-import com.dps.teknokent.entity.ActionItem;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.MentorProfile;
@@ -39,7 +39,6 @@ import com.dps.teknokent.entity.Organization;
 import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
-import com.dps.teknokent.repository.ActionItemRepository;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
@@ -63,8 +62,6 @@ import lombok.RequiredArgsConstructor;
 public class CoordinatorMentorshipService {
 
 	private static final Set<MentorshipStatus> LISTED = EnumSet.of(MentorshipStatus.PLANNED, MentorshipStatus.ACTIVE);
-	private static final List<ActionItemStatus> CLOSED_ACTIONS = List.of(ActionItemStatus.COMPLETED,
-			ActionItemStatus.CANCELLED);
 	private static final List<CoordinatorMentorshipHealth> RISK_ORDER = List.of(
 			CoordinatorMentorshipHealth.RISKY,
 			CoordinatorMentorshipHealth.FOLLOW_UP,
@@ -73,7 +70,7 @@ public class CoordinatorMentorshipService {
 
 	private final CoordinatorProgramService programService;
 	private final MentorshipRepository mentorshipRepository;
-	private final ActionItemRepository actionItemRepository;
+	private final MentorTaskService mentorTaskService;
 	private final MeetingNoteRepository meetingNoteRepository;
 	private final MentorshipRequestRepository mentorshipRequestRepository;
 	private final MentorshipGoalRepository mentorshipGoalRepository;
@@ -227,14 +224,12 @@ public class CoordinatorMentorshipService {
 				.map(Meeting::getScheduledAt)
 				.min(Comparator.naturalOrder())
 				.orElse(null);
-		// Actions raised in another mentor's meeting belong to that mentorship, not this one.
-		List<ActionItem> actions = context.openActions().getOrDefault(organizationId, List.of()).stream()
-				.filter(item -> item.getMeeting() == null
-						|| item.getMeeting().getMentor() == null
-						|| item.getMeeting().getMentor().getId().equals(mentorId))
+		List<MentorTask> tasks = context.tasks().getOrDefault(program.getId(), List.of()).stream()
+				.filter(task -> task.mentorId().equals(mentorId) && task.organizationId().equals(organizationId))
 				.toList();
-		int overdue = (int) actions.stream()
-				.filter(item -> item.getDueDate() != null && item.getDueDate().isBefore(snapshot.today()))
+		List<MentorTask> open = tasks.stream().filter(task -> !task.completed()).toList();
+		int overdue = (int) open.stream()
+				.filter(task -> task.dueDate() != null && task.dueDate().isBefore(snapshot.today()))
 				.count();
 		int missingNotes = (int) meetings.stream()
 				.filter(meeting -> isPast(meeting, snapshot.now()) && !isNoted(meeting, context))
@@ -255,11 +250,12 @@ public class CoordinatorMentorshipService {
 				last,
 				last == null ? null : Math.max(0, ChronoUnit.DAYS.between(last, snapshot.now())),
 				next,
-				actions.size(),
+				open.size(),
 				overdue,
 				missingNotes,
 				pair.source(),
-				pair.requestId());
+				pair.requestId(),
+				TaskCompletionResponse.of(tasks));
 	}
 
 	/** Uses the team-level issue flags so the table agrees with the program's health card. */
@@ -293,10 +289,6 @@ public class CoordinatorMentorshipService {
 			return new Context(programOf, Map.of(), Set.of(), Map.of());
 		}
 		Set<UUID> organizationIds = programOf.keySet();
-		Map<UUID, List<ActionItem>> openActions = actionItemRepository
-				.findByOrganizationIdInAndStatusNotIn(organizationIds, CLOSED_ACTIONS)
-				.stream()
-				.collect(Collectors.groupingBy(item -> item.getOrganization().getId()));
 		List<UUID> pastMeetingIds = snapshot.meetingsByOrganization().values().stream()
 				.flatMap(List::stream)
 				.filter(meeting -> isPast(meeting, snapshot.now()))
@@ -319,7 +311,7 @@ public class CoordinatorMentorshipService {
 						CoordinatorProgramService.pairKey(request.getMentor().getId(),
 								request.getOrganization().getId()),
 						request.getSupportArea()));
-		return new Context(programOf, openActions, liveNoted, topics);
+		return new Context(programOf, mentorTaskService.byProgram(scope, snapshot), liveNoted, topics);
 	}
 
 	/** The mentorship, and the actor's program it belongs to; rejects mentorships outside their programs. */
@@ -373,7 +365,7 @@ public class CoordinatorMentorshipService {
 
 	private record Context(
 			Map<UUID, Program> programOf,
-			Map<UUID, List<ActionItem>> openActions,
+			Map<UUID, List<MentorTask>> tasks,
 			Set<UUID> liveNoted,
 			Map<String, String> topics) {
 	}

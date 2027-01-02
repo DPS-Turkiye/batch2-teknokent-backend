@@ -16,7 +16,9 @@ import com.dps.teknokent.domain.MentorshipStatus;
 /**
  * One row of the coordinator's Mentorluklar table. A team working with a mentor through an accepted request has no
  * mentorship row: its {@code id} is null, {@code source} says so and {@code requestId} names the request. The drawer
- * and "İki tarafa hatırlat" take a mentorship id, so they are not offered for such a row.
+ * and "İki tarafa hatırlat" take a mentorship id, so they are not offered for such a row. {@code openActions},
+ * {@code overdueActions} and {@code tasks} count the tasks this mentor set the team in this program;
+ * see MentorTaskService for which those are.
  */
 public record CoordinatorMentorshipResponse(
 		@Nullable UUID id,
@@ -38,7 +40,8 @@ public record CoordinatorMentorshipResponse(
 		int overdueActions,
 		int missingNotes,
 		MentorshipSource source,
-		@Nullable UUID requestId) {
+		@Nullable UUID requestId,
+		TaskCompletionResponse tasks) {
 
 	/**
 	 * The drawer. Goal titles stay between the mentor and the team, so the coordinator only gets the counts.

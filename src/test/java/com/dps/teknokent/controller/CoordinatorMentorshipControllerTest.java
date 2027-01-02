@@ -29,6 +29,7 @@ import com.dps.teknokent.domain.UserAccountStatus;
 import com.dps.teknokent.domain.UserRole;
 import com.dps.teknokent.dto.responses.CoordinatorCalendarResponse;
 import com.dps.teknokent.dto.responses.CoordinatorMentorshipResponse;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.security.AppUserPrincipal;
 import com.dps.teknokent.service.CoordinatorCalendarService;
 import com.dps.teknokent.service.CoordinatorMentorshipService;
@@ -68,7 +69,11 @@ class CoordinatorMentorshipControllerTest {
 				.with(authentication(signedIn())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].organizationName").value("Lumen"))
-				.andExpect(jsonPath("$[0].health").value("RISKY"));
+				.andExpect(jsonPath("$[0].health").value("RISKY"))
+				.andExpect(jsonPath("$[0].openActions").value(3))
+				.andExpect(jsonPath("$[0].tasks.total").value(10))
+				.andExpect(jsonPath("$[0].tasks.completed").value(7))
+				.andExpect(jsonPath("$[0].tasks.percent").value(70));
 	}
 
 	@Test
@@ -116,6 +121,7 @@ class CoordinatorMentorshipControllerTest {
 				MENTORSHIP_ID, PROGRAM_ID, "METU Stars 2026", UUID.randomUUID(), "Ayşe Demir", null,
 				UUID.randomUUID(), "Lumen", MentorshipStatus.ACTIVE, CoordinatorMentorshipHealth.RISKY,
 				"Finansal model",
-				null, null, 18L, null, 2, 1, 0, MentorshipSource.MENTORSHIP, null);
+				null, null, 18L, null, 3, 1, 0, MentorshipSource.MENTORSHIP, null,
+				new TaskCompletionResponse(10, 7, 70));
 	}
 }

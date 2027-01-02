@@ -49,9 +49,21 @@ public interface ActionItemRepository extends JpaRepository<ActionItem, UUID> {
 			Collection<ActionItemStatus> statuses,
 			LocalDate threshold);
 
-	List<ActionItem> findByOrganizationIdInAndStatusNotIn(
-			Collection<UUID> organizationIds,
-			Collection<ActionItemStatus> statuses);
+	/**
+	 * The tasks that are neither Ödevler nor cancelled, of these teams or set on a request, or a meeting on a request,
+	 * made in these programs: a team that left a program is no longer among its teams, but its requests still name it.
+	 */
+	@Query("select item from ActionItem item"
+			+ " left join fetch item.mentorshipRequest request"
+			+ " left join fetch item.meeting meeting"
+			+ " left join fetch meeting.mentorshipRequest meetingRequest"
+			+ " where item.processAssignment = false"
+			+ " and item.status <> com.dps.teknokent.domain.ActionItemStatus.CANCELLED"
+			+ " and (item.organization.id in :organizationIds or request.program.id in :programIds"
+			+ " or meetingRequest.program.id in :programIds)")
+	List<ActionItem> findTasksOfTeamsOrPrograms(
+			@Param("organizationIds") Collection<UUID> organizationIds,
+			@Param("programIds") Collection<UUID> programIds);
 
 	List<ActionItem> findByOrganizationIdInAndStatusNotInAndDueDateBetween(
 			Collection<UUID> organizationIds,

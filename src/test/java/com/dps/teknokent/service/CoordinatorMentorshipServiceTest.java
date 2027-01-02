@@ -29,15 +29,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.dps.teknokent.domain.ActionItemStatus;
 import com.dps.teknokent.domain.CoordinatorMentorshipHealth;
 import com.dps.teknokent.domain.MeetingStatus;
+import com.dps.teknokent.domain.MentorTask;
 import com.dps.teknokent.domain.MentorshipRequestStatus;
 import com.dps.teknokent.domain.MentorshipSource;
 import com.dps.teknokent.domain.MentorshipStatus;
 import com.dps.teknokent.domain.NotificationCategory;
 import com.dps.teknokent.domain.UserRole;
-import com.dps.teknokent.entity.ActionItem;
+import com.dps.teknokent.dto.responses.TaskCompletionResponse;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Bottleneck;
 import com.dps.teknokent.entity.Meeting;
@@ -51,7 +51,6 @@ import com.dps.teknokent.entity.Program;
 import com.dps.teknokent.entity.ProgramStartup;
 import com.dps.teknokent.exception.InvalidRequestException;
 import com.dps.teknokent.exception.ResourceNotFoundException;
-import com.dps.teknokent.repository.ActionItemRepository;
 import com.dps.teknokent.repository.AppUserRepository;
 import com.dps.teknokent.repository.MeetingNoteRepository;
 import com.dps.teknokent.repository.MentorProfileRepository;
@@ -73,7 +72,7 @@ class CoordinatorMentorshipServiceTest {
 	@Mock
 	private MentorshipRepository mentorshipRepository;
 	@Mock
-	private ActionItemRepository actionItemRepository;
+	private MentorTaskService mentorTaskService;
 	@Mock
 	private MeetingNoteRepository meetingNoteRepository;
 	@Mock
@@ -119,8 +118,7 @@ class CoordinatorMentorshipServiceTest {
 		Meeting kavunNext = meeting(ayse, kavun.getOrganization(), now.plus(2, ChronoUnit.DAYS),
 				MeetingStatus.SCHEDULED, null);
 		stubList(List.of(lumen, kavun, terra), List.of(lumenPast, kavunPast, kavunNext), Set.of(LUMEN_ID));
-		when(actionItemRepository.findByOrganizationIdInAndStatusNotIn(any(), any()))
-				.thenReturn(List.of(action(lumen.getOrganization(), today.minusDays(2), null)));
+		stubTasks(task(AYSE_ID, LUMEN_ID, false, today.minusDays(2)));
 		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(any(), eq(MentorshipRequestStatus.ACCEPTED)))
 				.thenReturn(List.of(
 						request(ayse, lumen.getOrganization(), "Eski konu", now.minus(90, ChronoUnit.DAYS)),
@@ -144,23 +142,6 @@ class CoordinatorMentorshipServiceTest {
 		assertThat(healthy.health()).isEqualTo(CoordinatorMentorshipHealth.HEALTHY);
 		assertThat(healthy.nextMeetingAt()).isEqualTo(kavunNext.getScheduledAt());
 		assertThat(healthy.missingNotes()).isZero();
-	}
-
-	@Test
-	void anActionFromAnotherMentorsMeetingIsNotCountedAgainstThisMentorship() {
-		Mentorship lumen = mentorship(ayse, LUMEN_ID, "Lumen", MentorshipStatus.ACTIVE);
-		Meeting keremMeeting = meeting(kerem, lumen.getOrganization(), now.minus(1, ChronoUnit.DAYS),
-				MeetingStatus.COMPLETED, "Not");
-		stubList(List.of(lumen), List.of(keremMeeting), Set.of());
-		when(actionItemRepository.findByOrganizationIdInAndStatusNotIn(any(), any()))
-				.thenReturn(List.of(action(lumen.getOrganization(), today.plusDays(3), keremMeeting)));
-		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(any(), any())).thenReturn(List.of());
-		when(meetingNoteRepository.findByMeetingIdIn(any())).thenReturn(List.of());
-
-		var row = service.list(COORDINATOR_ID, null).getFirst();
-
-		assertThat(row.openActions()).isZero();
-		assertThat(row.lastMeetingAt()).isNull();
 	}
 
 	@Test
@@ -309,7 +290,6 @@ class CoordinatorMentorshipServiceTest {
 				MeetingStatus.CANCELLED, null);
 		stubScoped(lumen);
 		stubSnapshot(List.of(lumen), List.of(cancelled, silent, noted), Set.of());
-		when(actionItemRepository.findByOrganizationIdInAndStatusNotIn(any(), any())).thenReturn(List.of());
 		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(any(), any())).thenReturn(List.of());
 		when(meetingNoteRepository.findByMeetingIdIn(any())).thenReturn(List.of());
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(lumen.getId()))
@@ -339,7 +319,6 @@ class CoordinatorMentorshipServiceTest {
 		missed.markNoShow(now, "Haber vermedi");
 		stubScoped(lumen);
 		stubSnapshot(List.of(lumen), List.of(missed), Set.of());
-		when(actionItemRepository.findByOrganizationIdInAndStatusNotIn(any(), any())).thenReturn(List.of());
 		when(mentorshipRequestRepository.findByOrganizationIdInAndStatus(any(), any())).thenReturn(List.of());
 		when(mentorshipGoalRepository.findByMentorshipIdOrderBySortOrderAscCreatedAtAsc(lumen.getId()))
 				.thenReturn(List.of());
@@ -432,24 +411,29 @@ class CoordinatorMentorshipServiceTest {
 	}
 
 	@Test
-	void openActionsAreTheTeamsOwnAndThisMentorsAndOnlyADueDateBeforeTodayIsOverdue() {
-		Mentorship lumen = mentorship(ayse, LUMEN_ID, "Lumen", MentorshipStatus.ACTIVE);
-		Organization team = lumen.getOrganization();
-		Meeting withAyse = meeting(ayse, team, now.minus(1, ChronoUnit.DAYS), MeetingStatus.COMPLETED, "Not");
-		Meeting withNoMentor = meeting(null, team, now.minus(2, ChronoUnit.DAYS), MeetingStatus.COMPLETED, "Not");
-		Meeting withKerem = meeting(kerem, team, now.minus(3, ChronoUnit.DAYS), MeetingStatus.COMPLETED, "Not");
-		stubList(List.of(lumen), List.of(withAyse), Set.of());
-		when(actionItemRepository.findByOrganizationIdInAndStatusNotIn(Set.of(LUMEN_ID),
-				List.of(ActionItemStatus.COMPLETED, ActionItemStatus.CANCELLED))).thenReturn(List.of(
-						action(team, null, null),
-						action(team, today.minusDays(1), withAyse),
-						action(team, today, withNoMentor),
-						action(team, today.minusDays(5), withKerem)));
+	void aRowCountsItsMentorsTasksForItsTeamAndOnlyADueDateBeforeTodayIsOverdue() {
+		stubList(List.of(mentorship(ayse, LUMEN_ID, "Lumen", MentorshipStatus.ACTIVE)), List.of(), Set.of());
+		stubTasks(
+				task(AYSE_ID, LUMEN_ID, false, today.minusDays(1)),
+				task(AYSE_ID, LUMEN_ID, false, today),
+				task(AYSE_ID, LUMEN_ID, false, null),
+				task(AYSE_ID, LUMEN_ID, true, today.minusDays(1)),
+				task(KEREM_ID, LUMEN_ID, false, today.minusDays(5)),
+				task(AYSE_ID, KAVUN_ID, false, today.minusDays(5)));
 
 		var row = service.list(COORDINATOR_ID, null).getFirst();
 
 		assertThat(row.openActions()).isEqualTo(3);
 		assertThat(row.overdueActions()).isEqualTo(1);
+		assertThat(row.tasks()).isEqualTo(new TaskCompletionResponse(4, 1, 25));
+	}
+
+	@Test
+	void aMentorshipWithoutTasksHasNoPercentRatherThanZero() {
+		stubList(List.of(mentorship(ayse, LUMEN_ID, "Lumen", MentorshipStatus.ACTIVE)), List.of(), Set.of());
+
+		assertThat(service.list(COORDINATOR_ID, null).getFirst().tasks())
+				.isEqualTo(new TaskCompletionResponse(0, 0, null));
 	}
 
 	@Test
@@ -488,7 +472,7 @@ class CoordinatorMentorshipServiceTest {
 				Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of()));
 
 		assertThat(service.list(COORDINATOR_ID, PROGRAM_ID)).isEmpty();
-		verifyNoInteractions(actionItemRepository, meetingNoteRepository, mentorshipRequestRepository);
+		verifyNoInteractions(mentorTaskService, meetingNoteRepository, mentorshipRequestRepository);
 	}
 
 	// --- The drawer ---
@@ -711,14 +695,12 @@ class CoordinatorMentorshipServiceTest {
 		return meeting;
 	}
 
-	private static ActionItem action(Organization organization, LocalDate dueDate, Meeting meeting) {
-		ActionItem item = new ActionItem();
-		item.setId(UUID.randomUUID());
-		item.setOrganization(organization);
-		item.setStatus(ActionItemStatus.OPEN);
-		item.setDueDate(dueDate);
-		item.setMeeting(meeting);
-		return item;
+	private void stubTasks(MentorTask... tasks) {
+		when(mentorTaskService.byProgram(eq(List.of(program)), any())).thenReturn(Map.of(PROGRAM_ID, List.of(tasks)));
+	}
+
+	private static MentorTask task(UUID mentorId, UUID organizationId, boolean completed, LocalDate dueDate) {
+		return new MentorTask(mentorId, organizationId, PROGRAM_ID, completed, dueDate);
 	}
 
 	private static MentorshipRequest request(AppUser mentor, Organization organization, String topic,

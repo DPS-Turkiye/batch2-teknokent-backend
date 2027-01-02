@@ -10,13 +10,15 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.dps.teknokent.entity.ActionItem;
+import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.Mentorship;
 import com.dps.teknokent.entity.MentorshipRequest;
 
 /**
- * Which program a meeting counts in. A team can change programs (an admin moves it) and can be in several; what it
- * did in a program stays with that program, whatever program the team is in today.
+ * Which program a meeting or a mentor's task counts in. A team can change programs (an admin moves it) and can be in
+ * several; what it did in a program stays with that program, whatever program the team is in today.
  */
 public final class ProgramActivity {
 
@@ -33,14 +35,28 @@ public final class ProgramActivity {
 	 * @param teamMentorships the mentorships of the meeting's team
 	 */
 	public static @Nullable UUID programOf(Meeting meeting, Collection<Mentorship> teamMentorships) {
-		MentorshipRequest request = meeting.getMentorshipRequest();
+		return programOf(meeting.getMentorshipRequest(), meeting.getMentor(), meeting.getScheduledAt(),
+				teamMentorships);
+	}
+
+	/** The program a mentor's task belongs to: its request's, else its meeting's; null as for a meeting. */
+	public static @Nullable UUID programOf(ActionItem task, Collection<Mentorship> teamMentorships) {
+		MentorshipRequest request = task.getMentorshipRequest();
+		if (request != null) {
+			return programOf(request, request.getMentor(), task.getCreatedAt(), teamMentorships);
+		}
+		return task.getMeeting() == null ? null : programOf(task.getMeeting(), teamMentorships);
+	}
+
+	private static @Nullable UUID programOf(@Nullable MentorshipRequest request, @Nullable AppUser mentor,
+			@Nullable Instant at, Collection<Mentorship> teamMentorships) {
 		if (request != null && request.getProgram() != null) {
 			return request.getProgram().getId();
 		}
-		if (meeting.getMentor() == null) {
+		if (mentor == null) {
 			return null;
 		}
-		UUID mentorId = meeting.getMentor().getId();
+		UUID mentorId = mentor.getId();
 		List<Mentorship> withThisMentor = teamMentorships.stream()
 				.filter(mentorship -> mentorship.getProgram() != null
 						&& mentorship.getMentor().getId().equals(mentorId))
@@ -50,8 +66,7 @@ public final class ProgramActivity {
 		if (withThisMentor.isEmpty()) {
 			return null;
 		}
-		Instant at = meeting.getScheduledAt();
-		// A meeting dated before every mentorship goes with the first of them.
+		// One dated before every mentorship goes with the first of them.
 		Mentorship running = withThisMentor.get(0);
 		for (Mentorship mentorship : withThisMentor) {
 			if (at != null && mentorship.getCreatedAt() != null && !mentorship.getCreatedAt().isAfter(at)) {

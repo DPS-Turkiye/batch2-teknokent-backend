@@ -14,9 +14,10 @@ import com.dps.teknokent.domain.ProgramType;
 
 /**
  * A program as its coordinator sees it: the list card, and with {@link Detail} the overview tab. The detail's
- * {@code pendingApprovalCount} is the Onaylar tab's badge. {@code individualMentees}: the teams are single
- * participants (İŞKUR), so the coordinator's screens say "katılımcılar" instead of "takımlar". {@code institution}:
- * the institution the program runs for; null only when it cannot be read, and screens then show the program as before.
+ * {@code pendingApprovalCount} is the Onaylar tab's badge and {@code tasks} counts every mentor's task set in the
+ * program, those of ended mentorships too. {@code individualMentees}: the teams are single participants (İŞKUR), so
+ * the coordinator's screens say "katılımcılar" instead of "takımlar". {@code institution}: the institution the
+ * program runs for; null only when it cannot be read, and screens then show the program as before.
  */
 public record CoordinatorProgramResponse(
 		UUID id,
@@ -54,7 +55,8 @@ public record CoordinatorProgramResponse(
 			List<CoordinatorRef> coordinators,
 			int missingNoteMeetings,
 			@Nullable Syllabus syllabus,
-			int pendingApprovalCount) {
+			int pendingApprovalCount,
+			TaskCompletionResponse tasks) {
 	}
 
 	/**

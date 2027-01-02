@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.dps.teknokent.entity.ActionItem;
 import com.dps.teknokent.entity.AppUser;
 import com.dps.teknokent.entity.Meeting;
 import com.dps.teknokent.entity.Mentorship;
@@ -54,6 +55,30 @@ class ProgramActivityTest {
 				.isEqualTo(newProgram.getId());
 		assertThat(ProgramActivity.programOf(meeting(mentor, MOVE.minusSeconds(7200), null), both))
 				.isEqualTo(oldProgram.getId());
+	}
+
+	@Test
+	void aTaskCountsInItsRequestsProgramElseInItsMeetingsOrMentorshipsProgram() {
+		List<Mentorship> both = List.of(
+				mentorship(mentor, oldProgram, MOVE.minusSeconds(3600)),
+				mentorship(mentor, newProgram, MOVE));
+
+		assertThat(ProgramActivity.programOf(task(request(oldProgram), null), both)).isEqualTo(oldProgram.getId());
+		// A follow-up meeting's own request names no program: the mentorship running when the task was set decides.
+		MentorshipRequest followUp = request(null);
+		followUp.setMentor(mentor);
+		assertThat(ProgramActivity.programOf(task(followUp, null), both)).isEqualTo(newProgram.getId());
+		assertThat(ProgramActivity.programOf(task(null, meeting(mentor, MOVE.minusSeconds(60), null)), both))
+				.isEqualTo(oldProgram.getId());
+		assertThat(ProgramActivity.programOf(task(null, null), both)).isNull();
+	}
+
+	private static ActionItem task(MentorshipRequest request, Meeting meeting) {
+		ActionItem task = new ActionItem();
+		task.setMentorshipRequest(request);
+		task.setMeeting(meeting);
+		task.setCreatedAt(MOVE.plusSeconds(60));
+		return task;
 	}
 
 	@Test
