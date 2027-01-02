@@ -26,5 +26,7 @@ public interface TeamChangeRequestRepository extends JpaRepository<TeamChangeReq
 	boolean existsByMemberIdAndOrganizationIdAndStatusAndKindNot(
 			UUID memberId, UUID organizationId, TeamChangeStatus status, TeamChangeKind kind);
 
+	boolean existsByIdAndProgramId(UUID id, UUID programId);
+
 	boolean existsByIdAndStatus(UUID id, TeamChangeStatus status);
 }

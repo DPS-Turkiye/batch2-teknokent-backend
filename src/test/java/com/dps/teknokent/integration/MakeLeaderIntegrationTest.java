@@ -298,6 +298,17 @@ class MakeLeaderIntegrationTest {
 		assertThat(onlyRequest().getStatus()).isEqualTo(TeamChangeStatus.PENDING);
 	}
 
+	@Test
+	void theChosenPersonCannotBeRemovedWhileTheLeaderRequestWaits() throws Exception {
+		makeLeader(founder, member).andExpect(status().isOk());
+
+		mockMvc.perform(post("/api/organizations/{id}/members/{memberId}/removal-request", team.getId(),
+				member.getId()).with(authentication(signedIn(founder))))
+				.andExpect(status().isBadRequest());
+
+		assertThat(onlyRequest().getKind()).isEqualTo(TeamChangeKind.LEADER);
+	}
+
 	private void assertClosedWithoutAChange() {
 		assertThat(onlyRequest().getStatus()).isEqualTo(TeamChangeStatus.CANCELLED);
 		assertLeader(founder);

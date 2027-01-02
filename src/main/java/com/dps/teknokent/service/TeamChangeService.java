@@ -198,6 +198,10 @@ public class TeamChangeService {
 				.filter(row -> row.getProgramId().equals(programId))
 				.orElseThrow(() -> new ResourceNotFoundException("No team change " + requestId + " in this program"));
 		lock(request.getMember().getId(), request.getOrganization().getId());
+		// A program move takes waiting requests along; one that got there first leaves the old coordinator nothing.
+		if (!teamChangeRequestRepository.existsByIdAndProgramId(requestId, programId)) {
+			throw new ResourceNotFoundException("No team change " + requestId + " in this program");
+		}
 		requirePending(request);
 		AppUser coordinator = domainLookupService.requireUser(actorId);
 		Organization organization = request.getOrganization();
